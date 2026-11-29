@@ -53,3 +53,6 @@ strip = true
 # QuickJS is C; unoptimized it is ~5x slower, which makes solver tests take 12 s.
 [profile.dev.package.rquickjs-sys]
 opt-level = 3
+
+[profile.release.package.rquickjs-sys]
+opt-level = 3

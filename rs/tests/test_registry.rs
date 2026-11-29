@@ -44,6 +44,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://youtube-dl.bandcamp.com/track/youtube-dl-test-song",
         "https://www.ted.com/talks/sir_ken_robinson_do_schools_kill_creativity",
         "https://ok.ru/video/20079905452",
+        "https://clips.twitch.tv/FaintLightGullWholeWheat",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

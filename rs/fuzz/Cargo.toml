@@ -1,0 +1,44 @@
+[package]
+name = "telluride-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+telluride = { path = "..", default-features = false }
+
+[workspace]
+
+[[bin]]
+name = "url_parse"
+path = "fuzz_targets/url_parse.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "html_scrape"
+path = "fuzz_targets/html_scrape.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "cli_parse"
+path = "fuzz_targets/cli_parse.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "util_parsers"
+path = "fuzz_targets/util_parsers.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "generic_scrape"
+path = "fuzz_targets/generic_scrape.rs"
+test = false
+doc = false

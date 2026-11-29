@@ -26,6 +26,9 @@ use std::time::{Duration, Instant};
 const LIB: &str = include_str!("js/lib.min.js");
 const CORE: &str = include_str!("js/core.min.js");
 
+/// Version of the embedded yt-dlp-ejs bundle; part of the key of anything
+/// cached that only that bundle can read (preprocessed players).
+pub const SOLVER_VERSION: &str = "0.8.0";
 /// Memory ceiling of the JS heap. The real player needs about 60 MiB.
 pub const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
 /// How long a solve may run before the interpreter is interrupted.
@@ -113,15 +116,38 @@ impl Solver {
         player_js: &str,
         requests: &[ChallengeRequest],
     ) -> Result<Vec<ChallengeResponse>> {
-        let input = json!({
-            "type": "player",
-            "player": player_js,
-            "requests": requests.iter().map(|r| json!({
-                "type": r.kind.as_str(),
-                "challenges": r.challenges,
-            })).collect::<Vec<_>>(),
-            "output_preprocessed": false,
-        })
+        self.solve_player(&PlayerInput::Raw(player_js), false, requests)
+            .map(|s| s.responses)
+    }
+
+    /// Like [`Solver::solve`], but the player may be an already preprocessed
+    /// one (see [`Solution::preprocessed_player`]) and the preprocessed form
+    /// of a raw player can be asked back with `want_preprocessed`.
+    ///
+    /// Running a preprocessed player skips meriyah's parse of the 2-3 MB
+    /// script, the dominant cost of a cold solve.
+    ///
+    /// # Errors
+    /// Same as [`Solver::solve`].
+    pub fn solve_player(
+        &self,
+        player: &PlayerInput<'_>,
+        want_preprocessed: bool,
+        requests: &[ChallengeRequest],
+    ) -> Result<Solution> {
+        let reqs: Vec<Value> = requests
+            .iter()
+            .map(|r| json!({"type": r.kind.as_str(), "challenges": r.challenges}))
+            .collect();
+        let input = match player {
+            PlayerInput::Raw(js) => json!({
+                "type": "player", "player": js, "requests": reqs,
+                "output_preprocessed": want_preprocessed,
+            }),
+            PlayerInput::Preprocessed(pre) => json!({
+                "type": "preprocessed", "preprocessed_player": pre, "requests": reqs,
+            }),
+        }
         .to_string();
         let (deadline, limit) = (self.deadline, self.memory_limit);
         let handle = std::thread::Builder::new()
@@ -132,8 +158,26 @@ impl Solver {
         let stdout = handle
             .join()
             .map_err(|_| Error::Js("the JS thread panicked".into()))??;
-        parse_output(&stdout, requests.len())
+        parse_solution(&stdout, requests.len())
     }
+}
+
+/// The player text handed to [`Solver::solve_player`].
+#[derive(Debug, Clone, Copy)]
+pub enum PlayerInput<'a> {
+    /// The downloaded `base.js`.
+    Raw(&'a str),
+    /// The solver's own preprocessed form of a player.
+    Preprocessed(&'a str),
+}
+
+/// What a solve returned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Solution {
+    /// One response per request, in order.
+    pub responses: Vec<ChallengeResponse>,
+    /// The preprocessed player, when it was asked for.
+    pub preprocessed_player: Option<String>,
 }
 
 /// Evaluates the bundle in a fresh runtime and returns what it logged last.
@@ -198,6 +242,14 @@ fn describe(ctx: &rquickjs::Ctx<'_>, e: rquickjs::Error) -> String {
 /// # Errors
 /// [`Error::Js`] when the text is not the expected JSON, is an error object, or has the wrong shape.
 pub fn parse_output(stdout: &str, expected: usize) -> Result<Vec<ChallengeResponse>> {
+    parse_solution(stdout, expected).map(|s| s.responses)
+}
+
+/// [`parse_output`] plus the optional preprocessed player.
+///
+/// # Errors
+/// Same as [`parse_output`].
+pub fn parse_solution(stdout: &str, expected: usize) -> Result<Solution> {
     let v: Value = serde_json::from_str(stdout.trim())
         .map_err(|_| Error::Js("the solver answered with invalid JSON".into()))?;
     if v.get("type").and_then(Value::as_str) == Some("error") {
@@ -209,7 +261,13 @@ pub fn parse_output(stdout: &str, expected: usize) -> Result<Vec<ChallengeRespon
         .and_then(Value::as_array)
         .filter(|r| r.len() == expected)
         .ok_or_else(|| Error::Js("the solver returned the wrong number of responses".into()))?;
-    Ok(responses.iter().map(one_response).collect())
+    Ok(Solution {
+        responses: responses.iter().map(one_response).collect(),
+        preprocessed_player: v
+            .get("preprocessed_player")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    })
 }
 
 fn one_response(r: &Value) -> ChallengeResponse {
@@ -297,10 +355,48 @@ impl ChallengeCache {
 
     /// Stores `value`; failures are ignored on purpose (a cache is optional).
     pub fn store(&self, namespace: &str, key: &str, value: &Value) {
+        self.store_text(namespace, key, &value.to_string());
+    }
+
+    /// True when an entry exists (without reading it).
+    pub fn contains(&self, namespace: &str, key: &str) -> bool {
+        self.path(namespace, key).is_some_and(|p| p.is_file())
+    }
+
+    /// The stored text (a preprocessed player, megabytes long), or `None`.
+    pub fn load_text(&self, namespace: &str, key: &str) -> Option<String> {
+        std::fs::read_to_string(self.path(namespace, key)?).ok()
+    }
+
+    /// Stores raw text atomically; failures are ignored.
+    pub fn store_text(&self, namespace: &str, key: &str, text: &str) {
         let Some(path) = self.path(namespace, key) else {
             return;
         };
-        let _ = write_atomic(&path, value.to_string().as_bytes());
+        let _ = write_atomic(&path, text.as_bytes());
+    }
+
+    /// Deletes all but the `keep` most recently modified entries of a
+    /// namespace, so big per-player entries do not pile up as players rotate.
+    pub fn prune(&self, namespace: &str, keep: usize) {
+        let Some(dir) = self
+            .path(namespace, "x")
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+        else {
+            return;
+        };
+        let Ok(read) = std::fs::read_dir(&dir) else {
+            return;
+        };
+        let mut files: Vec<_> = read
+            .filter_map(std::result::Result::ok)
+            .filter(|e| !e.file_name().to_string_lossy().starts_with(".tmp"))
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+            .collect();
+        files.sort_by_key(|f| std::cmp::Reverse(f.0));
+        for (_, path) in files.into_iter().skip(keep) {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 

@@ -63,8 +63,9 @@ fn at<'a>(root: &'a Value, parts: &[&[&str]], tail: &[&str]) -> Option<&'a Value
 
 fn truncate_title(text: &str) -> String {
     let flat = text.replace('\n', " ");
+    // yt-dlp's `truncate_string(left=72)`: 69 characters and an ellipsis.
     if flat.chars().count() > 72 {
-        format!("{}...", flat.chars().take(71).collect::<String>().trim_end())
+        format!("{}...", flat.chars().take(69).collect::<String>())
     } else {
         flat
     }

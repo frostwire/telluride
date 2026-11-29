@@ -71,7 +71,8 @@ fn test_bluesky_video_post_from_fixture() {
     assert!(i
         .title
         .starts_with("Bluesky now has video! Update your app to version 1.91 or refresh on"));
-    assert!(i.title.chars().count() <= 75);
+    assert_eq!(i.title.chars().count(), 72);
+    assert!(i.title.ends_with("refresh on ..."), "{}", i.title);
     assert_eq!(i.uploader.as_deref(), Some("Bluesky"));
     assert_eq!(i.upload_date.as_deref(), Some("20240911"));
     assert_eq!(i.webpage_url, POST);
@@ -138,7 +139,7 @@ fn test_bluesky_long_text_is_truncated_in_the_title() {
     let f = MockFetcher::new().page(&thread_url("h", "x"), &body);
     let i = video(&f, "https://bsky.app/profile/h/post/x").unwrap();
     assert!(i.title.ends_with("..."));
-    assert!(i.title.chars().count() <= 75, "{}", i.title);
+    assert_eq!(i.title.chars().count(), 72, "{}", i.title);
     assert_eq!(i.formats.len(), 1, "no author did, so no blob format");
 }
 

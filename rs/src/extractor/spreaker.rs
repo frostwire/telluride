@@ -19,6 +19,8 @@ pub struct Spreaker;
 pub static EXTRACTOR: Spreaker = Spreaker;
 
 const KEY: &str = "Spreaker";
+/// A show's feed is cut after this many pages of 100 episodes.
+const MAX_PAGES: usize = 50;
 
 /// What a Spreaker URL names.
 #[derive(Debug, PartialEq, Eq)]
@@ -79,7 +81,7 @@ fn episode_info(data: &Value, episode_id: Option<&str>) -> Result<crate::model::
 
 fn extract_show(ctx: &Context<'_>, show_id: &str, key: Option<&str>) -> Result<Extracted> {
     let mut entries = Vec::new();
-    for page in 1.. {
+    for page in 1..=MAX_PAGES {
         let mut url = format!("https://api.spreaker.com/show/{show_id}/episodes?page={page}&max_per_page=100");
         if let Some(k) = key {
             url.push_str(&format!("&key={}", crate::url::percent_encode(k)));

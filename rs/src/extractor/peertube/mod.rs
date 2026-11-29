@@ -27,6 +27,8 @@ pub static EXTRACTOR: PeerTube = PeerTube;
 
 const KEY: &str = "PeerTube";
 const PAGE_SIZE: usize = 30;
+/// Listings are cut after this many pages.
+const MAX_PAGES: usize = 50;
 
 /// Which PeerTube page a URL is.
 #[derive(Debug, PartialEq, Eq)]
@@ -140,7 +142,10 @@ fn extract_list(ctx: &Context<'_>, host: &str, collection: &str, name: &str) -> 
     let info = get_json(ctx.fetcher, &Request::get(api(host, &format!("{collection}/{name}")))).unwrap_or(Value::Null);
     let mut entries = Vec::new();
     let mut start = 0;
-    while entries.len() < ctx.max_entries {
+    for _ in 0..MAX_PAGES {
+        if entries.len() >= ctx.max_entries {
+            break;
+        }
         let page = api(host, &format!("{collection}/{name}/videos?sort=-createdAt&start={start}&count={PAGE_SIZE}&nsfw=both"));
         let data = get_json(ctx.fetcher, &Request::get(page))?;
         let items = data.get("data").and_then(Value::as_array).cloned().unwrap_or_default();

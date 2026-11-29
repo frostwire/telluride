@@ -1,0 +1,17 @@
+{
+ "collection": [
+  {
+   "id": 49438146,
+   "title": "Lux Aeterna",
+   "permalink_url": "https://soundcloud.com/forss/lux-aeterna",
+   "duration": 370201
+  },
+  {
+   "id": 49437906,
+   "title": "Veniam",
+   "permalink_url": "https://soundcloud.com/forss/veniam",
+   "duration": 68095
+  }
+ ],
+ "next_href": "https://api-v2.soundcloud.com/users/183/tracks?offset=2&limit=200"
+}

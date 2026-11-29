@@ -65,6 +65,11 @@ fn test_soundcloud_suitable_matrix() {
         "https://m.soundcloud.com/forss/flickermood",
         "https://soundcloud.com/forss/flickermood/s-AbCdEf?si=1",
         "https://soundcloud.com/the-concept-band/sets/the-royal-concept-ep",
+        "https://soundcloud.com/forss",
+        "https://soundcloud.com/forss/tracks",
+        "https://soundcloud.com/forss/albums/",
+        "https://soundcloud.com/forss/likes?x=1",
+        "https://soundcloud.com/forss/reposts",
         "https://api.soundcloud.com/tracks/293",
         "https://api-v2.soundcloud.com/tracks/soundcloud%3Atracks%3A293?secret_token=s-x",
     ] {
@@ -72,11 +77,6 @@ fn test_soundcloud_suitable_matrix() {
     }
     for bad in [
         "https://soundcloud.com/",
-        "https://soundcloud.com/forss",
-        "https://soundcloud.com/forss/tracks",
-        "https://soundcloud.com/forss/albums/",
-        "https://soundcloud.com/forss/likes?x=1",
-        "https://soundcloud.com/forss/reposts",
         "https://soundcloud.com/stations/track/forss/x",
         "https://soundcloud.com/forss/flickermood/recommended",
         "https://soundcloud.com/forss/flickermood/sets/x",
@@ -321,4 +321,68 @@ fn test_soundcloud_live() {
             .collect::<Vec<_>>()
     );
     assert!(!i.formats.is_empty());
+    let Extracted::Playlist(p) = run(&f, "https://soundcloud.com/forss/tracks").unwrap() else {
+        panic!()
+    };
+    eprintln!("{} entries: {}", p.entries.len(), p.title);
+    assert!(!p.entries.is_empty());
+}
+
+#[test]
+fn test_soundcloud_user_pages_are_paged_playlists() {
+    let resolve = format!(
+        "https://api-v2.soundcloud.com/resolve?url=https://soundcloud.com/forss&client_id={CID}"
+    );
+    let first = format!("https://api-v2.soundcloud.com/users/183/tracks?limit=200&linked_partitioning=1&offset=0&client_id={CID}");
+    let second = format!(
+        "https://api-v2.soundcloud.com/users/183/tracks?offset=2&limit=200&client_id={CID}"
+    );
+    let f = site()
+        .page(&resolve, r#"{"id":183,"username":"Forss"}"#)
+        .page(&first, &fixture("sites/soundcloud/user_tracks.json"))
+        .page(&second, r#"{"collection":[{"track":{"id":9,"title":"Nested","permalink_url":"https://soundcloud.com/forss/nested"}},{"playlist":{"id":10,"permalink_url":"https://soundcloud.com/forss/sets/p"}},{"nothing":1}]}"#);
+    let Extracted::Playlist(p) = run(&f, "https://soundcloud.com/forss/tracks").unwrap() else {
+        panic!()
+    };
+    assert_eq!(p.title, "Forss (Tracks)");
+    assert_eq!(
+        p.entries.len(),
+        4,
+        "3 + nested track + nested playlist; the empty item is skipped"
+    );
+    assert!(p.entries[0]
+        .url
+        .starts_with("https://soundcloud.com/forss/"));
+    assert_eq!(p.entries[2].title, "Nested");
+    let ctx = Context {
+        fetcher: &f,
+        max_entries: 2,
+    };
+    let Extracted::Playlist(p) = extract(&ctx, "https://soundcloud.com/forss/tracks").unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(p.entries.len(), 2);
+}
+
+#[test]
+fn test_soundcloud_user_page_failures_and_endpoints() {
+    let resolve = format!(
+        "https://api-v2.soundcloud.com/resolve?url=https://soundcloud.com/u&client_id={CID}"
+    );
+    let f = site().page(&resolve, r#"{"username":"x"}"#);
+    assert!(run(&f, "https://soundcloud.com/u")
+        .unwrap_err()
+        .to_string()
+        .contains("resolve the user"));
+    let f = site().page(&resolve, r#"{"id":"5","username":"U"}"#).page(
+        &format!("https://api-v2.soundcloud.com/stream/users/5?limit=200&linked_partitioning=1&offset=0&client_id={CID}"),
+        r#"{"collection":[]}"#,
+    );
+    let Extracted::Playlist(p) = run(&f, "https://soundcloud.com/u").unwrap() else {
+        panic!()
+    };
+    assert_eq!((p.title.as_str(), p.entries.len()), ("U (All)", 0));
+    let f = site().page(&resolve, r#"{"id":5}"#);
+    assert!(run(&f, "https://soundcloud.com/u/likes").is_err());
 }

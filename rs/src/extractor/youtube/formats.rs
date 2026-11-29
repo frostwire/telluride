@@ -259,6 +259,20 @@ pub fn split_mime(mime: &str) -> (String, String) {
     (kind.trim().to_string(), codecs)
 }
 
+/// yt-dlp's `http_chunk_size`: googlevideo throttles one long un-ranged request
+/// of an adaptive stream (32 KB/s measured) but serves 10 MiB ranges at full
+/// speed. Streams with `ratebypass=yes` (muxed itag 18) are not throttled.
+pub const GOOGLEVIDEO_CHUNK: u64 = 10 * 1024 * 1024;
+
+/// The chunk size to request for `url`, if it needs one.
+pub fn chunk_size_for(url: &str) -> Option<u64> {
+    let u = crate::url::Url::parse(url).ok()?;
+    let throttled = u.host_is("googlevideo.com")
+        && u.path.ends_with("/videoplayback")
+        && query_value(url, "ratebypass").as_deref() != Some("yes");
+    throttled.then_some(GOOGLEVIDEO_CHUNK)
+}
+
 fn is_super_resolution(url: &str) -> bool {
     query_value(url, "xtags")
         .is_some_and(|x| x.split(':').any(|kv| kv == "sr=1"))
@@ -321,6 +335,7 @@ fn describe(stream: &Value, url: String, duration: Option<f64>) -> Option<Ranked
     format.vcodec = vcodec;
     format.acodec = acodec;
     format.protocol = Some("https".into());
+    format.http_chunk_size = chunk_size_for(&format.url);
     format.height = stream.get("height").and_then(jv::as_u64).map(|h| h as u32);
     format.width = stream.get("width").and_then(jv::as_u64).map(|w| w as u32);
     if format.height.is_none() {

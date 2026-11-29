@@ -1,0 +1,195 @@
+//! The helpers shared by the site extractors.
+
+mod common;
+use common::MockFetcher;
+use serde_json::json;
+use telluride::error::Error;
+use telluride::http::Request;
+use telluride::model::{Extracted, Format, Info, NO_CODEC};
+use telluride::scrape::*;
+
+#[test]
+fn test_json_get_walks_objects_and_arrays() {
+    let v = json!({"a": {"b": [10, {"c": "x"}]}});
+    assert_eq!(json_get(&v, &["a", "b", "0"]), Some(&json!(10)));
+    assert_eq!(str_at(&v, &["a", "b", "1", "c"]).as_deref(), Some("x"));
+    assert!(json_get(&v, &["a", "z"]).is_none());
+    assert!(json_get(&v, &["a", "b", "x"]).is_none());
+    assert!(json_get(&v, &["a", "b", "9"]).is_none());
+    assert!(json_get(&json!(5), &["a"]).is_none());
+}
+
+#[test]
+fn test_typed_accessors_coerce_only_numbers() {
+    let v = json!({"i": 5, "f": 2.5, "s": "7", "bad": "x", "neg": -1, "e": "", "n": null});
+    assert_eq!(u64_at(&v, &["i"]), Some(5));
+    assert_eq!(u64_at(&v, &["f"]), Some(2));
+    assert_eq!(u64_at(&v, &["s"]), Some(7));
+    assert_eq!(u64_at(&v, &["bad"]), None);
+    assert_eq!(u64_at(&v, &["neg"]), None);
+    assert_eq!(u64_at(&v, &["n"]), None);
+    assert_eq!(u32_at(&v, &["i"]), Some(5));
+    assert_eq!(u32_at(&json!({"b": 5_000_000_000u64}), &["b"]), None);
+    assert_eq!(f64_at(&v, &["f"]), Some(2.5));
+    assert_eq!(f64_at(&v, &["s"]), Some(7.0));
+    assert_eq!(f64_at(&v, &["bad"]), None);
+    assert_eq!(f64_at(&v, &["n"]), None);
+    assert_eq!(str_at(&v, &["e"]), None);
+    assert_eq!(str_at(&v, &["i"]), None);
+}
+
+#[test]
+fn test_balanced_json_respects_strings_and_nesting() {
+    assert_eq!(
+        balanced_json(r#"x = {"a": "}", "b": [1,{"c":2}]}; y"#),
+        Some(r#"{"a": "}", "b": [1,{"c":2}]}"#)
+    );
+    assert_eq!(balanced_json(r#"{"a":"\"}"} tail"#), Some(r#"{"a":"\"}"}"#));
+    assert_eq!(balanced_json("[1,2] x"), Some("[1,2]"));
+    assert_eq!(balanced_json(r#"{"a": 1"#), None);
+    assert_eq!(balanced_json("}{"), None);
+    assert_eq!(balanced_json("no json"), None);
+}
+
+#[test]
+fn test_search_json_parses_after_marker() {
+    let page = r#"<script>window.__DATA__ = {"id": 4, "t": ["a"]};</script>"#;
+    let v = search_json(page, telluride::re!(r"window\.__DATA__\s*=\s*")).unwrap();
+    assert_eq!(u64_at(&v, &["id"]), Some(4));
+    assert!(search_json(page, telluride::re!(r"missing")).is_none());
+    assert!(search_json("x = {not json}", telluride::re!(r"x = ")).is_none());
+}
+
+#[test]
+fn test_determine_ext_ignores_query_and_long_suffixes() {
+    assert_eq!(
+        determine_ext("https://a/b/c.MP4?x=y.z").as_deref(),
+        Some("mp4")
+    );
+    assert_eq!(determine_ext("https://a/b/c#f.mp3"), None);
+    assert_eq!(determine_ext("https://a/b/c.toolong"), None);
+    assert_eq!(determine_ext("https://a/b/c"), None);
+    assert_eq!(determine_ext("https://a/b/c."), None);
+    assert_eq!(determine_ext("https://a/b/c.m-p4"), None);
+}
+
+#[test]
+fn test_url_or_none_accepts_only_fetchable_schemes() {
+    assert_eq!(url_or_none(" https://a/b ").as_deref(), Some("https://a/b"));
+    assert_eq!(
+        url_or_none("//cdn/x.mp4").as_deref(),
+        Some("https://cdn/x.mp4")
+    );
+    assert_eq!(url_or_none("rtmp://h/s").as_deref(), Some("rtmp://h/s"));
+    assert_eq!(url_or_none("javascript://x"), None);
+    assert_eq!(url_or_none("http://"), None);
+    assert_eq!(url_or_none("//"), None);
+    assert_eq!(url_or_none(""), None);
+    assert_eq!(url_or_none("/relative"), None);
+}
+
+#[test]
+fn test_date_from_timestamp() {
+    assert_eq!(date_from_timestamp(0), "19700101");
+    assert_eq!(date_from_timestamp(1_709_942_400), "20240309");
+    assert_eq!(date_from_timestamp(951_782_400), "20000229");
+    assert_eq!(date_from_timestamp(-86_400), "19691231");
+}
+
+#[test]
+fn test_fetch_helpers() {
+    let f = MockFetcher::new()
+        .page("https://a/ok", "hello")
+        .route(
+            "https://a/json",
+            200,
+            "application/json",
+            br#"{"k":1}"#.to_vec(),
+        )
+        .route("https://a/bad", 200, "application/json", b"{oops".to_vec())
+        .route(
+            "https://a/gone",
+            410,
+            "application/json",
+            br#"{"error":"gone"}"#.to_vec(),
+        );
+    assert_eq!(get_text(&f, "https://a/ok").unwrap(), "hello");
+    assert!(matches!(
+        get_text(&f, "https://a/missing"),
+        Err(Error::Http { status: 404, .. })
+    ));
+    let v = get_json(&f, &Request::get("https://a/json")).unwrap();
+    assert_eq!(u64_at(&v, &["k"]), Some(1));
+    assert!(matches!(
+        get_json(&f, &Request::get("https://a/bad")),
+        Err(Error::Parse(_))
+    ));
+    let (st, body) = json_with_status(&f, &Request::get("https://a/gone")).unwrap();
+    assert_eq!(st, 410);
+    assert_eq!(str_at(&body.unwrap(), &["error"]).as_deref(), Some("gone"));
+    let (st, body) = json_with_status(&f, &Request::get("https://a/ok")).unwrap();
+    assert_eq!((st, body), (200, None));
+    assert!(json_with_status(&MockFetcher::offline(), &Request::get("https://a/x")).is_err());
+    assert!(matches!(parse_json("nope"), Err(Error::Parse(m)) if !m.contains("nope")));
+}
+
+#[test]
+fn test_format_from_url_picks_protocol() {
+    let f = format_from_url("a", "https://c/x.m3u8?t=1");
+    assert_eq!(
+        (f.ext.as_str(), f.protocol.as_deref()),
+        ("m3u8", Some("m3u8_native"))
+    );
+    let f = format_from_url("a", "https://c/x.mpd");
+    assert_eq!(f.protocol.as_deref(), Some("http_dash_segments"));
+    let f = format_from_url("a", "http://c/x.webm");
+    assert_eq!(
+        (f.ext.as_str(), f.protocol.as_deref()),
+        ("webm", Some("http"))
+    );
+    assert_eq!(format_from_url("a", "https://c/stream").ext, "mp4");
+}
+
+fn fmt(id: &str, height: Option<u32>, tbr: f64, audio_only: bool) -> Format {
+    let mut f = Format::new(id, format!("https://c/{id}.mp4"), "mp4");
+    f.height = height;
+    f.tbr = Some(tbr);
+    if audio_only {
+        f.vcodec = NO_CODEC.into();
+    }
+    f
+}
+
+#[test]
+fn test_sort_formats_orders_worst_to_best() {
+    let mut v = vec![
+        fmt("hd", Some(720), 2000.0, false),
+        fmt("aud", None, 128.0, true),
+        fmt("sd", Some(360), 500.0, false),
+        fmt("hd2", Some(720), 3000.0, false),
+    ];
+    sort_formats(&mut v);
+    let ids: Vec<&str> = v.iter().map(|f| f.format_id.as_str()).collect();
+    assert_eq!(ids, ["aud", "sd", "hd", "hd2"]);
+}
+
+#[test]
+fn test_finish_validates_and_defaults_ext() {
+    let base = new_info("x", "X", "1", "T", "https://x/1");
+    assert_eq!(base.extractor_key, "X");
+    let err = finish("X", base.clone()).unwrap_err();
+    assert_eq!(err.to_string(), "[X] No video formats found");
+    let mut empty_url = base.clone();
+    empty_url.formats = vec![Format::new("a", "", "mp4")];
+    assert!(finish("X", empty_url).is_err());
+    let mut ok = Info { ..base };
+    ok.formats = vec![
+        fmt("a", Some(360), 1.0, false),
+        fmt("b", Some(720), 1.0, false),
+    ];
+    let Extracted::Video(i) = finish("X", ok).unwrap() else {
+        panic!()
+    };
+    assert_eq!(i.ext, "mp4");
+    assert_eq!(i.formats.last().unwrap().format_id, "b");
+}

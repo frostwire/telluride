@@ -56,6 +56,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://www.pinterest.com/pin/664281013778109217/",
         "https://rutube.ru/video/3eac3b4561676c17df9132a9a1e62e3e/",
         "https://www.twitch.tv/videos/2928653119",
+            "https://commons.wikimedia.org/wiki/File:Die_Temperaturkurve_der_Erde_(ZDF,_Terra_X)_720p_HD_50FPS.webm",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

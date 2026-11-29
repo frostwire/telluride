@@ -64,6 +64,16 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
             "https://audioboom.com/posts/7398103",
             "https://api.spreaker.com/episode/12534508",
             "https://api.simplecast.com/episodes/b6dc49a2-9404-4853-9aa9-9cfc097be876",
+            "https://vocaroo.com/1de8yA3LNe77",
+            "https://api.spreaker.com/show/4652058",
+            "https://framatube.org/c/framasoft_channel/videos",
+            "https://www.twitch.tv/riotgames/videos",
+            "https://audius.co/ZEVY/playlist/some-list-1",
+            "https://soundcloud.com/the-concept-band/sets/the-royal-concept-ep",
+            "https://blazo.bandcamp.com/album/jazz-format-mixtape-vol-1",
+            "https://www.jamendo.com/album/29279/between-two-worlds",
+            "https://www.bitchute.com/embed/UGlrF9o9b-Q/",
+            "https://rumble.com/v2gszuq-augustine-college-faith-seeking-understanding-interview-with-todd-anderson.html",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

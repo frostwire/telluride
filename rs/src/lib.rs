@@ -4,13 +4,17 @@
 //! live in [`extractor`]; everything that touches the network goes through
 //! [`http::Fetcher`] so it can be tested against recorded fixtures.
 
+pub mod api;
 pub mod app;
 pub mod cli;
 pub mod download;
 pub mod error;
 pub mod extractor;
+pub mod formats;
 pub mod html;
 pub mod http;
+#[cfg(feature = "android")]
+pub mod jni;
 pub mod model;
 pub mod normalize;
 pub mod scrape;

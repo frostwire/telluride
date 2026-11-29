@@ -92,13 +92,22 @@ fn test_missing_codec_is_the_string_none() {
 #[test]
 fn test_optional_fields_are_omitted_when_unknown() {
     let v = serde_json::to_value(Format::new("a", "https://x/a.mp4", "mp4")).unwrap();
-    for k in ["filesize", "height", "width", "http_headers", "tbr"] {
+    for k in [
+        "filesize",
+        "height",
+        "width",
+        "http_headers",
+        "tbr",
+        "http_chunk_size",
+    ] {
         assert!(v.get(k).is_none(), "{k} should be omitted");
     }
     let mut known = Format::new("a", "https://x/a.mp4", "mp4");
     known.filesize = Some(1234);
     known.http_headers.insert("User-Agent".into(), "UA".into());
+    known.http_chunk_size = Some(10_485_760);
     let v = serde_json::to_value(&known).unwrap();
+    assert_eq!(v["http_chunk_size"], 10_485_760);
     assert_eq!(v["filesize"], 1234);
     assert_eq!(v["http_headers"]["User-Agent"], "UA");
 }

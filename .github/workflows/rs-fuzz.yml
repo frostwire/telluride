@@ -1,0 +1,64 @@
+name: telluride-rs fuzz
+
+on:
+  push:
+    paths: ['rs/**', '.github/workflows/rs-fuzz.yml']
+  pull_request:
+    paths: ['rs/**', '.github/workflows/rs-fuzz.yml']
+  schedule:
+    - cron: '17 6 * * *'   # nightly, 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: 'Seconds per target'
+        default: '300'
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rs
+            rs/fuzz
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - name: Restore corpus
+        uses: actions/cache@v4
+        with:
+          path: rs/fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - name: Every target builds
+        run: cargo +nightly fuzz build
+      - name: Fuzz every target
+        # Pushes and PRs get a 30 s smoke run per target; the nightly schedule
+        # (or a manual run) gets the full budget.
+        run: |
+          SECONDS_PER_TARGET="${{ github.event.inputs.seconds }}"
+          if [ -z "$SECONDS_PER_TARGET" ]; then
+            if [ "${{ github.event_name }}" = "schedule" ]; then SECONDS_PER_TARGET=300; else SECONDS_PER_TARGET=30; fi
+          fi
+          status=0
+          for target in $(cargo +nightly fuzz list); do
+            echo "::group::fuzz $target (${SECONDS_PER_TARGET}s)"
+            cargo +nightly fuzz run "$target" -- -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=2048 || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+      - name: Upload crashes
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: rs/fuzz/artifacts

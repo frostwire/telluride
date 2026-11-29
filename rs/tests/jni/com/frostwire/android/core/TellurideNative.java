@@ -1,0 +1,19 @@
+package com.frostwire.android.core;
+
+/** The JNI surface of libtelluride (see rs/src/jni.rs). Copy into the Android app unchanged. */
+public final class TellurideNative {
+    static {
+        System.loadLibrary("telluride");
+    }
+
+    private TellurideNative() {}
+
+    /** Metadata of the video at pageUrl as JSON, or null when extraction fails. */
+    public static native String queryVideo(String pageUrl);
+
+    /** Up to 50 playlist/channel entries as JSON; {"type":"error",...} on failure. */
+    public static native String queryPlaylist(String pageUrl);
+
+    /** e.g. "telluride-rs 49.0.0 (build 49)". */
+    public static native String version();
+}

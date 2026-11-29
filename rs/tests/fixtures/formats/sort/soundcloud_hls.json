@@ -1,0 +1,37 @@
+{
+"source": "yt-dlp -J (2026.10.26), formats trimmed to the sorting inputs; order is yt-dlp's own sorted output",
+"extractor": "soundcloud",
+"sort_fields": [],
+"formats": [
+{
+"format_id": "hls_aac_96k",
+"ext": "m4a",
+"acodec": "mp4a.40.2",
+"vcodec": "none",
+"filesize_approx": 2566632,
+"tbr": 96,
+"abr": 96,
+"vbr": 0,
+"protocol": "m3u8_native",
+"format_note": null,
+"preference": null,
+"quality": -1,
+"url": "https://media.invalid/hls_aac_96k"
+},
+{
+"format_id": "hls_aac_160k",
+"ext": "m4a",
+"acodec": "mp4a.40.2",
+"vcodec": "none",
+"filesize_approx": 4277720,
+"tbr": 160,
+"abr": 160,
+"vbr": 0,
+"protocol": "m3u8_native",
+"format_note": null,
+"preference": null,
+"quality": 0,
+"url": "https://media.invalid/hls_aac_160k"
+}
+]
+}

@@ -11,6 +11,8 @@ publish = false
 [lib]
 name = "telluride"
 path = "src/lib.rs"
+# cdylib: libtelluride.so for Android (JNI), built with `--features android`.
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "telluride"
@@ -20,6 +22,8 @@ path = "src/main.rs"
 default = ["js"]
 # QuickJS, used to run yt-dlp's YouTube challenge solver (yt-dlp-ejs).
 js = ["dep:rquickjs"]
+# JNI entry points for the Android app (see src/jni.rs).
+android = ["dep:jni", "rquickjs?/bindgen"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -28,6 +32,8 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 quick-xml = "0.42"
 ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }
 rquickjs = { version = "0.15", optional = true, default-features = false }
+jni = { version = "0.21", optional = true }
+unicode-normalization = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
@@ -35,6 +41,15 @@ criterion = { version = "0.5", default-features = false, features = ["cargo_benc
 [[bench]]
 name = "parsers"
 harness = false
+
+[[bench]]
+name = "download"
+harness = false
+
+# Android: a panic must not abort the app process; JNI entry points catch it.
+[profile.android-release]
+inherits = "release"
+panic = "unwind"
 
 [profile.release]
 opt-level = "s"

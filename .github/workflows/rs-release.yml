@@ -1,0 +1,147 @@
+name: telluride-rs release binaries
+
+# One static binary per platform. Tag `telluride-build-N` (or run manually) to build.
+# macOS and Windows binaries from CI are unsigned/ad-hoc signed: the maintainer
+# re-signs them (sign.sh / the Windows token) before publishing the release.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'telluride-build-*'
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            asset: telluride_linux.x86_64
+            musl: true
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            asset: telluride_linux.arm64
+            musl: true
+          - name: macos-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+            asset: telluride_macos.arm64
+          - name: macos-x86_64
+            os: macos-15
+            target: x86_64-apple-darwin
+            asset: telluride_macos.x86_64
+          - name: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: telluride.exe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: rs
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: musl toolchain
+        if: matrix.musl
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+          key: ${{ matrix.target }}
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Collect binary
+        run: |
+          mkdir -p dist
+          exe=target/${{ matrix.target }}/release/telluride
+          [ "${{ runner.os }}" = "Windows" ] && exe="$exe.exe"
+          cp "$exe" "dist/${{ matrix.asset }}"
+          ls -l dist
+      - name: Ad-hoc sign (macOS; the maintainer re-signs with Developer ID)
+        if: runner.os == 'macOS'
+        run: codesign --force -s - "dist/${{ matrix.asset }}"
+      - name: Smoke test (--help, banner build number, direct media metadata)
+        # x86_64-apple-darwin runs under Rosetta on the arm64 runner.
+        run: |
+          bin="dist/${{ matrix.asset }}"
+          chmod +x "$bin"
+          "$bin" --help | grep -q 'usage: telluride'
+          "$bin" 2>&1 | grep -E 'Build [0-9]+'
+          "$bin" -m https://example.com/clip.mp4 | tee meta.txt
+          sed -n '/{/,$p' meta.txt | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["formats"][0]["url"].endswith("clip.mp4")'
+      - name: Size report
+        run: |
+          size=$(wc -c < "dist/${{ matrix.asset }}")
+          echo "### ${{ matrix.asset }}: $size bytes" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: rs/dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  android:
+    name: android libtelluride.so (arm64-v8a, x86_64)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+          key: android
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - name: Build both ABIs (JNI entry points, panic=unwind)
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME}"
+          cargo ndk -t arm64-v8a -t x86_64 -P 24 -o jniLibs build --profile android-release --features android --locked
+          find jniLibs -name '*.so' -exec ls -l {} \;
+      - name: Pack in the Android jniLibs layout
+        run: cd jniLibs && zip -r ../libtelluride-android.zip . && cd .. && unzip -l libtelluride-android.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libtelluride-android
+          path: rs/libtelluride-android.zip
+          if-no-files-found: error
+
+  draft-release:
+    name: draft release with checksums
+    if: startsWith(github.ref, 'refs/tags/telluride-build-')
+    needs: [build, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum ./* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" \
+            --draft --title "Telluride (Rust) ${GITHUB_REF_NAME}" \
+            --notes "Rust build. Binaries from CI are unsigned (macOS ad-hoc); sign and notarize before publishing."

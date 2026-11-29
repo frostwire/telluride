@@ -1,0 +1,41 @@
+name: yt-dlp drift
+
+# Weekly: list the yt-dlp extractor commits we have not ported yet and keep one
+# open issue (label extractor-sync) up to date. See skills/telluride-extractor-sync.
+
+on:
+  schedule:
+    - cron: '0 12 * * 1'   # Mondays 12:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  drift:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone yt-dlp (history, no blobs)
+        run: git clone --quiet --filter=blob:none https://github.com/yt-dlp/yt-dlp.git "$RUNNER_TEMP/yt-dlp"
+      - name: Drift report
+        run: |
+          python3 rs/tools/extractor_sync.py --ytdlp "$RUNNER_TEMP/yt-dlp" --no-fetch > drift.md
+          python3 rs/tools/extractor_sync.py --ytdlp "$RUNNER_TEMP/yt-dlp" --no-fetch --new > new.txt || true
+          cat drift.md
+          if [ -s new.txt ]; then { echo; echo "## New upstream extractors since the baseline"; echo; sed 's/^/- /' new.txt; } >> drift.md; fi
+          if grep -q '^## ' drift.md; then echo "DRIFT=1" >> "$GITHUB_ENV"; fi
+      - name: Open or update the issue
+        if: env.DRIFT == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create extractor-sync --color BFD4F2 --description "yt-dlp extractor drift" 2>/dev/null || true
+          existing=$(gh issue list --label extractor-sync --state open --json number --jq '.[0].number // empty')
+          title="yt-dlp drift $(date -u +%F)"
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --title "$title" --body-file drift.md
+          else
+            gh issue create --title "$title" --label extractor-sync --body-file drift.md
+          fi

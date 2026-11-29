@@ -1,0 +1,54 @@
+//! In-process entry points for embedders (the Android app through JNI, other
+//! hosts through a C ABI later). They return the same JSON the CLI prints,
+//! without the banner, and never panic.
+//!
+//! The Android courier used to call two Python functions through Chaquopy;
+//! these two mirror their contracts exactly:
+//! - [`query_video_json`]: JSON text, or `None` on any error (Python: `None`);
+//! - [`query_playlist_json`]: JSON text; on error `{"type":"error","message":...}`.
+
+use crate::app::{extract_playlist, extract_video};
+use crate::extractor::Context;
+use crate::http::Fetcher;
+use crate::model::MAX_PLAYLIST_ENTRIES;
+use crate::url::percent_decode;
+
+/// Metadata of one video as compact JSON, or `None` when extraction fails.
+/// The URL may arrive percent-encoded as a whole, like the Python API accepted.
+pub fn query_video_json(fetcher: &dyn Fetcher, page_url: &str) -> Option<String> {
+    let ctx = Context {
+        fetcher,
+        max_entries: MAX_PLAYLIST_ENTRIES,
+    };
+    let info = extract_video(&ctx, &percent_decode(page_url)).ok()?;
+    serde_json::to_string(&info).ok()
+}
+
+/// A playlist or channel (at most 50 entries) as compact JSON; failures are
+/// reported as a JSON error object, never as `None`.
+pub fn query_playlist_json(fetcher: &dyn Fetcher, page_url: &str) -> String {
+    let ctx = Context {
+        fetcher,
+        max_entries: MAX_PLAYLIST_ENTRIES,
+    };
+    match extract_playlist(&ctx, &percent_decode(page_url)) {
+        Ok(playlist) => {
+            serde_json::to_string(&playlist).unwrap_or_else(|e| error_json(&e.to_string()))
+        }
+        Err(e) => error_json(&e.to_string()),
+    }
+}
+
+/// `{"type":"error","message":...}` with the message JSON-escaped.
+pub fn error_json(message: &str) -> String {
+    serde_json::json!({ "type": "error", "message": message }).to_string()
+}
+
+/// The Telluride build, e.g. `49`.
+pub fn version() -> String {
+    format!(
+        "telluride-rs {} (build {})",
+        env!("CARGO_PKG_VERSION"),
+        crate::app::BUILD
+    )
+}

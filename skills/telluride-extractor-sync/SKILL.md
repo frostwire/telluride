@@ -1,0 +1,78 @@
+---
+schema_version: 1
+name: telluride-extractor-sync
+description: Keep telluride-rs's site extractors current with yt-dlp. Sites change weekly; yt-dlp's maintainers fix their extractors within days. This skill is the loop that mirrors those fixes into our Rust ports: run the drift report, triage each upstream commit, port it test-first with a freshly recorded fixture, advance the ledger, and gate it. Also covers adding a brand new site and bumping the embedded YouTube challenge solver (yt-dlp-ejs). Use when asked to "sync extractors", "port yt-dlp fixes", "check yt-dlp drift", "add a site to telluride", or when a drift issue is open.
+tags: [telluride, telluride-rs, yt-dlp, extractors, sync, maintenance]
+triggers: [yt-dlp drift, sync extractors, port yt-dlp, extractor broke, add site, update ejs, extractor-sync]
+---
+
+# telluride-extractor-sync
+
+yt-dlp is public domain (Unlicense): porting its logic is allowed. We keep attribution anyway: every ported extractor has a row in `rs/PORTED.tsv` and a header comment `Ported from yt-dlp <file>@<short hash>`.
+
+**Cadence:** weekly, ahead of the Thursday release. The workflow `.github/workflows/rs-extractor-drift.yml` opens or updates an issue labelled `extractor-sync` every Monday with the drift report. Close the issue when the report is empty or every remaining commit is consciously skipped (note why in the issue).
+
+## 0. Setup (once per machine)
+
+```
+git clone --filter=blob:none https://github.com/yt-dlp/yt-dlp ~/src/yt-dlp
+export YTDLP_DIR=~/src/yt-dlp
+cd telluride/rs
+```
+
+## 1. Find the drift
+
+```
+python3 tools/extractor_sync.py --ytdlp $YTDLP_DIR              # per-extractor commits since our sync point
+python3 tools/extractor_sync.py --ytdlp $YTDLP_DIR --new        # extractors added upstream since rs/YTDLP_BASELINE
+```
+
+The report lists, for each ported extractor, the yt-dlp commits that touched its file after the commit we last mirrored, plus changes to shared helpers (`common.py`, `utils`). Commits tagged `[cleanup]`, `[test]`, `[ci]`, `[docs]` etc. are marked low priority.
+
+## 2. Triage each commit (read the diff, not just the subject)
+
+`git -C $YTDLP_DIR show <hash> -- <file>`. Classify:
+
+| Class | Action |
+|---|---|
+| **Site changed/broke** (new endpoint, renamed JSON key, new token dance, client removed) | Port now. These are why this loop exists. |
+| **New format/field support** | Port if it changes the formats FrostWire shows (urls, ext, codecs, height, filesize). |
+| **Metadata only** (chapters, subtitles, comments, tags) | Skip; note in the ledger `notes` column. |
+| **Refactor / cleanup** | Skip unless it changed behaviour. |
+| **Helper change in `common.py`/`utils`** | Port into `rs/src/scrape.rs` or `util.rs` only if one of our extractors depends on the changed behaviour. |
+
+## 3. Port test-first
+
+1. Record a fresh fixture of the live response with `tools/record_fixture.sh URL rs/tests/fixtures/sites/<site>/<name>`. Public content only; trim; no cookies, tokens or personal data.
+2. Compare with Python on the same URL: `tools/compare_python.sh URL` (or `python3 ../telluride.py -m URL`). The Python yt-dlp is ground truth for format ids, codecs, heights, sizes.
+3. Write the failing test in `rs/tests/test_site_<site>.rs` (fixture through `MockFetcher`, exact assertions on url/ext/height/id). Run it, see it fail for the right reason.
+4. Port the change. Keep the Rust close to the Python structure so the next diff is easy to read.
+5. `./tools/gates.sh` green. Run the site's `#[ignore]` live test: `cargo test --test test_site_<site> -- --ignored`.
+6. Advance the ledger: `python3 tools/extractor_sync.py --ytdlp $YTDLP_DIR --advance <rust_module> <commit>` (use the upstream commit you actually mirrored, not necessarily master).
+7. Commit: `[telluride-rs] site: <name>: sync yt-dlp <hash7> (<upstream subject>)`; body says what broke and how you confirmed the fix (live result).
+
+If a site now needs a login, PO token, DRM or payment, say so in the extractor error (yt-dlp's wording) and in the ledger notes; do not work around it.
+
+## 4. A brand new site
+
+Pick from `rs/SITES.md` (ranked list) or from `--new`. Copy `src/extractor/example_site.rs`, port from yt-dlp's file, add `suitable()` from its `_VALID_URL`, fixtures, tests (suitable matrix, extraction, failure paths, live), a ledger row, and a sample URL in `test_registry.rs`'s disjointness list. `build.rs` registers it.
+
+## 5. YouTube
+
+YouTube breaks most often. Two moving parts:
+
+- **Challenge solver** (`rs/src/js/`): when yt-dlp bumps `yt-dlp-ejs` (see its `pyproject.toml`), run `tools/update_ejs.sh [version]`, then `./tools/gates.sh` and the `#[ignore]` live YouTube tests.
+- **Clients / extraction** (`rs/src/extractor/youtube/`): watch yt-dlp commits on `yt_dlp/extractor/youtube/` (`_video.py`, `_base.py`, `_tab.py`). Typical fixes: a client removed from the defaults, a new `clientVersion`, a changed `player` response field. Re-record the innertube fixtures for the affected client.
+
+## 6. Before the release
+
+- `cargo test -- --ignored` (live smoke for every site with a live test) and compare a handful of URLs with `tools/compare_python.sh`.
+- Sites that fail live and have no upstream fix yet: list them in the release notes as known broken; do not ship a silent regression.
+- Bump `BUILD` (= the crate's major version in `rs/Cargo.toml`) and tag `telluride-build-N`; CI builds the five binaries (`rs-release.yml`); the maintainer signs/notarizes and publishes.
+
+## Guardrails
+
+- One upstream commit (or one logical group) per commit of ours; never a bulk "sync everything" commit.
+- Never weaken a test to make a port pass; if yt-dlp and a fixture disagree, re-record the fixture and find out why.
+- Never copy a live response containing tokens, cookies, signed URLs with long lifetimes, or personal data into the repo.
+- Keep the output contract (`rs/tests/test_output_contract.rs`) intact: FrostWire parses it.

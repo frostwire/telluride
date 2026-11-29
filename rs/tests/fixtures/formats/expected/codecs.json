@@ -1,0 +1,306 @@
+[
+ {
+  "input": "avc1.64001f,mp4a.40.2",
+  "vcodec": "avc1.64001f",
+  "acodec": "mp4a.40.2",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": " mp4a.40.2 , avc1.4d401e ",
+  "vcodec": "avc1.4d401e",
+  "acodec": "mp4a.40.2",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "avc1.640028",
+  "vcodec": "avc1.640028",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "opus",
+  "vcodec": "none",
+  "acodec": "opus",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "ec-3",
+  "vcodec": "none",
+  "acodec": "ec-3",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "AVC1.4D401E,MP4A.40.2",
+  "vcodec": "avc1.4D401E",
+  "acodec": "mp4a.40.2",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "Opus",
+  "vcodec": "none",
+  "acodec": "opus",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "avc1.64001f,hvc1.2.4.L123.B0,mp4a.40.2,ac-3",
+  "vcodec": "avc1.64001f",
+  "acodec": "mp4a.40.2",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "dvh1.05.06",
+  "vcodec": "dvh1.05.06",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": "DV",
+  "recognised": true
+ },
+ {
+  "input": "dvhe.08.07,ec-3",
+  "vcodec": "dvhe.08.07",
+  "acodec": "ec-3",
+  "scodec": null,
+  "dynamic_range": "DV",
+  "recognised": true
+ },
+ {
+  "input": "av1.0.08M.10",
+  "vcodec": "av1.0.08M.10",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": "HDR10",
+  "recognised": true
+ },
+ {
+  "input": "av01.0.08M.10.0.110.09.16.09.0",
+  "vcodec": "av01.0.08M.10.0.110.09.16.09.0",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": "HDR10",
+  "recognised": true
+ },
+ {
+  "input": "av01.0.04M.08",
+  "vcodec": "av01.0.04M.08",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "vp09.02.10.10",
+  "vcodec": "vp09.02.10.10",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": "HDR10",
+  "recognised": true
+ },
+ {
+  "input": "vp9.2",
+  "vcodec": "vp9.2",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": "HDR10",
+  "recognised": true
+ },
+ {
+  "input": "vp9",
+  "vcodec": "vp9",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "vp09.00.10.08",
+  "vcodec": "vp09.00.10.08",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "avc1.64001f",
+  "vcodec": "avc1.64001f",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "stpp.ttml.im1t",
+  "vcodec": "none",
+  "acodec": "none",
+  "scodec": "stpp.ttml.im1t",
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "wvtt,avc1.4d401e",
+  "vcodec": "avc1.4d401e",
+  "acodec": "none",
+  "scodec": "wvtt",
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "foo,bar",
+  "vcodec": "foo",
+  "acodec": "bar",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "foo",
+  "vcodec": null,
+  "acodec": null,
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": false
+ },
+ {
+  "input": "foo,bar,baz",
+  "vcodec": null,
+  "acodec": null,
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": false
+ },
+ {
+  "input": "",
+  "vcodec": null,
+  "acodec": null,
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": false
+ },
+ {
+  "input": " ",
+  "vcodec": null,
+  "acodec": null,
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": false
+ },
+ {
+  "input": ",",
+  "vcodec": null,
+  "acodec": null,
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": false
+ },
+ {
+  "input": ",,",
+  "vcodec": null,
+  "acodec": null,
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": false
+ },
+ {
+  "input": "avc1.64001f,",
+  "vcodec": "avc1.64001f",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": ",mp4a.40.2",
+  "vcodec": "none",
+  "acodec": "mp4a.40.2",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "mp4a.40.2,mp4a.40.5",
+  "vcodec": "none",
+  "acodec": "mp4a.40.2",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "avc1.66.30,mp4a.40.2",
+  "vcodec": "avc1.66.30",
+  "acodec": "mp4a.40.2",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "flac",
+  "vcodec": "none",
+  "acodec": "flac",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "vorbis,vp8",
+  "vcodec": "vp8",
+  "acodec": "vorbis",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "hev1.1.6.L93.B0,ac-4",
+  "vcodec": "hev1.1.6.L93.B0",
+  "acodec": "ac-4",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "theora",
+  "vcodec": "theora",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "mp4v.20.9,mp4a.40.2",
+  "vcodec": "mp4v.20.9",
+  "acodec": "mp4a.40.2",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "h264,aac",
+  "vcodec": "h264",
+  "acodec": "aac",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ },
+ {
+  "input": "vp08.00.41.08",
+  "vcodec": "vp08.00.41.08",
+  "acodec": "none",
+  "scodec": null,
+  "dynamic_range": null,
+  "recognised": true
+ }
+]

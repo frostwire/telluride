@@ -299,13 +299,24 @@ pub fn format_from_url(format_id: &str, url: &str) -> Format {
 /// itself is offered as one `m3u8_native` format, so the downloader can still
 /// try it; yt-dlp would drop it with a warning.
 pub fn hls_formats(fetcher: &dyn Fetcher, url: &str, id: &str, live: bool) -> Vec<Format> {
+    hls_formats_with(fetcher, url, Some(id), live)
+}
+
+/// [`hls_formats`] with an optional `m3u8_id` (sites such as PeerTube pass
+/// none, which makes yt-dlp number the renditions).
+pub fn hls_formats_with(
+    fetcher: &dyn Fetcher,
+    url: &str,
+    id: Option<&str>,
+    live: bool,
+) -> Vec<Format> {
     use crate::formats::m3u8::{parse_master, M3u8Options};
     let parsed = get_ok(fetcher, &Request::get(url)).ok().and_then(|resp| {
         let base = crate::url::Url::parse(&resp.final_url)
             .or_else(|_| crate::url::Url::parse(url))
             .ok()?;
         let opts = M3u8Options {
-            m3u8_id: Some(id.to_string()),
+            m3u8_id: id.map(str::to_string),
             live,
         };
         parse_master(&resp.text(), &base, &opts).ok()
@@ -314,7 +325,7 @@ pub fn hls_formats(fetcher: &dyn Fetcher, url: &str, id: &str, live: bool) -> Ve
         Some(m) if m.has_drm => Vec::new(),
         Some(m) if !m.formats.is_empty() => m.formats.into_iter().map(|f| f.format).collect(),
         _ => {
-            let mut f = format_from_url(id, url);
+            let mut f = format_from_url(id.unwrap_or("hls"), url);
             f.protocol = Some("m3u8_native".into());
             vec![f]
         }
@@ -439,4 +450,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://medal.tv/games/valorant/clips/jTBFnLKdLy15K",
     "https://www.vidlii.com/watch?v=tJluaH4BJ3v",
     "https://soundcloud.com/forss/flickermood",
+    "https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d",
 ];

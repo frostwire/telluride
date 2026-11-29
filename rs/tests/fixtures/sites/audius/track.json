@@ -1,0 +1,26 @@
+{
+ "data": {
+  "id": "3Rzoyb8",
+  "title": "Sweater Weather (ZEVY Remix)",
+  "description": "But its too coldddddd",
+  "duration": 171,
+  "genre": "House",
+  "play_count": 498,
+  "favorite_count": 86,
+  "repost_count": 94,
+  "artwork": {
+   "150x150": "https://audius-content-9.figment.io/content/baeaaaiqsece4udlixgwi45p2yeptl6uq4msizhm5dwf23foa67xwr2fiu4vek/150x150.jpg",
+   "480x480": "https://audius-content-9.figment.io/content/baeaaaiqsece4udlixgwi45p2yeptl6uq4msizhm5dwf23foa67xwr2fiu4vek/480x480.jpg",
+   "1000x1000": "https://audius-content-9.figment.io/content/baeaaaiqsece4udlixgwi45p2yeptl6uq4msizhm5dwf23foa67xwr2fiu4vek/1000x1000.jpg",
+   "mirrors": [
+    "https://v.monophonic.digital",
+    "https://audius-creator-8.theblueprint.xyz",
+    "https://val010.open-audio-validator.com"
+   ]
+  },
+  "permalink": "/ZEVY/sweater-weather-zevy-remix",
+  "user": {
+   "name": "ZEVY"
+  }
+ }
+}

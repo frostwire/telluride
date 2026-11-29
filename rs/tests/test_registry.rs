@@ -59,6 +59,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
             "https://commons.wikimedia.org/wiki/File:Die_Temperaturkurve_der_Erde_(ZDF,_Terra_X)_720p_HD_50FPS.webm",
             "https://share.vidyard.com/watch/PaQzDAT1h8JqB8ivEu2j6Y",
             "https://www.jamendo.com/track/196219/stories-from-emona-i",
+            "https://audius.co/ZEVY/sweater-weather-zevy-remix",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

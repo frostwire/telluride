@@ -310,8 +310,25 @@ pub fn hls_formats_with(
     id: Option<&str>,
     live: bool,
 ) -> Vec<Format> {
+    hls_formats_headers(fetcher, url, id, live, &[])
+}
+
+/// [`hls_formats_with`] for CDNs that insist on request headers (a
+/// `Referer`, typically): they are sent for the playlist and recorded in each
+/// returned format's `http_headers` so the downloader repeats them.
+pub fn hls_formats_headers(
+    fetcher: &dyn Fetcher,
+    url: &str,
+    id: Option<&str>,
+    live: bool,
+    headers: &[(&str, &str)],
+) -> Vec<Format> {
     use crate::formats::m3u8::{parse_master, M3u8Options};
-    let parsed = get_ok(fetcher, &Request::get(url)).ok().and_then(|resp| {
+    let mut req = Request::get(url);
+    for (k, v) in headers {
+        req = req.header(k, v);
+    }
+    let parsed = get_ok(fetcher, &req).ok().and_then(|resp| {
         let base = crate::url::Url::parse(&resp.final_url)
             .or_else(|_| crate::url::Url::parse(url))
             .ok()?;
@@ -321,7 +338,7 @@ pub fn hls_formats_with(
         };
         parse_master(&resp.text(), &base, &opts).ok()
     });
-    match parsed {
+    let mut formats: Vec<Format> = match parsed {
         Some(m) if m.has_drm => Vec::new(),
         Some(m) if !m.formats.is_empty() => m.formats.into_iter().map(|f| f.format).collect(),
         _ => {
@@ -329,7 +346,13 @@ pub fn hls_formats_with(
             f.protocol = Some("m3u8_native".into());
             vec![f]
         }
+    };
+    for f in &mut formats {
+        for (k, v) in headers {
+            f.http_headers.insert((*k).to_string(), (*v).to_string());
+        }
     }
+    formats
 }
 
 /// Fetches the DASH manifest at `url` and expands it into representations
@@ -480,4 +503,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://rutube.ru/video/3eac3b4561676c17df9132a9a1e62e3e/",
     "https://www.twitch.tv/videos/2928653119",
     "https://commons.wikimedia.org/wiki/File:Die_Temperaturkurve_der_Erde_(ZDF,_Terra_X)_720p_HD_50FPS.webm",
+    "https://share.vidyard.com/watch/PaQzDAT1h8JqB8ivEu2j6Y",
 ];

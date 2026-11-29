@@ -1,0 +1,84 @@
+{
+ "payload": {
+  "playerUuid": "PaQzDAT1h8JqB8ivEu2j6Y",
+  "name": "Inline Embed",
+  "chapters": [
+   {
+    "facadeUuid": "PaQzDAT1h8JqB8ivEu2j6Y",
+    "videoId": 9281024,
+    "name": "Inline Embed",
+    "description": null,
+    "tags": [],
+    "thumbnailUrls": {
+     "normal": "https://cdn.vidyard.com/thumbnails/spacer.gif",
+     "play_button": "https://cdn.vidyard.com/thumbnails/spacer.gif",
+     "play_button_small": "https://cdn.vidyard.com/thumbnails/spacer.gif",
+     "small": "https://cdn.vidyard.com/thumbnails/spacer.gif"
+    },
+    "seconds": 41,
+    "milliseconds": 41186,
+    "captions": [],
+    "sources": {
+     "mp4": [
+      {
+       "id": 68226984,
+       "profile": "1080p",
+       "url": "https://cdn.vidyard.com/videos/d-pFaOtAI89gZR5QiMTy6g/full_hd.mp4?TOKEN",
+       "mimeType": "video/mp4"
+      },
+      {
+       "id": 68226978,
+       "profile": "720p",
+       "url": "https://cdn.vidyard.com/videos/d-pFaOtAI89gZR5QiMTy6g/hd.mp4?TOKEN",
+       "mimeType": "video/mp4"
+      },
+      {
+       "id": 68226980,
+       "profile": "480p",
+       "url": "https://cdn.vidyard.com/videos/d-pFaOtAI89gZR5QiMTy6g/480p.mp4?TOKEN",
+       "mimeType": "video/mp4"
+      },
+      {
+       "id": 68226916,
+       "profile": "360p",
+       "url": "https://cdn.vidyard.com/videos/d-pFaOtAI89gZR5QiMTy6g/sd.mp4?TOKEN",
+       "mimeType": "video/mp4"
+      }
+     ],
+     "hls": [
+      {
+       "id": 68226984,
+       "profile": "1080p",
+       "url": "https://cdn.vidyard.com/media/hls/d-pFaOtAI89gZR5QiMTy6g/full_hd.mp4/index.m3u8?TOKEN",
+       "mimeType": "application/x-mpegURL"
+      },
+      {
+       "id": 68226978,
+       "profile": "720p",
+       "url": "https://cdn.vidyard.com/media/hls/d-pFaOtAI89gZR5QiMTy6g/hd.mp4/index.m3u8?TOKEN",
+       "mimeType": "application/x-mpegURL"
+      },
+      {
+       "id": 68226980,
+       "profile": "480p",
+       "url": "https://cdn.vidyard.com/media/hls/d-pFaOtAI89gZR5QiMTy6g/480p.mp4/index.m3u8?TOKEN",
+       "mimeType": "application/x-mpegURL"
+      },
+      {
+       "id": 68226916,
+       "profile": "360p",
+       "url": "https://cdn.vidyard.com/media/hls/d-pFaOtAI89gZR5QiMTy6g/sd.mp4/index.m3u8?TOKEN",
+       "mimeType": "application/x-mpegURL"
+      },
+      {
+       "id": null,
+       "profile": "auto",
+       "url": "https://cdn.vidyard.com/media/hls/d-pFaOtAI89gZR5QiMTy6g/,full_hd,hd,480p,sd,.mp4.urlset/master.m3u8?TOKEN",
+       "mimeType": "application/x-mpegURL"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

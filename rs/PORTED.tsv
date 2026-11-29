@@ -26,3 +26,4 @@ pinterest	yt_dlp/extractor/pinterest.py	bd0a66816934de70312eea1e71c59c13b401dc3a
 rutube	yt_dlp/extractor/rutube.py	1c6068af997cfc0e28061fc00f4d6091e1de57da	2026-11-29	RutubeIE + numeric embed; playlists/channels not ported
 twitch_vod	yt_dlp/extractor/twitch.py	28d35b7762ee4fb8c1214b2d26e7a28630d03992	2026-11-29	TwitchVodIE + TwitchVideosIE (channel video list, filter/sort); live, collections, schedule, subscriber-only not ported; storyboards skipped; usher p= derived from the id
 wikimedia	yt_dlp/extractor/wikimedia.py	3d1f8a4a0d4da01fac484bd1593056a1dc9f30a9	2026-11-29	WikimediaIE; identifying User-Agent as Wikimedia's robot policy asks (own UA string); subtitles skipped; ids numbered by position
+vidyard	yt_dlp/extractor/vidyard.py	5f94f054907c12e68129cd9ac2508ed8aba1b223	2026-11-29	VidyardIE single/first chapter only (multi-chapter playlists not ported); Referer header carried into formats

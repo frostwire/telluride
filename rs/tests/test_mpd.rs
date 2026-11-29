@@ -888,3 +888,48 @@ fn test_hostile_base_urls_do_not_panic() {
         let _ = parse(&text);
     }
 }
+
+#[test]
+fn test_media_paths_resolve_like_rfc_3986_on_every_path_shape() {
+    // Plain relative paths take a concatenation fast path; everything else
+    // goes through `Url::join`. Both must agree with RFC 3986.
+    let dir = "https://cdn.example.com/video/dir/";
+    for (media, want) in [
+        ("a/$Number$.m4s", format!("{dir}a/1.m4s")),
+        ("./a.m4s", format!("{dir}a.m4s1")),
+        ("a/./b/../c.m4s", format!("{dir}a/c.m4s1")),
+        (
+            "../a.m4s",
+            "https://cdn.example.com/video/a.m4s1".to_string(),
+        ),
+        (
+            "/top/a.m4s",
+            "https://cdn.example.com/top/a.m4s1".to_string(),
+        ),
+        (
+            "//other.example/a.m4s",
+            "https://other.example/a.m4s1".to_string(),
+        ),
+        (
+            "https://abs.example/a.m4s",
+            "https://abs.example/a.m4s1".to_string(),
+        ),
+        ("a.m4s?x=1&n=$Number$", format!("{dir}a.m4s?x=1&n=1")),
+        ("a.m4s#frag", format!("{dir}a.m4s#frag1")),
+        ("a:b.m4s", format!("{dir}a:b.m4s1")),
+        ("a b.m4s", format!("{dir}a b.m4s1")),
+    ] {
+        let media = if media.contains("$Number$") {
+            media.to_string()
+        } else {
+            format!("{media}$Number$")
+        };
+        let tmpl = format!(r#"<SegmentTemplate timescale="1" duration="20" media="{media}"/>"#);
+        let m = ok(&template_period(
+            &tmpl,
+            r#"<Representation id="r" bandwidth="1"/>"#,
+        ));
+        assert!(!m.formats.is_empty(), "{media}: {:?}", m.warnings);
+        assert_eq!(m.formats[0].fragments[0].url, want, "{media}");
+    }
+}

@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 /// Deepest element nesting accepted (real MPDs stay under 8).
 pub const MAX_DEPTH: usize = 64;
 /// Most elements accepted in one manifest.
-pub const MAX_NODES: usize = 2 * MAX_SEGMENTS;
+pub const MAX_NODES: usize = MAX_SEGMENTS;
 
 /// How the manifest is turned into formats.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1146,6 +1146,29 @@ fn segment_base_info(s: &Scope<'_>) -> Option<SegmentBaseInfo> {
     })
 }
 
+/// `scheme://host[:port]/dir/` of `base`: what a plain relative path is
+/// appended to.
+fn directory_prefix(base: &Url) -> String {
+    let mut out = format!("{}://{}", base.scheme, base.host);
+    if let Some(port) = base.port {
+        out.push_str(&format!(":{port}"));
+    }
+    let dir = base.path.rfind('/').map_or("/", |i| &base.path[..=i]);
+    out.push_str(dir);
+    out
+}
+
+/// A reference that joins by plain concatenation: relative path with no
+/// scheme, no leading slash and no `.`/`..` segments.
+fn is_plain_relative(r: &str) -> bool {
+    let path = r.split(['?', '#']).next().unwrap_or("");
+    !r.is_empty()
+        && !r.starts_with(['/', '?', '#', '\\'])
+        && !path.contains(':')
+        && !path.split('/').any(|seg| seg == "." || seg == "..")
+        && !r.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
 /// The fragments of one representation, or `None` for unfragmented media.
 struct Plan {
     fragments: Option<Vec<MpdFragment>>,
@@ -1164,9 +1187,14 @@ impl Cx<'_> {
         period_duration: Option<f64>,
     ) -> Result<std::result::Result<Plan, String>> {
         let bw = bandwidth.unwrap_or(0);
+        let directory = directory_prefix(base_url);
         let resolve = |location: &str| -> Option<String> {
             if is_http(location) {
                 Some(location.to_string())
+            } else if is_plain_relative(location) {
+                // The common case, thousands of times per manifest: no
+                // dot segments or scheme, so resolving is concatenation.
+                Some(format!("{directory}{location}"))
             } else {
                 base_url.join(location).ok().map(|u| u.to_string())
             }

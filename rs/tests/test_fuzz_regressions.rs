@@ -76,3 +76,127 @@ fn test_hosts_with_delimiters_or_controls_are_rejected() {
         assert!(Url::parse(good).is_ok(), "{good:?}");
     }
 }
+
+/// Replays for the manifest and format layer (`src/formats`). Kept in a
+/// module so the imports do not touch the shared header above.
+mod formats_replay {
+    use super::inputs;
+    use telluride::formats::m3u8::{
+        is_media_playlist, parse_attributes, parse_master, parse_media, M3u8Options,
+    };
+    use telluride::formats::mpd::{parse_mpd, MpdOptions};
+    use telluride::formats::sort::{parse_bytes, sort_by_preference, sort_formats, SortSpec};
+    use telluride::formats::MAX_SEGMENTS;
+    use telluride::model::Format;
+    use telluride::url::Url;
+
+    fn text(data: &[u8]) -> Option<&str> {
+        std::str::from_utf8(data).ok()
+    }
+
+    /// Same assertions as `fuzz/fuzz_targets/m3u8_master.rs`.
+    fn replay_m3u8_master(data: &[u8]) {
+        let Some(text) = text(data) else { return };
+        let base = Url::parse("https://example.com/a/b/master.m3u8?q=1").unwrap();
+        let _ = parse_attributes(text);
+        let _ = is_media_playlist(text);
+        for opts in [
+            M3u8Options::default(),
+            M3u8Options {
+                m3u8_id: None,
+                live: true,
+            },
+        ] {
+            if let Ok(mut master) = parse_master(text, &base, &opts) {
+                sort_by_preference(&mut master.formats, &SortSpec::default());
+            }
+        }
+    }
+
+    /// Same assertions as `fuzz/fuzz_targets/m3u8_media.rs`.
+    fn replay_m3u8_media(data: &[u8]) {
+        let Some(text) = text(data) else { return };
+        let base = Url::parse("https://example.com/a/b/p.m3u8").unwrap();
+        let Ok(p) = parse_media(text, &base) else {
+            return;
+        };
+        assert!(p.total_duration.is_finite() && p.total_duration >= 0.0);
+        for s in &p.segments {
+            match s.key {
+                Some(i) => {
+                    assert!(i < p.keys.len());
+                    assert!(p.iv_for(s).is_some());
+                }
+                None => assert!(p.iv_for(s).is_none()),
+            }
+            assert!(s.duration.is_finite() && s.duration >= 0.0);
+        }
+    }
+
+    /// Same assertions as `fuzz/fuzz_targets/mpd_parse.rs`.
+    fn replay_mpd_parse(data: &[u8]) {
+        let Some(text) = text(data) else { return };
+        let base = Url::parse("https://example.com/a/manifest.mpd").unwrap();
+        for opts in [MpdOptions::default(), MpdOptions { mpd_id: None }] {
+            if let Ok(mut mpd) = parse_mpd(text, &base, &opts) {
+                let n: usize = mpd.formats.iter().map(|f| f.fragments.len()).sum();
+                assert!(n <= MAX_SEGMENTS * 2, "segment cap exceeded: {n}");
+                sort_by_preference(&mut mpd.formats, &SortSpec::default());
+            }
+        }
+    }
+
+    /// Same assertions as `fuzz/fuzz_targets/sort_formats.rs`, on the text
+    /// side (the byte-built formats are covered by `test_format_sort.rs`).
+    fn replay_sort_formats(data: &[u8]) {
+        let Some(text) = text(data) else { return };
+        let _ = parse_bytes(text);
+        let fields: Vec<&str> = text.split(',').take(8).collect();
+        let _ = SortSpec::parse(&fields);
+        let mut formats: Vec<Format> = text
+            .split('\n')
+            .take(24)
+            .enumerate()
+            .map(|(i, line)| {
+                let mut f = Format::new(format!("f{i}"), "https://e.com/x", "mp4");
+                f.vcodec = line.chars().take(12).collect();
+                f.height = line.len().try_into().ok();
+                f
+            })
+            .collect();
+        sort_formats(&mut formats);
+        let once: Vec<String> = formats.iter().map(|f| f.format_id.clone()).collect();
+        sort_formats(&mut formats);
+        let twice: Vec<String> = formats.iter().map(|f| f.format_id.clone()).collect();
+        assert_eq!(once, twice);
+    }
+
+    fn replay_all(target: &str, replay: fn(&[u8])) {
+        let all = inputs(target);
+        assert!(!all.is_empty(), "{target} has no inputs");
+        for (name, data) in all {
+            replay(&data);
+            eprintln!("replayed {target}/{name}");
+        }
+    }
+
+    #[test]
+    fn test_m3u8_master_regressions() {
+        replay_all("m3u8_master", replay_m3u8_master);
+    }
+
+    #[test]
+    fn test_m3u8_media_regressions() {
+        replay_all("m3u8_media", replay_m3u8_media);
+    }
+
+    #[test]
+    fn test_mpd_parse_regressions() {
+        replay_all("mpd_parse", replay_mpd_parse);
+    }
+
+    #[test]
+    fn test_sort_formats_regressions() {
+        replay_all("sort_formats", replay_sort_formats);
+    }
+}

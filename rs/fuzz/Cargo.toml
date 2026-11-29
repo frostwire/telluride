@@ -42,3 +42,27 @@ name = "generic_scrape"
 path = "fuzz_targets/generic_scrape.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "m3u8_master"
+path = "fuzz_targets/m3u8_master.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "m3u8_media"
+path = "fuzz_targets/m3u8_media.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "mpd_parse"
+path = "fuzz_targets/mpd_parse.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "sort_formats"
+path = "fuzz_targets/sort_formats.rs"
+test = false
+doc = false

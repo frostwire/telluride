@@ -255,4 +255,4 @@ pub fn finish(key: &'static str, mut info: Info) -> Result<Extracted> {
 /// target to reach every extractor with arbitrary bodies. Each sample must be
 /// claimed by exactly the extractor it is listed for. Extend it with every
 /// new extractor.
-pub const SAMPLE_URLS: &[&str] = &[];
+pub const SAMPLE_URLS: &[&str] = &["https://streamable.com/dnd1"];

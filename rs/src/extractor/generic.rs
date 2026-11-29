@@ -159,6 +159,7 @@ pub fn scrape_page(page_url: &Url, page: &str) -> Option<Info> {
         let id = format!("generic-{}", formats.len());
         formats.push(format_for(id, &u, &ext));
     }
+    drop_insecure_duplicates(&mut formats);
     let first = formats.first()?.clone();
     let title = html::meta_content(page, &["og:title", "twitter:title"])
         .or_else(|| html::title(page))
@@ -173,4 +174,22 @@ pub fn scrape_page(page_url: &Url, page: &str) -> Option<Info> {
     info.upload_date = html::meta_content(page, &["uploadDate", "article:published_time"])
         .and_then(|d| unified_date(&d));
     Some(info)
+}
+
+/// Pages often list the same file twice, once as `og:video` (http) and once as
+/// `og:video:secure_url` (https). Keep only the https copy so "the last format
+/// is the best" never selects the plaintext one.
+fn drop_insecure_duplicates(formats: &mut Vec<Format>) {
+    let secure: Vec<String> = formats
+        .iter()
+        .filter_map(|f| f.url.strip_prefix("https://").map(str::to_string))
+        .collect();
+    formats.retain(|f| {
+        f.url
+            .strip_prefix("http://")
+            .is_none_or(|rest| !secure.iter().any(|s| s == rest))
+    });
+    for (i, f) in formats.iter_mut().enumerate() {
+        f.format_id = format!("generic-{i}");
+    }
 }

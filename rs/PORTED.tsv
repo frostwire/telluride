@@ -32,3 +32,4 @@ audius	yt_dlp/extractor/audius.py	98036ccd4fd9a6b15e025bbc164e27286e342be7	2026-
 bandlab	yt_dlp/extractor/bandlab.py	f36e4b6e65cb8403791aae2f520697115cb88dec	2026-11-29	BandlabIE (track/post/revision/embed); BandlabPlaylistIE not ported; revision mixdown file as the m4a
 audioboom	yt_dlp/extractor/audioboom.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	AudioBoomIE; durations floored (yt-dlp keeps fractions)
 spreaker	yt_dlp/extractor/spreaker.py	98036ccd4fd9a6b15e025bbc164e27286e342be7	2026-11-29	SpreakerIE + SpreakerShowIE; user/search lists not ported
+simplecast	yt_dlp/extractor/simplecast.py	1c6068af997cfc0e28061fc00f4d6091e1de57da	2026-11-29	SimplecastIE (API/player episode UUIDs); podcast and episode pages not ported; analytics prefixes stripped with clean_podcast_url

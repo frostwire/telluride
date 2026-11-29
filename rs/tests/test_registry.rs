@@ -63,6 +63,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
             "https://www.bandlab.com/track/04b37e88dba24967b9dac8eb8567ff39_07d7f906fc96ee11b75e000d3a428fff",
             "https://audioboom.com/posts/7398103",
             "https://api.spreaker.com/episode/12534508",
+            "https://api.simplecast.com/episodes/b6dc49a2-9404-4853-9aa9-9cfc097be876",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

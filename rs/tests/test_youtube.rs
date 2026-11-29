@@ -1,0 +1,624 @@
+//! `-m` for YouTube: full extraction against recorded InnerTube answers and
+//! the real recorded player, the warm cache path, graceful degradation, and
+//! every typed error. No network.
+
+mod common;
+mod youtube_support;
+
+use common::fixture;
+use serde_json::json;
+use telluride::error::Error;
+use telluride::extractor::youtube::challenges::Cache;
+use telluride::extractor::youtube::extract_video;
+use telluride::http::Method;
+use youtube_support::{
+    full_fetcher, real_player_js, temp_cache, RouteFetcher, PLAYER_URL_FRAGMENT, VIDEO_ID,
+};
+
+fn page() -> String {
+    fixture("youtube/watch_jNQXAC9IVRw.html")
+}
+
+fn player_posts(f: &RouteFetcher) -> usize {
+    f.requests()
+        .iter()
+        .filter(|(m, u, _)| *m == Method::Post && u.contains("/youtubei/v1/player"))
+        .count()
+}
+
+fn player_downloads(f: &RouteFetcher) -> usize {
+    f.urls().iter().filter(|u| u.contains("/s/player/")).count()
+}
+
+fn message(e: &Error) -> String {
+    e.to_string()
+}
+
+// ---- happy path --------------------------------------------------------------
+
+#[test]
+fn test_watch_extraction_returns_metadata_and_solved_formats() {
+    let (cache, dir) = temp_cache("happy");
+    let f = full_fetcher();
+    let info = extract_video(&f, VIDEO_ID, &cache).expect("extracts");
+    assert_eq!(info.id, VIDEO_ID);
+    assert_eq!(info.title, "Me at the zoo");
+    assert_eq!(info.extractor, "youtube");
+    assert_eq!(info.extractor_key, "Youtube");
+    assert_eq!(
+        info.webpage_url,
+        "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+    );
+    assert_eq!(
+        info.upload_date.as_deref(),
+        Some("20050424"),
+        "UTC date of 2005-04-23T20:31:52-07:00"
+    );
+    assert_eq!(info.duration, Some(19));
+    assert_eq!(info.uploader.as_deref(), Some("jawed"));
+    assert!(info.view_count.unwrap() > 400_000_000);
+    assert!(info
+        .description
+        .as_deref()
+        .unwrap()
+        .contains("00:05 The cool thing"));
+    assert!(info
+        .thumbnail
+        .as_deref()
+        .unwrap()
+        .starts_with("https://i.ytimg.com/vi/jNQXAC9IVRw/"));
+    assert_eq!(info.ext, "webm", "best audio-only container");
+    assert!(info.http_headers.contains_key("User-Agent"));
+    let ids: Vec<&str> = info.formats.iter().map(|f| f.format_id.as_str()).collect();
+    for want in [
+        "18", "133", "134", "139", "140", "160", "242", "251", "278", "395",
+    ] {
+        assert!(ids.contains(&want), "{want} missing from {ids:?}");
+    }
+    let f18 = info.formats.iter().find(|f| f.format_id == "18").unwrap();
+    assert!(
+        f18.url.contains("n=k6BdrhTno6u_DQ") || f18.url.contains("n=y2ObLMzW15I33Q"),
+        "{}",
+        f18.url
+    );
+    assert!(info
+        .formats
+        .iter()
+        .all(|f| !f.url.contains("n=6Qzc4YbjAkbUXXrn4") && !f.url.contains("n=pklMd_Z-bGzaDxUEX")));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_second_run_uses_the_cache_and_downloads_no_player() {
+    let (cache, dir) = temp_cache("warm");
+    let first = full_fetcher();
+    let a = extract_video(&first, VIDEO_ID, &cache).unwrap();
+    assert_eq!(player_downloads(&first), 1);
+    let second = full_fetcher();
+    let t = std::time::Instant::now();
+    let b = extract_video(&second, VIDEO_ID, &cache).unwrap();
+    assert_eq!(player_downloads(&second), 0, "{:?}", second.urls());
+    assert_eq!(a.formats, b.formats);
+    assert!(t.elapsed() < std::time::Duration::from_secs(5));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_cached_answers_alone_need_no_javascript_at_all() {
+    let (cache, dir) = temp_cache("answers");
+    extract_video(&full_fetcher(), VIDEO_ID, &cache).unwrap();
+    // Lose the (large) preprocessed player but keep the solved answers.
+    let _ = std::fs::remove_dir_all(dir.join("youtube/player"));
+    let again = full_fetcher();
+    let info = extract_video(&again, VIDEO_ID, &cache).unwrap();
+    assert!(info.formats.iter().any(|f| f.format_id == "18"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_a_new_video_on_the_same_player_reuses_the_preprocessed_player() {
+    let (cache, dir) = temp_cache("preprocessed");
+    extract_video(&full_fetcher(), VIDEO_ID, &cache).unwrap();
+    // Forget the answers, keep the preprocessed player: a different video's `n`.
+    let _ = std::fs::remove_dir_all(dir.join("youtube/n"));
+    let f = full_fetcher();
+    let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+    assert_eq!(
+        player_downloads(&f),
+        0,
+        "the preprocessed player is on disk"
+    );
+    assert!(info.formats.iter().any(|f| f.format_id == "18"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_player_request_carries_client_identity_and_signature_timestamp() {
+    let (cache, dir) = temp_cache("request");
+    let f = full_fetcher();
+    extract_video(&f, VIDEO_ID, &cache).unwrap();
+    let posts: Vec<_> = f
+        .requests()
+        .into_iter()
+        .filter(|(m, ..)| *m == Method::Post)
+        .collect();
+    assert_eq!(posts.len(), 2);
+    for (_, url, body) in &posts {
+        assert!(url.starts_with("https://www.youtube.com/youtubei/v1/player?"));
+        let v: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(v["videoId"], VIDEO_ID);
+        assert_eq!(v["contentCheckOk"], true);
+        assert_eq!(
+            v["playbackContext"]["contentPlaybackContext"]["signatureTimestamp"],
+            20779
+        );
+        assert_eq!(v["context"]["client"]["hl"], "en");
+    }
+    let names: Vec<String> = posts
+        .iter()
+        .map(|(_, _, b)| {
+            serde_json::from_str::<serde_json::Value>(b).unwrap()["context"]["client"]["clientName"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert!(names.contains(&"TVHTML5".to_string()) && names.contains(&"VISIONOS".to_string()));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// ---- degradation -------------------------------------------------------------
+
+#[test]
+fn test_visionos_formats_survive_when_the_tv_client_is_bot_checked() {
+    let (cache, dir) = temp_cache("botcheck-tv");
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, page())
+        .post(
+            "/youtubei/v1/player",
+            "TVHTML5",
+            200,
+            fixture("youtube/player_error_bot_check.json"),
+        )
+        .post(
+            "/youtubei/v1/player",
+            "VISIONOS",
+            200,
+            fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+        )
+        .get(PLAYER_URL_FRAGMENT, 200, real_player_js());
+    let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+    assert!(!info.formats.is_empty());
+    assert!(info.formats.iter().all(|f| f.format_id != "18"));
+    assert_eq!(info.title, "Me at the zoo");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_unsolvable_player_drops_tv_formats_but_keeps_the_rest() {
+    let (cache, dir) = temp_cache("badplayer");
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, page())
+        .post(
+            "/youtubei/v1/player",
+            "TVHTML5",
+            200,
+            fixture("youtube/player_tv_samsung_jNQXAC9IVRw.json"),
+        )
+        .post(
+            "/youtubei/v1/player",
+            "VISIONOS",
+            200,
+            fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+        )
+        .get(
+            "/s/player/",
+            200,
+            "x".repeat(2000) + "_yt_player this is not a player",
+        );
+    let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+    assert!(info.formats.iter().all(|f| f.format_id != "18"));
+    assert!(info.formats.iter().any(|f| f.format_id == "251"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_player_download_failure_is_not_fatal() {
+    let (cache, dir) = temp_cache("noplayer");
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, page())
+        .post(
+            "/youtubei/v1/player",
+            "TVHTML5",
+            200,
+            fixture("youtube/player_tv_samsung_jNQXAC9IVRw.json"),
+        )
+        .post(
+            "/youtubei/v1/player",
+            "VISIONOS",
+            200,
+            fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+        );
+    let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+    assert!(!info.formats.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_player_variants_are_tried_when_the_first_fails() {
+    let (cache, dir) = temp_cache("variants");
+    // The page names the es6 build; serve garbage there but a good tv build.
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, page())
+        .post(
+            "/youtubei/v1/player",
+            "TVHTML5",
+            200,
+            fixture("youtube/player_tv_samsung_jNQXAC9IVRw.json"),
+        )
+        .post(
+            "/youtubei/v1/player",
+            "VISIONOS",
+            200,
+            fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+        )
+        .get(
+            "player_es6.vflset",
+            200,
+            "x".repeat(2000) + "_yt_player nope",
+        )
+        .get("tv-player-es6", 200, real_player_js());
+    let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+    assert!(
+        info.formats.iter().any(|f| f.format_id == "18"),
+        "the tv build solved it"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_page_without_player_response_still_extracts_from_the_clients() {
+    let (cache, dir) = temp_cache("nopage");
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, "<html>consent wall</html>")
+        .post(
+            "/youtubei/v1/player",
+            "VISIONOS",
+            200,
+            fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+        )
+        .post(
+            "/youtubei/v1/player",
+            "TVHTML5",
+            200,
+            fixture("youtube/player_error_bot_check.json"),
+        );
+    let info = extract_video(&f, VIDEO_ID, &Cache::disabled()).unwrap();
+    assert_eq!(info.title, "Me at the zoo");
+    assert_eq!(
+        info.upload_date, None,
+        "microformat only comes with the web player response"
+    );
+    assert!(!info.formats.is_empty());
+    let _ = (cache, std::fs::remove_dir_all(dir));
+}
+
+// ---- typed errors ------------------------------------------------------------
+
+fn both_clients(body: String) -> RouteFetcher {
+    RouteFetcher::new()
+        .get("/watch?v=", 200, "<html></html>")
+        .post("/youtubei/v1/player", "TVHTML5", 200, body.clone())
+        .post("/youtubei/v1/player", "VISIONOS", 200, body)
+}
+
+fn extract_err(f: &RouteFetcher) -> Error {
+    extract_video(f, VIDEO_ID, &Cache::disabled()).expect_err("must fail")
+}
+
+#[test]
+fn test_bot_check_error_reads_like_yt_dlp() {
+    let e = extract_err(&both_clients(fixture(
+        "youtube/player_error_bot_check.json",
+    )));
+    let m = message(&e);
+    assert_eq!(
+        m,
+        "[youtube] jNQXAC9IVRw: Sign in to confirm you\u{2019}re not a bot. Use --cookies-from-browser or --cookies for the authentication"
+    );
+    assert!(matches!(
+        e,
+        Error::Extractor {
+            extractor: "youtube",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn test_unavailable_video_error() {
+    let m = message(&extract_err(&both_clients(fixture(
+        "youtube/player_error_unavailable.json",
+    ))));
+    assert_eq!(m, "[youtube] jNQXAC9IVRw: This video is unavailable");
+}
+
+#[test]
+fn test_age_restricted_error() {
+    let m = message(&extract_err(&both_clients(fixture(
+        "youtube/player_error_age_gate.json",
+    ))));
+    assert!(
+        m.starts_with("[youtube] jNQXAC9IVRw: Sign in to confirm your age"),
+        "{m}"
+    );
+    assert!(m.contains("--cookies"), "{m}");
+}
+
+fn status_body(status: &str, reason: &str, screen: serde_json::Value) -> String {
+    json!({"playabilityStatus": {"status": status, "reason": reason, "errorScreen": screen}})
+        .to_string()
+}
+
+#[test]
+fn test_private_video_error() {
+    let m = message(&extract_err(&both_clients(status_body(
+        "LOGIN_REQUIRED",
+        "Private video. Sign in if you've been granted access to this video.",
+        json!({"playerErrorMessageRenderer": {"reason": {"simpleText": "Private video"}, "subreason": {"runs": [{"text": "Sign in if you've been granted access to this video."}]}}}),
+    ))));
+    assert!(m.contains("Private video"), "{m}");
+    assert!(m.contains("--cookies"), "{m}");
+}
+
+#[test]
+fn test_removed_video_error() {
+    let m = message(&extract_err(&both_clients(status_body(
+        "UNPLAYABLE",
+        "This video has been removed by the uploader",
+        json!(null),
+    ))));
+    assert_eq!(
+        m,
+        "[youtube] jNQXAC9IVRw: This video has been removed by the uploader"
+    );
+}
+
+#[test]
+fn test_members_only_error() {
+    let m = message(&extract_err(&both_clients(status_body(
+        "UNPLAYABLE",
+        "Join this channel to get access to members-only content like this video, and other exclusive perks.",
+        json!(null),
+    ))));
+    assert!(m.contains("members-only content"), "{m}");
+}
+
+#[test]
+fn test_geo_blocked_error_names_the_restriction() {
+    let m = message(&extract_err(&both_clients(status_body(
+        "UNPLAYABLE",
+        "Video unavailable",
+        json!({"playerErrorMessageRenderer": {
+            "reason": {"simpleText": "Video unavailable"},
+            "subreason": {"simpleText": "The uploader has not made this video available in your country"}}}),
+    ))));
+    assert!(
+        m.contains("The uploader has not made this video available in your country"),
+        "{m}"
+    );
+    assert!(m.contains("VPN"), "{m}");
+}
+
+#[test]
+fn test_subreason_html_is_flattened_and_appended() {
+    let m = message(&extract_err(&both_clients(status_body(
+        "UNPLAYABLE",
+        "Video unavailable",
+        json!({"playerErrorMessageRenderer": {"reason": {"simpleText": "Video unavailable"},
+               "subreason": {"runs": [{"text": "This video is not available "}, {"text": "<b>anymore</b> &amp; never"}]}}}),
+    ))));
+    assert!(
+        m.contains("Video unavailable. This video is not available anymore & never"),
+        "{m}"
+    );
+}
+
+#[test]
+fn test_captcha_and_rate_limit_errors() {
+    let m = message(&extract_err(&both_clients(status_body(
+        "UNPLAYABLE",
+        "Video unavailable",
+        json!({"playerCaptchaViewModel": {}}),
+    ))));
+    assert!(m.contains("captcha"), "{m}");
+    let m = message(&extract_err(&both_clients(status_body(
+        "ERROR",
+        "This content isn't available, try again later.",
+        json!(null),
+    ))));
+    assert!(m.contains("rate-limited"), "{m}");
+}
+
+#[test]
+fn test_live_stream_is_reported_as_unsupported() {
+    let body = json!({
+        "playabilityStatus": {"status": "OK"},
+        "videoDetails": {"videoId": VIDEO_ID, "isLive": true, "isLiveContent": true},
+        "streamingData": {"hlsManifestUrl": "https://manifest.googlevideo.com/x.m3u8"}
+    })
+    .to_string();
+    let m = message(&extract_err(&both_clients(body)));
+    assert!(
+        m.contains("live stream") && m.contains("not supported"),
+        "{m}"
+    );
+}
+
+#[test]
+fn test_finished_live_streams_with_dvr_download_normally() {
+    let mut v: serde_json::Value =
+        serde_json::from_str(&fixture("youtube/player_visionos_jNQXAC9IVRw.json")).unwrap();
+    v["videoDetails"]["isLive"] = json!(true);
+    v["videoDetails"]["isPostLiveDvr"] = json!(true);
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, "<html></html>")
+        .post("/youtubei/v1/player", "VISIONOS", 200, v.to_string())
+        .post("/youtubei/v1/player", "TVHTML5", 200, v.to_string());
+    assert!(extract_video(&f, VIDEO_ID, &Cache::disabled()).is_ok());
+}
+
+#[test]
+fn test_upcoming_live_event_error_carries_youtubes_reason() {
+    let m = message(&extract_err(&both_clients(status_body(
+        "LIVE_STREAM_OFFLINE",
+        "This live event will begin in 3 days.",
+        json!(null),
+    ))));
+    assert!(m.contains("This live event will begin in 3 days"), "{m}");
+}
+
+#[test]
+fn test_no_reason_at_all_still_gives_a_clear_error() {
+    let m = message(&extract_err(&both_clients(
+        json!({"playabilityStatus": {"status": "OK"}}).to_string(),
+    )));
+    assert_eq!(m, "[youtube] jNQXAC9IVRw: No video formats found");
+}
+
+#[test]
+fn test_api_error_object_is_reported() {
+    let body = json!({"error": {"code": 400, "message": "Precondition check failed."}}).to_string();
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, "<html></html>")
+        .route(
+            Method::Post,
+            "/youtubei/v1/player",
+            None,
+            400,
+            body.into_bytes(),
+        );
+    let m = message(&extract_err(&f));
+    assert!(m.contains("Precondition check failed"), "{m}");
+}
+
+#[test]
+fn test_garbage_player_answers_are_errors_not_panics() {
+    for body in ["", "not json", "[]", "null", "{}", "{\"x\":1}"] {
+        let f = both_clients(body.to_string());
+        assert!(
+            extract_video(&f, VIDEO_ID, &Cache::disabled()).is_err(),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn test_http_error_on_the_player_api_is_reported_with_its_status() {
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, "<html></html>")
+        .route(
+            Method::Post,
+            "/youtubei/v1/player",
+            None,
+            503,
+            b"<html>down</html>".to_vec(),
+        );
+    match extract_err(&f) {
+        Error::Http { status, .. } => assert_eq!(status, 503),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn test_network_failure_is_a_network_error() {
+    let e = extract_video(&RouteFetcher::offline(), VIDEO_ID, &Cache::disabled()).unwrap_err();
+    assert!(matches!(e, Error::Network(_)), "{e:?}");
+}
+
+#[test]
+fn test_watch_page_404_is_an_http_error() {
+    let e = extract_video(&RouteFetcher::new(), VIDEO_ID, &Cache::disabled()).unwrap_err();
+    assert!(matches!(e, Error::Http { status: 404, .. }), "{e:?}");
+}
+
+#[test]
+fn test_watch_page_429_falls_through_to_the_api() {
+    let f = RouteFetcher::new().get("/watch?v=", 429, "slow down").post(
+        "/youtubei/v1/player",
+        "VISIONOS",
+        200,
+        fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+    );
+    assert!(extract_video(&f, VIDEO_ID, &Cache::disabled()).is_ok());
+    assert_eq!(player_posts(&f), 2);
+}
+
+// ---- through the registry and the CLI path ----------------------------------
+
+#[test]
+fn test_registry_picks_youtube_for_youtube_urls() {
+    let url = telluride::url::Url::parse("https://youtu.be/jNQXAC9IVRw").unwrap();
+    assert_eq!(telluride::extractor::find(&url).unwrap().key(), "Youtube");
+    let other = telluride::url::Url::parse("https://example.com/x").unwrap();
+    assert_eq!(telluride::extractor::find(&other).unwrap().key(), "Generic");
+}
+
+// ---- fallback clients --------------------------------------------------------
+
+#[test]
+fn test_made_for_kids_videos_fall_back_to_the_producer_app() {
+    let kids_page = "<html>this video is made for kids</html>";
+    let refused = json!({"playabilityStatus": {"status": "UNPLAYABLE", "reason": "This video is not available"}}).to_string();
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, kids_page)
+        .post("/youtubei/v1/player", "TVHTML5", 200, refused.clone())
+        .post("/youtubei/v1/player", "VISIONOS", 200, refused)
+        .post(
+            "/youtubei/v1/player",
+            "IOS_PRODUCER",
+            200,
+            fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+        );
+    let info = extract_video(&f, VIDEO_ID, &Cache::disabled()).unwrap();
+    assert!(!info.formats.is_empty());
+    assert_eq!(
+        player_posts(&f),
+        4,
+        "two main clients, then ios_producer and web_embedded"
+    );
+}
+
+#[test]
+fn test_age_gate_tries_the_embedded_player_and_accepts_its_formats() {
+    let gated = fixture("youtube/player_error_age_gate.json");
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, "<html></html>")
+        .post("/youtubei/v1/player", "TVHTML5", 200, gated.clone())
+        .post("/youtubei/v1/player", "VISIONOS", 200, gated)
+        .post(
+            "/youtubei/v1/player",
+            "WEB_EMBEDDED_PLAYER",
+            200,
+            fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+        );
+    let info = extract_video(&f, VIDEO_ID, &Cache::disabled()).unwrap();
+    assert!(!info.formats.is_empty());
+    assert_eq!(player_posts(&f), 3);
+    let embedded = f
+        .requests()
+        .into_iter()
+        .find(|(_, _, b)| b.contains("WEB_EMBEDDED_PLAYER"))
+        .unwrap();
+    assert!(
+        embedded.2.contains("embedUrl"),
+        "the embedded client sends a third-party embed url"
+    );
+}
+
+#[test]
+fn test_plain_unavailable_videos_do_not_burn_extra_requests() {
+    let f = both_clients(fixture("youtube/player_error_unavailable.json"));
+    let _ = extract_err(&f);
+    assert_eq!(player_posts(&f), 2);
+}

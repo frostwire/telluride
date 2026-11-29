@@ -30,3 +30,4 @@ vidyard	yt_dlp/extractor/vidyard.py	5f94f054907c12e68129cd9ac2508ed8aba1b223	202
 jamendo	yt_dlp/extractor/jamendo.py	89a68c4857ddbaf937ff22f12648baaf6b5af840	2026-11-29	JamendoIE + JamendoAlbumIE; X-Jam-Call signature uses an in-tree SHA-1; cover HEAD checks skipped; artist reported as uploader
 audius	yt_dlp/extractor/audius.py	98036ccd4fd9a6b15e025bbc164e27286e342be7	2026-11-29	AudiusIE + playlists + profiles; audius:ID pseudo-URL not ported (entries use page URLs); first API host is used (yt-dlp picks randomly)
 bandlab	yt_dlp/extractor/bandlab.py	f36e4b6e65cb8403791aae2f520697115cb88dec	2026-11-29	BandlabIE (track/post/revision/embed); BandlabPlaylistIE not ported; revision mixdown file as the m4a
+audioboom	yt_dlp/extractor/audioboom.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	AudioBoomIE; durations floored (yt-dlp keeps fractions)

@@ -558,4 +558,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://www.jamendo.com/track/196219/stories-from-emona-i",
     "https://audius.co/ZEVY/sweater-weather-zevy-remix",
     "https://www.bandlab.com/track/04b37e88dba24967b9dac8eb8567ff39_07d7f906fc96ee11b75e000d3a428fff",
+    "https://audioboom.com/posts/7398103",
 ];

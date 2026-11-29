@@ -1,0 +1,68 @@
+{
+ "video": {
+  "id": 76979871,
+  "title": "The New Vimeo Player (You Know, For Videos)",
+  "width": 1280,
+  "height": 720,
+  "duration": 62,
+  "thumbnail_url": "https://i.vimeocdn.com/video/452001751-8216e0571c251a09d7a8387550942d89f7f86f6398f8ed886e639b0dd50d3c90-d",
+  "owner": {
+   "id": 152184,
+   "name": "Vimeo",
+   "url": "https://vimeo.com/staff"
+  },
+  "live_event": null,
+  "unlisted_hash": null,
+  "privacy": "anybody"
+ },
+ "request": {
+  "files": {
+   "dash": {
+    "cdns": {
+     "akfire_interconnect_quic": {
+      "url": "https://vod-adaptive-ak.vimeocdn.com/exp=1795985682~acl=%2Fccfaa6de-0af0-44cb-a61a-8ecebadb6ad1%2Fpsid%3Dceed5df81cde34465b714f311cdba868aa04670e1795982082%2F%2A~hmac=d4728cc1617fc9bf915fb2c0079cc2a9708147b01a68d457792f0c88670c0bfa/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=ceed5df81cde34465b714f311cdba868aa04670e1795982082/v2/playlist/drm/cenc,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,ed7ebc7c3bb14eeb8770374ffbd7512b/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.mpd?locale=en&omit=opus&pathsig=8c953e4f~1gG58dU3vUu33ZECF-UMrczlI3sKv2k1epvsX30pLQQ&pssh=0&r=dXM%3D&rh=4Dvbcs",
+      "origin": "gcs"
+     },
+     "fastly_skyfire": {
+      "url": "https://skyfire.vimeocdn.com/1795985682-0xaa4516a8aef778a5fc6fec7d5b9f97a13d3fc166/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=ceed5df81cde34465b714f311cdba868aa04670e1795982082/v2/playlist/drm/cenc,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,ed7ebc7c3bb14eeb8770374ffbd7512b/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.mpd?locale=en&omit=opus&pathsig=8c953e4f~1gG58dU3vUu33ZECF-UMrczlI3sKv2k1epvsX30pLQQ&pssh=0&r=dXM%3D&rh=4Dvbcs",
+      "origin": "gcs"
+     }
+    },
+    "default_cdn": "akfire_interconnect_quic"
+   },
+   "hls": {
+    "cdns": {
+     "akfire_interconnect_quic": {
+      "url": "https://vod-adaptive-ak.vimeocdn.com/exp=1795985682~acl=%2Fccfaa6de-0af0-44cb-a61a-8ecebadb6ad1%2Fpsid%3Dceed5df81cde34465b714f311cdba868aa04670e1795982082%2F%2A~hmac=d4728cc1617fc9bf915fb2c0079cc2a9708147b01a68d457792f0c88670c0bfa/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=ceed5df81cde34465b714f311cdba868aa04670e1795982082/v2/playlist/drm/cbcs,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,ed7ebc7c3bb14eeb8770374ffbd7512b/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.m3u8?ext-subs=1&locale=en&omit=opus&pathsig=8c953e4f~DIsp8jjRtN5tPQiLPl_LfShGVOFPFnvaL3Z_kiBLx1g&pssh=0&r=dXM%3D&rh=4Dvbcs&sf=fmp4",
+      "origin": "gcs"
+     },
+     "fastly_skyfire": {
+      "url": "https://skyfire.vimeocdn.com/1795985682-0xaa4516a8aef778a5fc6fec7d5b9f97a13d3fc166/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=ceed5df81cde34465b714f311cdba868aa04670e1795982082/v2/playlist/drm/cbcs,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,ed7ebc7c3bb14eeb8770374ffbd7512b/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.m3u8?ext-subs=1&locale=en&omit=opus&pathsig=8c953e4f~DIsp8jjRtN5tPQiLPl_LfShGVOFPFnvaL3Z_kiBLx1g&pssh=0&r=dXM%3D&rh=4Dvbcs&sf=fmp4",
+      "origin": "gcs"
+     }
+    },
+    "default_cdn": "akfire_interconnect_quic"
+   },
+   "progressive": []
+  },
+  "text_tracks": [
+   {
+    "id": 170,
+    "lang": "de",
+    "url": "https://captions.vimeo.com/captions/170.vtt?expires=1795985682&sig=ac7bb79b2c9b069ec122cf8124c2f75c07616cbe",
+    "kind": "subtitles",
+    "label": "Deutsch",
+    "provenance": "user_uploaded",
+    "default": true
+   }
+  ]
+ },
+ "embed": {
+  "chapters": [
+   {
+    "title": "Intro",
+    "timecode": 0
+   }
+  ]
+ }
+}

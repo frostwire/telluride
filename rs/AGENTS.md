@@ -1,0 +1,34 @@
+# Working on telluride-rs
+
+Read first: `../skills/rust-engineering/SKILL.md`, `../skills/rust-performance/SKILL.md`,
+and, when touching a site, `../skills/telluride-extractor-sync/SKILL.md`.
+
+## Layout
+
+```
+rs/src/            lib: cli, url, http (Fetcher trait), html, model, util, normalize, app, download
+rs/src/extractor/  one file (or dir with mod.rs) per site; build.rs registers them
+rs/tests/          ALL tests (integration only), fixtures in tests/fixtures/<area>/
+rs/fuzz/           cargo-fuzz targets (nightly); crash inputs -> tests/fixtures/fuzz/<target>/
+rs/benches/        Criterion
+rs/tools/          gates.sh, extractor_sync.py, compare_python.sh
+rs/PORTED.tsv      ledger: our module <-> yt-dlp file and the yt-dlp commit it mirrors
+```
+
+## Rules that bite
+
+1. No `#[cfg(test)]` in `src/`. Tests live in `rs/tests/test_<topic>.rs`.
+2. Library code never panics on input. No `unwrap()` on anything derived from the network.
+3. Every network access goes through `http::Fetcher`. Tests use `tests/common::MockFetcher`
+   with recorded fixtures; live tests are `#[ignore]`.
+4. Extractors register themselves: export `pub static EXTRACTOR: <Type> = <Type>;` in
+   `src/extractor/<name>.rs`. Never edit a shared list. `suitable()` must be offline, cheap,
+   and disjoint from the other extractors' (see `test_registry.rs`).
+5. New dependency => justify it in `DEPENDENCIES.md` with the size delta (`cargo bloat`).
+6. Parsers of untrusted bytes get a fuzz target and every crash a replayed regression test.
+7. Output contract (`tests/test_output_contract.rs`) is FrostWire's API. Do not change it.
+8. Gates before every commit: `./tools/gates.sh` (fmt, clippy -D warnings, tests, coverage floor).
+9. Commit granularly: `[telluride-rs] <area>: <what>`; body explains why; end with the
+   Co-Authored-By and Claude-Session trailers the session was given.
+10. Record each ported extractor in `PORTED.tsv` (module, yt-dlp file, the yt-dlp commit hash
+    you read it at, date).

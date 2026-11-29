@@ -1,10 +1,11 @@
 //! Site extractors and the registry that picks one for a URL.
 //!
 //! To add a site: create `src/extractor/<site>.rs` with a unit struct that
-//! implements [`Extractor`], add a fixture-driven test in
-//! `rs/tests/test_<site>.rs`, register it in [`REGISTRY`] **before**
-//! `generic::Generic`, and record where it was ported from in
-//! `rs/PORTED.tsv` (see the `telluride-extractor-sync` skill).
+//! implements [`Extractor`] and exports
+//! `pub static EXTRACTOR: <Type> = <Type>;`, add a fixture-driven test in
+//! `rs/tests/test_<site>.rs`, and record where it was ported from in
+//! `rs/PORTED.tsv` (see the `telluride-extractor-sync` skill). `build.rs`
+//! registers it automatically, ahead of `generic::Generic`.
 
 pub mod generic;
 
@@ -36,9 +37,7 @@ pub trait Extractor: Sync {
     fn extract(&self, ctx: &Context<'_>, url: &Url) -> Result<Extracted>;
 }
 
-/// All extractors, most specific first. `Generic` accepts everything, so it
-/// must stay last.
-pub static REGISTRY: &[&dyn Extractor] = &[&generic::Generic];
+include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 
 /// The first extractor that claims `url`.
 pub fn find(url: &Url) -> Option<&'static dyn Extractor> {

@@ -1,0 +1,66 @@
+//! The generated extractor registry.
+
+mod common;
+use common::MockFetcher;
+use telluride::extractor::{extract, find, Context, REGISTRY};
+use telluride::model::Extracted;
+use telluride::url::Url;
+
+/// `Generic` accepts everything, so it has to be the last entry.
+#[test]
+fn test_generic_is_last_and_keys_are_unique() {
+    assert_eq!(REGISTRY.last().unwrap().key(), "Generic");
+    let mut keys: Vec<&str> = REGISTRY.iter().map(|e| e.key()).collect();
+    let n = keys.len();
+    keys.sort();
+    keys.dedup();
+    assert_eq!(keys.len(), n, "duplicate extractor keys");
+}
+
+/// Specific extractors win over Generic for their own hosts only.
+#[test]
+fn test_specific_extractor_claims_its_host() {
+    let own = Url::parse("https://www.example.invalid/v/1").unwrap();
+    assert_eq!(find(&own).unwrap().key(), "ExampleSite");
+    let other = Url::parse("https://example.com/v/1").unwrap();
+    assert_eq!(find(&other).unwrap().key(), "Generic");
+}
+
+/// No two non-generic extractors may claim the same URL (order would silently
+/// decide). Extend `SAMPLES` whenever a new extractor lands.
+#[test]
+fn test_no_two_specific_extractors_claim_the_same_url() {
+    const SAMPLES: &[&str] = &[
+        "https://www.example.invalid/v/1",
+        "https://example.com/",
+        "https://www.youtube.com/watch?v=abc",
+        "https://vimeo.com/1",
+    ];
+    for s in SAMPLES {
+        let u = Url::parse(s).unwrap();
+        let claimants: Vec<&str> = REGISTRY
+            .iter()
+            .filter(|e| e.key() != "Generic" && e.suitable(&u))
+            .map(|e| e.key())
+            .collect();
+        assert!(claimants.len() <= 1, "{s} claimed by {claimants:?}");
+    }
+}
+
+/// The template extractor works end to end through the registry.
+#[test]
+fn test_example_site_extracts_video_tag() {
+    let f = MockFetcher::new().page(
+        "https://example.invalid/v/1",
+        r#"<title>T</title><video src="/m/a.mp4"></video>"#,
+    );
+    let ctx = Context {
+        fetcher: &f,
+        max_entries: 50,
+    };
+    let Extracted::Video(i) = extract(&ctx, "https://example.invalid/v/1").unwrap() else {
+        panic!()
+    };
+    assert_eq!(i.extractor_key, "ExampleSite");
+    assert_eq!(i.formats[0].url, "https://example.invalid/m/a.mp4");
+}

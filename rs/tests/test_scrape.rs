@@ -314,3 +314,16 @@ fn test_dash_formats_expand_a_manifest_and_fall_back() {
     assert_eq!(fb[0].url, "https://m.example/gone.mpd");
     let _ = dash_formats(&f, "https://m.example/drm.mpd", "dash");
 }
+
+#[test]
+fn test_dedupe_format_ids_numbers_repeats_like_yt_dlp() {
+    let mut v = vec![
+        fmt("a", None),
+        fmt("b", None),
+        fmt("a", None),
+        fmt("a", None),
+    ];
+    dedupe_format_ids(&mut v);
+    let ids: Vec<&str> = v.iter().map(|f| f.format_id.as_str()).collect();
+    assert_eq!(ids, ["a-0", "b", "a-1", "a-2"]);
+}

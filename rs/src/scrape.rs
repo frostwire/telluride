@@ -380,6 +380,23 @@ pub fn finish(key: &'static str, mut info: Info) -> Result<Extracted> {
     finish_ordered(key, info)
 }
 
+/// yt-dlp's `process_video_result` renames repeated format ids to `id-0`,
+/// `id-1`, ... (by position among the repeats).
+pub fn dedupe_format_ids(formats: &mut [Format]) {
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for f in formats.iter() {
+        *counts.entry(f.format_id.clone()).or_default() += 1;
+    }
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for f in formats.iter_mut() {
+        if counts.get(&f.format_id).copied().unwrap_or(0) > 1 {
+            let n = seen.entry(f.format_id.clone()).or_default();
+            f.format_id = format!("{}-{n}", f.format_id);
+            *n += 1;
+        }
+    }
+}
+
 /// Like [`finish`] for extractors that already ordered `formats` worst to best
 /// (sites whose preference is not expressible in the generic sort key).
 ///
@@ -390,6 +407,7 @@ pub fn finish_ordered(key: &'static str, mut info: Info) -> Result<Extracted> {
     if info.formats.is_empty() {
         return Err(Error::extractor(key, "No video formats found"));
     }
+    dedupe_format_ids(&mut info.formats);
     if info.ext.is_empty() {
         // Manifest extensions are not containers: prefer the last real one.
         info.ext = info
@@ -453,4 +471,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d",
     "https://www.flickr.com/photos/forestwander-nature-pictures/5645318632/",
     "https://www.pinterest.com/pin/664281013778109217/",
+    "https://rutube.ru/video/3eac3b4561676c17df9132a9a1e62e3e/",
 ];

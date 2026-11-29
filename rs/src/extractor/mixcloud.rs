@@ -6,10 +6,10 @@
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
-use crate::http::Request;
+use crate::http::{Fetcher, Request};
 use crate::model::{Extracted, Format, NO_CODEC};
 use crate::scrape::{
-    base64_decode, finish_ordered, format_from_url, get_json, json_get, new_info, str_at, u64_at,
+    base64_decode, finish, format_from_url, get_json, json_get, new_info, str_at, u64_at,
     url_or_none, xor_cipher,
 };
 use crate::url::{percent_decode, percent_encode, Url};
@@ -66,23 +66,25 @@ pub fn decrypt(value: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&plain).into_owned())
 }
 
-fn stream_formats(stream_info: &Value) -> Vec<Format> {
+fn stream_formats(fetcher: &dyn Fetcher, stream_info: &Value) -> Vec<Format> {
     let mut out = Vec::new();
-    for (key, id) in [("dashUrl", "dash"), ("hlsUrl", "hls"), ("url", "http")] {
+    for key in ["url", "hlsUrl", "dashUrl"] {
         let Some(url) = str_at(stream_info, &[key])
             .and_then(|v| decrypt(&v))
             .and_then(|u| url_or_none(&u))
         else {
             continue;
         };
-        let mut f = format_from_url(id, &url);
-        if key == "url" {
-            f.vcodec = NO_CODEC.into();
-            f.ext = "m4a".into();
-        } else if key == "dashUrl" {
-            f.ext = "m4a".into();
+        match key {
+            "hlsUrl" => out.extend(crate::scrape::hls_formats(fetcher, &url, "hls", false)),
+            "dashUrl" => out.extend(crate::scrape::dash_formats(fetcher, &url, "dash")),
+            _ => {
+                let mut f = format_from_url("http", &url);
+                f.vcodec = NO_CODEC.into();
+                f.ext = "m4a".into();
+                out.push(f);
+            }
         }
-        out.push(f);
     }
     out
 }
@@ -122,7 +124,7 @@ impl Extractor for Mixcloud {
             }
             Some(_) => return Err(Error::extractor(KEY, "Track is restricted")),
         }
-        let formats = cloudcast.get("streamInfo").map(stream_formats).unwrap_or_default();
+        let formats = cloudcast.get("streamInfo").map(|s| stream_formats(ctx.fetcher, s)).unwrap_or_default();
         if formats.is_empty() && cloudcast.get("isExclusive").and_then(Value::as_bool) == Some(true) {
             return Err(Error::extractor(KEY, "This is an exclusive track: account authentication is required"));
         }
@@ -135,6 +137,6 @@ impl Extractor for Mixcloud {
         info.duration = u64_at(cloudcast, &["audioLength"]);
         info.uploader = str_at(cloudcast, &["owner", "displayName"]);
         info.view_count = u64_at(cloudcast, &["plays"]);
-        finish_ordered(KEY, info)
+        finish(KEY, info)
     }
 }

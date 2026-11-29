@@ -1,6 +1,6 @@
 # Sites worth supporting (telluride-rs)
 
-Generated from: Tranco top-1M (downloaded 2026-11-29), yt-dlp 2026.11.23 extractor sources (`_VALID_URL`/`_BASE_URL` domains of 940+ extractor files), and the maintainer's knowledge of which links FrostWire users paste. Order: first the hand-curated block (most-pasted video/audio services, in porting priority), then every other yt-dlp-covered site by Tranco rank of its best domain. `Rank` is the Tranco rank of the site's domain (blank when the domain is not in the top 1M or is a service domain).
+Generated from: Tranco top-1M (list id fetched 2026-11-29), yt-dlp 2026.11.23 extractor sources (`_VALID_URL`/`_BASE_URL` domains of 940+ extractor files), and the maintainer's knowledge of which links FrostWire users paste. Order: first the hand-curated block (most-pasted video/audio services, in porting priority), then every other yt-dlp-covered site by Tranco rank of its best domain. `Rank` is the Tranco rank of the site's domain (blank when the domain is not in the top 1M or is a service domain).
 
 Approach classes: A direct page/og/JSON-LD; B simple JSON API; C needs JS, obfuscation or a token dance; D HLS/DASH-only; E fragile anti-bot. Effort: S under ~150 lines of yt-dlp, M under ~450, L above (curated rows are hand-estimated). HLS/DASH column: which parser (`formats::m3u8` / `formats::mpd`) the site needs to expand renditions; a single manifest-URL format works without them.
 
@@ -9,107 +9,107 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | # | Site | yt-dlp file(s) | Tranco rank | Class | Effort | HLS/DASH | Notes |
 |---|---|---|---|---|---|---|---|
 | 1 | YouTube (`youtube.com`) | `youtube/*.py` | 10 | C | L | m3u8,mpd | owned by the youtube worker (player JS challenge, PO tokens) |
-| 2 | Vimeo (`vimeo.com`) | `vimeo.py` | 82 | B | M | m3u8,mpd | player config JSON; progressive + HLS; batch 1 |
+| 2 | Vimeo (`vimeo.com`) | `vimeo.py` | 82 | B | M | m3u8,mpd | player config JSON; progressive + HLS; batch 1; **PORTED batch 1: rs/src/extractor/vimeo** |
 | 3 | Dailymotion (`dailymotion.com`) | `dailymotion.py` | 444 | B | M | m3u8 | metadata API + HLS master; batch 1 |
 | 4 | SoundCloud (`soundcloud.com`) | `soundcloud.py` | 190 | B | M | m3u8 | api-v2 + client_id scraped from site JS; batch 1 |
-| 5 | X / Twitter (`x.com`) | `twitter.py` | 45 | E | L | m3u8 | guest token + GraphQL, rotating query ids |
-| 6 | Facebook (`facebook.com`) | `facebook.py` | 4 | E | L | mpd | public videos only; fragile |
-| 7 | Instagram (`instagram.com`) | `instagram.py` | 13 | E | L | mpd | web API needs session for most content |
-| 8 | TikTok (`tiktok.com`) | `tiktok.py` | 64 | E | L | - | anti-bot, signed API |
-| 9 | Reddit (`reddit.com`) | `reddit.py` | 112 | B | M | m3u8,mpd | post JSON + v.redd.it DASH; batch 1 |
-| 10 | Twitch (`twitch.tv`) | `twitch.py` | 233 | B | L | m3u8 | GraphQL access tokens, usher HLS; clips are class B |
-| 11 | Bilibili (`bilibili.com`) | `bilibili.py` | 352 | B | L | - | playurl API with WBI signing |
-| 12 | Streamable (`streamable.com`) | `streamable.py` | 5183 | B | S | - | public JSON API; batch 1 |
-| 13 | Imgur (`imgur.com`) | `imgur.py` | 806 | A | S | m3u8 | page meta + JSON; batch 1 |
-| 14 | Internet Archive (`archive.org`) | `archiveorg.py` | 144 | B | M | - | metadata API; batch 1 |
-| 15 | Mixcloud (`mixcloud.com`) | `mixcloud.py` | 2331 | C | M | - | XOR-obfuscated stream urls; batch 1 candidate |
-| 16 | Rumble (`rumble.com`) | `rumble.py` | 2623 | B | M | - | embedJS API; batch 1 |
-| 17 | Odysee / LBRY (`odysee.com`) | `lbry.py` | 9614 | B | M | m3u8 | JSON-RPC resolve + stream urls |
-| 18 | BitChute (`bitchute.com`) | `bitchute.py` | 7485 | A | S | - | page scrape; batch 1 |
-| 19 | PeerTube (`joinpeertube.org`) | `peertube.py` | 28844 | B | M | m3u8 | instance API (many hosts, tail of known hosts) |
-| 20 | VK (`vk.com`) | `vk.py` | 165 | C | M | m3u8 | needs cookies for most; public videos via al_video |
-| 21 | OK.ru (`ok.ru`) | `odnoklassniki.py` | 353 | A | S | m3u8 | data-options JSON; batch 1 |
-| 22 | Niconico (`nicovideo.jp`) | `niconico.py` | 3151 | C | L | m3u8 | login for many; domand HLS |
-| 23 | 9GAG (`9gag.com`) | `ninegag.py` | 5754 | B | S | - | post JSON; batch 1 |
-| 24 | RedGifs (`redgifs.com`) | `redgifs.py` | 6520 | B | S | m3u8 | public API with temporary token; batch 1 candidate |
-| 25 | Coub (`coub.com`) | `coub.py` | 10221 | B | S | - | coub API; batch 1 |
-| 26 | Tumblr (`tumblr.com`) | `tumblr.py` | 149 | A | M | - | player iframe/og; some need login |
-| 27 | Flickr (`flickr.com`) | `flickr.py` | 180 | B | S | - | API key from page |
-| 28 | Audiomack (`audiomack.com`) | `audiomack.py` | 4723 | B | S | - | OAuth1-signed API; batch 1 candidate |
-| 29 | Kick (`kick.com`) | `kick.py` | 685 | B | M | m3u8 | clip/VOD API behind Cloudflare |
-| 30 | TED (`ted.com`) | `ted.py` | 849 | A | M | m3u8 | page __NEXT_DATA__; batch 1 candidate |
-| 31 | Vevo (`vevo.com`) | `vevo.py` | 31005 | B | M | m3u8,mpd | music videos; often geo |
-| 32 | IMDb (`imdb.com`) | `imdb.py` | 268 | B | S | m3u8 | trailers; batch 1 candidate |
-| 33 | Telegram (`t.me`) | `telegram.py` | 101 | A | S | - | public channel posts |
-| 34 | VidLii (`vidlii.com`) | `vidlii.py` | 161690 | A | S | - | page scrape |
-| 35 | Dumpert (`dumpert.nl`) | `dumpert.py` | 42697 | B | S | m3u8 | api |
-| 36 | Naver (`naver.com`) | `naver.py` | 348 | B | M | m3u8 | public videos |
-| 37 | Loom (`loom.com`) | `loom.py` | 2779 | B | S | m3u8 | GraphQL |
-| 38 | Pinterest (`pinterest.com`) | `pinterest.py` | 54 | B | S | m3u8 | pin API |
-| 39 | LinkedIn (`linkedin.com`) | `linkedin.py` | 16 | E | M | m3u8 | public posts need page scrape; login walls |
-| 40 | Medal.tv (`medal.tv`) | `medaltv.py` | 2043 | A | S | - | page scrape |
-| 41 | Newgrounds (`newgrounds.com`) | `newgrounds.py` | 4740 | B | M | - | json api |
-| 42 | Wistia (`wistia.com`) | `wistia.py` | 3654 | B | S | m3u8 | embed JSON, used by many sites |
-| 43 | Brightcove (`brightcove.com`) | `brightcove.py` | 3145 | B | M | m3u8 | embeds on thousands of sites |
-| 44 | JW Player embeds (`jwplayer.com`) | `jwplatform.py` | 2294 | B | S | m3u8 | embeds on many sites |
-| 45 | Apple Podcasts (`podcasts.apple.com`) | `applepodcasts.py` |  | A | S | - | public rss/page |
-| 46 | Acast (`acast.com`) | `acast.py` | 4701 | B | S | - | api |
-| 47 | Audioboom (`audioboom.com`) | `audioboom.py` | 16279 | A | S | - | page |
-| 48 | Libsyn (`libsyn.com`) | `libsyn.py` | 3100 | A | S | - | page |
-| 49 | Likee (`likee.video`) | `likee.py` | 6899 | B | S | - | api |
-| 50 | Snapchat (`snapchat.com`) | `snapchat.py` | 171 | A | S | - | spotlight pages |
-| 51 | Threads (`threads.net`) | `instagram.py` | 1792 | E | M | - | fragile |
-| 52 | Bluesky (`bsky.app`) | `bluesky.py` | 355 | B | S | m3u8 | public API, video.bsky.app HLS |
-| 53 | mailru (`mail.ru`) | `mailru.py` | 21 | B | M | - |  |
-| 54 | zoom (`zoom.us`) | `zoom.py` | 59 | B | M | m3u8 |  |
-| 55 | qqmusic (`qq.com`) | `qqmusic.py` | 86 | B | L | - | login paths exist |
-| 56 | baidu (`baidu.com`) | `baidu.py` | 87 | B | S | - |  |
-| 57 | msn (`msn.com`) | `msn.py` | 99 | B | M | m3u8,mpd |  |
-| 58 | tonline (`t-online.de`) | `tonline.py` | 103 | B | S | - |  |
-| 59 | yandexvideo (`yandex.ru`) | `yandexvideo.py` | 107 | B | M | m3u8,mpd |  |
-| 60 | europa (`europa.eu`) | `europa.py` | 108 | B | M | m3u8 |  |
-| 61 | dropbox (`dropbox.com`) | `dropbox.py` | 130 | B | S | m3u8 |  |
-| 62 | nytimes (`nytimes.com`) | `nytimes.py` | 153 | B | M | m3u8 |  |
-| 63 | cnn (`cnn.com`) | `cnn.py` | 161 | C | M | m3u8 |  |
-| 64 | theguardian (`theguardian.com`) | `theguardian.py` | 191 | A | S | - |  |
-| 65 | ebay (`ebay.com`) | `ebay.py` | 197 | D | S | m3u8,mpd |  |
-| 66 | unity (`unity3d.com`) | `unity.py` | 199 | A | S | - |  |
-| 67 | wikimedia (`wikimedia.org`) | `wikimedia.py` | 203 | B | S | - |  |
-| 68 | bbc (`bbc.com`) | `bbc.py` | 214 | B | L | m3u8,mpd |  |
-| 69 | theweatherchannel (`weather.com`) | `theweatherchannel.py` | 224 | B | S | m3u8 |  |
-| 70 | mit (`mit.edu`) | `mit.py` | 235 | A | S | - |  |
-| 71 | reuters (`reuters.com`) | `reuters.py` | 286 | B | S | m3u8 |  |
-| 72 | steam (`steampowered.com`) | `steam.py` | 295 | B | M | m3u8,mpd |  |
-| 73 | espn (`espn.com`) | `espn.py` | 329 | B | M | m3u8 | login paths exist |
-| 74 | wsj (`wsj.com`) | `wsj.py` | 331 | B | S | m3u8 |  |
-| 75 | weibo (`weibo.com`) | `weibo.py` | 332 | B | M | - |  |
-| 76 | chzzk (`naver.com`) | `chzzk.py` | 348 | B | M | m3u8,mpd |  |
-| 77 | unitednations (`un.org`) | `unitednations.py` | 367 | A | S | - |  |
-| 78 | alibaba (`alibaba.com`) | `alibaba.py` | 372 | A | S | - |  |
-| 79 | abcnews (`go.com`) | `abcnews.py` | 400 | D | M | m3u8 |  |
-| 80 | bloomberg (`bloomberg.com`) | `bloomberg.py` | 401 | B | S | m3u8 |  |
-| 81 | washingtonpost (`washingtonpost.com`) | `washingtonpost.py` | 407 | A | S | - |  |
-| 82 | aliexpress (`aliexpress.com`) | `aliexpress.py` | 416 | D | S | m3u8 |  |
-| 83 | neteasemusic (`163.com`) | `neteasemusic.py` | 423 | C | L | - | login paths exist |
-| 84 | sina (`sina.com.cn`) | `sina.py` | 485 | B | S | - |  |
-| 85 | cnbc (`cnbc.com`) | `cnbc.py` | 486 | A | S | - |  |
-| 86 | onet (`businessinsider.com`) | `onet.py` | 497 | B | M | m3u8,mpd |  |
-| 87 | foxnews (`foxnews.com`) | `foxnews.py` | 499 | D | M | m3u8 |  |
-| 88 | npr (`npr.org`) | `npr.py` | 514 | B | S | m3u8 |  |
-| 89 | blogger (`blogger.com`) | `blogger.py` | 522 | A | S | - |  |
-| 90 | sohu (`sohu.com`) | `sohu.py` | 560 | B | M | - |  |
-| 91 | caltrans (`ca.gov`) | `caltrans.py` | 571 | D | S | m3u8 |  |
-| 92 | slideshare (`slideshare.net`) | `slideshare.py` | 585 | A | S | - |  |
-| 93 | uol (`uol.com.br`) | `uol.py` | 588 | C | S | m3u8 |  |
-| 94 | libraryofcongress (`loc.gov`) | `libraryofcongress.py` | 645 | B | S | m3u8 |  |
-| 95 | usatoday (`usatoday.com`) | `usatoday.py` | 649 | A | S | - |  |
-| 96 | elpais (`elpais.com`) | `elpais.py` | 667 | B | S | - |  |
-| 97 | amazonminitv (`amazon.in`) | `amazonminitv.py` | 674 | B | M | m3u8,mpd |  |
-| 98 | xhamster (`xhamster.com`) | `xhamster.py` | 680 | C | L | m3u8 | adult site, deprioritized |
-| 99 | cbsnews (`cbsnews.com`) | `cbsnews.py` | 682 | B | M | m3u8 |  |
-| 100 | stripchat (`stripchat.com`) | `stripchat.py` | 693 | D | S | m3u8 |  |
-| 101 | lemonde (`lemonde.fr`) | `lemonde.py` | 696 | A | S | - |  |
-| 102 | bandcamp (`bandcamp.com`) | `bandcamp.py` | 703 | B | L | - |  |
+| 5 | Bandcamp (`bandcamp.com`) | `bandcamp.py` | 703 | A | M | - | data-tralbum JSON in the page; batch 1; **PORTED batch 1: rs/src/extractor/bandcamp** |
+| 6 | X / Twitter (`x.com`) | `twitter.py` | 45 | E | L | m3u8 | guest token + GraphQL, rotating query ids |
+| 7 | Facebook (`facebook.com`) | `facebook.py` | 4 | E | L | mpd | public videos only; fragile |
+| 8 | Instagram (`instagram.com`) | `instagram.py` | 13 | E | L | mpd | web API needs session for most content |
+| 9 | TikTok (`tiktok.com`) | `tiktok.py` | 64 | E | L | - | anti-bot, signed API |
+| 10 | Reddit (`reddit.com`) | `reddit.py` | 112 | B | M | m3u8,mpd | post JSON + v.redd.it DASH; batch 1 |
+| 11 | Twitch (`twitch.tv`) | `twitch.py` | 233 | B | L | m3u8 | GraphQL access tokens, usher HLS; clips are class B; **PORTED batch 1: rs/src/extractor/twitch_clips (clips only)** |
+| 12 | Bilibili (`bilibili.com`) | `bilibili.py` | 352 | B | L | - | playurl API with WBI signing |
+| 13 | Streamable (`streamable.com`) | `streamable.py` | 5183 | B | S | - | public JSON API; batch 1; **PORTED batch 1: rs/src/extractor/streamable** |
+| 14 | Imgur (`imgur.com`) | `imgur.py` | 806 | A | S | m3u8 | page meta + JSON; batch 1; **PORTED batch 1: rs/src/extractor/imgur** |
+| 15 | Internet Archive (`archive.org`) | `archiveorg.py` | 144 | B | M | - | metadata API; batch 1; **PORTED batch 1: rs/src/extractor/archiveorg** |
+| 16 | Mixcloud (`mixcloud.com`) | `mixcloud.py` | 2331 | C | M | - | XOR-obfuscated stream urls; batch 1 candidate; **PORTED batch 1: rs/src/extractor/mixcloud** |
+| 17 | Rumble (`rumble.com`) | `rumble.py` | 2623 | B | M | - | embedJS API; batch 1; **PORTED batch 1: rs/src/extractor/rumble** |
+| 18 | Odysee / LBRY (`odysee.com`) | `lbry.py` | 9614 | B | M | m3u8 | JSON-RPC resolve + stream urls |
+| 19 | BitChute (`bitchute.com`) | `bitchute.py` | 7485 | A | S | - | page scrape; batch 1; **PORTED batch 1: rs/src/extractor/bitchute** |
+| 20 | PeerTube (`joinpeertube.org`) | `peertube.py` | 28844 | B | M | m3u8 | instance API (many hosts, tail of known hosts) |
+| 21 | VK (`vk.com`) | `vk.py` | 165 | C | M | m3u8 | needs cookies for most; public videos via al_video |
+| 22 | OK.ru (`ok.ru`) | `odnoklassniki.py` | 353 | A | S | m3u8 | data-options JSON; batch 1; **PORTED batch 1: rs/src/extractor/okru** |
+| 23 | Niconico (`nicovideo.jp`) | `niconico.py` | 3151 | C | L | m3u8 | login for many; domand HLS |
+| 24 | 9GAG (`9gag.com`) | `ninegag.py` | 5754 | B | S | - | post JSON; batch 1 |
+| 25 | RedGifs (`redgifs.com`) | `redgifs.py` | 6520 | B | S | m3u8 | public API with temporary token; batch 1 candidate |
+| 26 | Coub (`coub.com`) | `coub.py` | 10221 | B | S | - | coub API; batch 1; **PORTED batch 1: rs/src/extractor/coub** |
+| 27 | Tumblr (`tumblr.com`) | `tumblr.py` | 149 | A | M | - | player iframe/og; some need login |
+| 28 | Flickr (`flickr.com`) | `flickr.py` | 180 | B | S | - | API key from page |
+| 29 | Audiomack (`audiomack.com`) | `audiomack.py` | 4723 | B | S | - | OAuth1-signed API; batch 1 candidate |
+| 30 | Kick (`kick.com`) | `kick.py` | 685 | B | M | m3u8 | clip/VOD API behind Cloudflare |
+| 31 | TED (`ted.com`) | `ted.py` | 849 | A | M | m3u8 | page __NEXT_DATA__; batch 1 candidate; **PORTED batch 1: rs/src/extractor/ted** |
+| 32 | Vevo (`vevo.com`) | `vevo.py` | 31005 | B | M | m3u8,mpd | music videos; often geo |
+| 33 | IMDb (`imdb.com`) | `imdb.py` | 268 | B | S | m3u8 | trailers; batch 1 candidate |
+| 34 | Telegram (`t.me`) | `telegram.py` | 101 | A | S | - | public channel posts |
+| 35 | VidLii (`vidlii.com`) | `vidlii.py` | 161690 | A | S | - | page scrape; **PORTED batch 1: rs/src/extractor/vidlii** |
+| 36 | Dumpert (`dumpert.nl`) | `dumpert.py` | 42697 | B | S | m3u8 | api |
+| 37 | Naver (`naver.com`) | `naver.py` | 348 | B | M | m3u8 | public videos |
+| 38 | Loom (`loom.com`) | `loom.py` | 2779 | B | S | m3u8 | GraphQL |
+| 39 | Pinterest (`pinterest.com`) | `pinterest.py` | 54 | B | S | m3u8 | pin API |
+| 40 | LinkedIn (`linkedin.com`) | `linkedin.py` | 16 | E | M | m3u8 | public posts need page scrape; login walls |
+| 41 | Medal.tv (`medal.tv`) | `medaltv.py` | 2043 | A | S | - | page scrape; **PORTED batch 1: rs/src/extractor/medal** |
+| 42 | Newgrounds (`newgrounds.com`) | `newgrounds.py` | 4740 | B | M | - | json api |
+| 43 | Wistia (`wistia.com`) | `wistia.py` | 3654 | B | S | m3u8 | embed JSON, used by many sites |
+| 44 | Brightcove (`brightcove.com`) | `brightcove.py` | 3145 | B | M | m3u8 | embeds on thousands of sites |
+| 45 | JW Player embeds (`jwplayer.com`) | `jwplatform.py` | 2294 | B | S | m3u8 | embeds on many sites |
+| 46 | Apple Podcasts (`podcasts.apple.com`) | `applepodcasts.py` |  | A | S | - | public rss/page |
+| 47 | Acast (`acast.com`) | `acast.py` | 4701 | B | S | - | api |
+| 48 | Audioboom (`audioboom.com`) | `audioboom.py` | 16279 | A | S | - | page |
+| 49 | Libsyn (`libsyn.com`) | `libsyn.py` | 3100 | A | S | - | page |
+| 50 | Likee (`likee.video`) | `likee.py` | 6899 | B | S | - | api |
+| 51 | Snapchat (`snapchat.com`) | `snapchat.py` | 171 | A | S | - | spotlight pages |
+| 52 | Threads (`threads.net`) | `instagram.py` | 1792 | E | M | - | fragile |
+| 53 | Bluesky (`bsky.app`) | `bluesky.py` | 355 | B | S | m3u8 | public API, video.bsky.app HLS; **PORTED batch 1: rs/src/extractor/bluesky** |
+| 54 | mailru (`mail.ru`) | `mailru.py` | 21 | B | M | - |  |
+| 55 | zoom (`zoom.us`) | `zoom.py` | 59 | B | M | m3u8 |  |
+| 56 | qqmusic (`qq.com`) | `qqmusic.py` | 86 | B | L | - | login paths exist |
+| 57 | baidu (`baidu.com`) | `baidu.py` | 87 | B | S | - |  |
+| 58 | msn (`msn.com`) | `msn.py` | 99 | B | M | m3u8,mpd |  |
+| 59 | tonline (`t-online.de`) | `tonline.py` | 103 | B | S | - |  |
+| 60 | yandexvideo (`yandex.ru`) | `yandexvideo.py` | 107 | B | M | m3u8,mpd |  |
+| 61 | europa (`europa.eu`) | `europa.py` | 108 | B | M | m3u8 |  |
+| 62 | dropbox (`dropbox.com`) | `dropbox.py` | 130 | B | S | m3u8 |  |
+| 63 | nytimes (`nytimes.com`) | `nytimes.py` | 153 | B | M | m3u8 |  |
+| 64 | cnn (`cnn.com`) | `cnn.py` | 161 | C | M | m3u8 |  |
+| 65 | theguardian (`theguardian.com`) | `theguardian.py` | 191 | A | S | - |  |
+| 66 | ebay (`ebay.com`) | `ebay.py` | 197 | D | S | m3u8,mpd |  |
+| 67 | unity (`unity3d.com`) | `unity.py` | 199 | A | S | - |  |
+| 68 | wikimedia (`wikimedia.org`) | `wikimedia.py` | 203 | B | S | - |  |
+| 69 | bbc (`bbc.com`) | `bbc.py` | 214 | B | L | m3u8,mpd |  |
+| 70 | theweatherchannel (`weather.com`) | `theweatherchannel.py` | 224 | B | S | m3u8 |  |
+| 71 | mit (`mit.edu`) | `mit.py` | 235 | A | S | - |  |
+| 72 | reuters (`reuters.com`) | `reuters.py` | 286 | B | S | m3u8 |  |
+| 73 | steam (`steampowered.com`) | `steam.py` | 295 | B | M | m3u8,mpd |  |
+| 74 | espn (`espn.com`) | `espn.py` | 329 | B | M | m3u8 | login paths exist |
+| 75 | wsj (`wsj.com`) | `wsj.py` | 331 | B | S | m3u8 |  |
+| 76 | weibo (`weibo.com`) | `weibo.py` | 332 | B | M | - |  |
+| 77 | chzzk (`naver.com`) | `chzzk.py` | 348 | B | M | m3u8,mpd |  |
+| 78 | unitednations (`un.org`) | `unitednations.py` | 367 | A | S | - |  |
+| 79 | alibaba (`alibaba.com`) | `alibaba.py` | 372 | A | S | - |  |
+| 80 | abcnews (`go.com`) | `abcnews.py` | 400 | D | M | m3u8 |  |
+| 81 | bloomberg (`bloomberg.com`) | `bloomberg.py` | 401 | B | S | m3u8 |  |
+| 82 | washingtonpost (`washingtonpost.com`) | `washingtonpost.py` | 407 | A | S | - |  |
+| 83 | aliexpress (`aliexpress.com`) | `aliexpress.py` | 416 | D | S | m3u8 |  |
+| 84 | neteasemusic (`163.com`) | `neteasemusic.py` | 423 | C | L | - | login paths exist |
+| 85 | sina (`sina.com.cn`) | `sina.py` | 485 | B | S | - |  |
+| 86 | cnbc (`cnbc.com`) | `cnbc.py` | 486 | A | S | - |  |
+| 87 | onet (`businessinsider.com`) | `onet.py` | 497 | B | M | m3u8,mpd |  |
+| 88 | foxnews (`foxnews.com`) | `foxnews.py` | 499 | D | M | m3u8 |  |
+| 89 | npr (`npr.org`) | `npr.py` | 514 | B | S | m3u8 |  |
+| 90 | blogger (`blogger.com`) | `blogger.py` | 522 | A | S | - |  |
+| 91 | sohu (`sohu.com`) | `sohu.py` | 560 | B | M | - |  |
+| 92 | caltrans (`ca.gov`) | `caltrans.py` | 571 | D | S | m3u8 |  |
+| 93 | slideshare (`slideshare.net`) | `slideshare.py` | 585 | A | S | - |  |
+| 94 | uol (`uol.com.br`) | `uol.py` | 588 | C | S | m3u8 |  |
+| 95 | libraryofcongress (`loc.gov`) | `libraryofcongress.py` | 645 | B | S | m3u8 |  |
+| 96 | usatoday (`usatoday.com`) | `usatoday.py` | 649 | A | S | - |  |
+| 97 | elpais (`elpais.com`) | `elpais.py` | 667 | B | S | - |  |
+| 98 | amazonminitv (`amazon.in`) | `amazonminitv.py` | 674 | B | M | m3u8,mpd |  |
+| 99 | xhamster (`xhamster.com`) | `xhamster.py` | 680 | C | L | m3u8 | adult site, deprioritized |
+| 100 | cbsnews (`cbsnews.com`) | `cbsnews.py` | 682 | B | M | m3u8 |  |
+| 101 | stripchat (`stripchat.com`) | `stripchat.py` | 693 | D | S | m3u8 |  |
+| 102 | lemonde (`lemonde.fr`) | `lemonde.py` | 696 | A | S | - |  |
 | 103 | bild (`bild.de`) | `bild.py` | 756 | B | S | m3u8 |  |
 | 104 | dailymail (`dailymail.co.uk`) | `dailymail.py` | 759 | B | S | m3u8 |  |
 | 105 | wppilot (`wp.pl`) | `wppilot.py` | 773 | B | M | m3u8,mpd |  |
@@ -608,3 +608,28 @@ Sites yt-dlp supports that do not suit a no-login download tool. Reasons come fr
 
 Also skipped by policy: Netflix, Disney+, Hulu, Amazon Prime Video, Spotify tracks, Apple Music (DRM, subscription). Mastodon instances are not in yt-dlp core.
 
+
+## Batch 1 status (2026-11-29)
+
+Landed in `rs/src/extractor/` (15 extractors, all with fixtures, offline tests and an `#[ignore]` live test): streamable, coub, bitchute, imgur, rumble, archiveorg, bandcamp, ted, okru, twitch_clips, mixcloud, bluesky, vimeo, medal, vidlii.
+
+Checked and **not** ported in batch 1 because they do not work from a plain client today (reproduced with Python yt-dlp 2026.11.23 on the same machine):
+
+| Site | Why |
+|---|---|
+| Reddit | `.json` answers 403 without a browser session (yt-dlp itself: "Account authentication is required") |
+| 9GAG | Cloudflare challenge on `/v1/post` (needs TLS impersonation) |
+| Dailymotion | metadata API works, but the only stream is an HLS master that answers 403 without randomised browser headers; useless until `formats::m3u8` lands |
+| SoundCloud | client_id scraping works, but current tracks are HLS-only; goes with the m3u8 parser |
+| Dumpert | `api-live.dumpert.nl` answers 403 to plain clients; yt-dlp's current route differs from the clone |
+| Wistia / Newgrounds / IMDb / Audiomack / Telegram | yt-dlp's own live test failed on the sampled URLs (changed pages or 403) |
+
+APIs that sit behind Cloudflare and reject browser User-Agents without a browser TLS fingerprint (Rumble embedJS, Mixcloud GraphQL) are called with `User-Agent: Telluride/49`, which works where Python yt-dlp currently gets 403.
+
+## Batch 2 queue (in order)
+
+1. Dailymotion, SoundCloud, Reddit (needs cookies) once `formats::m3u8`/`mpd` are in `telluride-rs`; then expand the manifest-only formats of vimeo, ted, bluesky, medal, okru, mixcloud, rumble to real renditions
+2. Twitch VODs and live (GraphQL access token + usher HLS)
+3. Bilibili (WBI signing), Odysee/LBRY (JSON-RPC), PeerTube (instance API), Kick, Loom, Naver, Flickr, Tumblr, Pinterest
+4. Wistia and Brightcove / JW Player embeds (they unlock hundreds of publisher sites)
+5. TikTok, Instagram, Facebook, X/Twitter (class E, last)

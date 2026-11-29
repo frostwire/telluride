@@ -1,0 +1,38 @@
+{
+ "id": "02d7f906-fc96-ee11-b75e-000d3a428fff",
+ "description": "by juanJn/endermilze 11/12/23",
+ "createdOn": "2023-12-10T01:32:43Z",
+ "counters": {
+  "forks": 0
+ },
+ "genres": [
+  {
+   "id": "lofi",
+   "name": "Lofi"
+  }
+ ],
+ "creator": {
+  "name": "ender milze",
+  "username": "ender_milze"
+ },
+ "song": {
+  "name": "sweet black",
+  "picture": {
+   "color": "#1D1D1D",
+   "isDefault": false,
+   "url": "https://bl-prod-images.azureedge.net/v1.0/songs/fa082beb-b856-4730-9170-a57e4e32cc2c/"
+  }
+ },
+ "mixdown": {
+  "creatorId": "04b37e88-dba2-4967-b9da-c8eb8567ff39",
+  "device": null,
+  "duration": 54.63,
+  "file": "https://static.bandlab.com/revisions-formatted/338e0033-b50d-475c-bc5e-aa9c26587172/338e0033-b50d-475c-bc5e-aa9c26587172.m4a",
+  "id": "338e0033-b50d-475c-bc5e-aa9c26587172",
+  "isMidi": false,
+  "name": null,
+  "source": "BandLabAndroid-11130300",
+  "status": "Ready",
+  "waveform": "https://static.bandlab.com/revisions-formatted/338e0033-b50d-475c-bc5e-aa9c26587172/338e0033-b50d-475c-bc5e-aa9c26587172.json"
+ }
+}

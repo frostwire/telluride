@@ -60,6 +60,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
             "https://share.vidyard.com/watch/PaQzDAT1h8JqB8ivEu2j6Y",
             "https://www.jamendo.com/track/196219/stories-from-emona-i",
             "https://audius.co/ZEVY/sweater-weather-zevy-remix",
+            "https://www.bandlab.com/track/04b37e88dba24967b9dac8eb8567ff39_07d7f906fc96ee11b75e000d3a428fff",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

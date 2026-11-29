@@ -104,7 +104,7 @@ impl Extractor for BitChute {
             .ok_or_else(|| Error::extractor(KEY, "Unable to extract media_url"))?;
         let mut formats = Vec::new();
         if crate::scrape::determine_ext(&media_url).as_deref() == Some("m3u8") {
-            formats.push(format_from_url("hls", &media_url));
+            formats.extend(crate::scrape::hls_formats(ctx.fetcher, &media_url, "hls", true));
         } else if let Some((u, size)) = candidate_urls(&media_url)
             .into_iter()
             .find_map(|u| probe(ctx.fetcher, &u).map(|s| (u, s)))

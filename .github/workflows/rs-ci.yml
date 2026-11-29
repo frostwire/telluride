@@ -61,6 +61,24 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
+  jni:
+    name: JNI library in a real JVM
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - run: ./tools/test_jni.sh
+
   tools:
     name: tooling tests (extractor_sync.py)
     runs-on: ubuntu-24.04

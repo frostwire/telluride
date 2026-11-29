@@ -1,0 +1,49 @@
+[
+ {
+  "data": {
+   "user": {
+    "id": "1",
+    "videos": {
+     "edges": [
+      {
+       "__typename": "VideoEdge",
+       "cursor": "2260731147|884602|2024-09-26T10:46:01Z|21540",
+       "node": {
+        "__typename": "Video",
+        "id": "2928653119",
+        "title": "GEN vs BLG | WORLDS 2026 | Finals",
+        "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2nvs31859zcd8/f91a327d954cd983575b_riotgames_318618173656_1794670205//thumb/thumb0-320x180.jpg",
+        "lengthSeconds": 33077,
+        "viewCount": 3066695
+       }
+      },
+      {
+       "__typename": "VideoEdge",
+       "cursor": "2260731147|884602|2024-09-26T10:46:01Z|21540",
+       "node": {
+        "__typename": "Video",
+        "id": "2923478933",
+        "title": "T1 vs BLG | WORLDS 2026 | Semis Day 2",
+        "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2nvs31859zcd8/c56efa933f102d1cd369_riotgames_318570159704_1794170692//thumb/thumb0-320x180.jpg",
+        "lengthSeconds": 18838,
+        "viewCount": 1022001
+       }
+      },
+      {
+       "__typename": "VideoEdge",
+       "cursor": "2260731147|884602|2024-09-26T10:46:01Z|21540",
+       "node": {
+        "__typename": "Video",
+        "id": "2922475029",
+        "title": "GEN vs IG | WORLDS 2026 | Semis Day 1",
+        "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2nvs31859zcd8/495c055ce6744c4be9de_riotgames_319829967319_1794084283//thumb/thumb0-320x180.jpg",
+        "lengthSeconds": 15217,
+        "viewCount": 597643
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+]

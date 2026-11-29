@@ -55,6 +55,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://www.flickr.com/photos/forestwander-nature-pictures/5645318632/",
         "https://www.pinterest.com/pin/664281013778109217/",
         "https://rutube.ru/video/3eac3b4561676c17df9132a9a1e62e3e/",
+        "https://www.twitch.tv/videos/2928653119",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

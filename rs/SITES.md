@@ -628,16 +628,16 @@ APIs that sit behind Cloudflare and reject browser User-Agents without a browser
 
 ## Batch 2 status (2026-11-29)
 
-Also landed: soundcloud (tracks, sets), peertube (videos, channels, accounts, playlists; 1290 instances), flickr, pinterest, rutube, twitch_vod (VODs, channel video lists), wikimedia, vidyard, jamendo, audius (tracks, playlists, profiles), bandlab, audioboom, spreaker (episodes, shows), simplecast, vocaroo. HLS/DASH manifests are expanded with  everywhere yt-dlp does.
+Also landed: soundcloud (tracks, sets), peertube (videos, channels, accounts, playlists; 1290 instances), flickr, pinterest, rutube, twitch_vod (VODs, channel video lists), wikimedia, vidyard, jamendo, audius (tracks, playlists, profiles), bandlab, audioboom, spreaker (episodes, shows), simplecast, vocaroo. HLS/DASH manifests are expanded with `formats::m3u8/mpd` everywhere yt-dlp does.
 
 Checked and not ported in batch 2 (reproduced with Python yt-dlp where noted):
 
 | Site | Why |
 |---|---|
 | Dailymotion | the HLS master answers 403 to plain clients; yt-dlp works around it with randomised browser headers or TLS impersonation, which is bot-detection evasion we do not copy |
-| Bilibili | needs request signing plus synthetic browser-fingerprint parameters () and MD5; skipped for the same reason |
+| Bilibili | needs request signing plus synthetic browser-fingerprint parameters (`dm_img_*`) and MD5; skipped for the same reason |
 | Reddit | 403 without a browser session (yt-dlp too) |
-| Odysee / LBRY | the  API call times out from this network (yt-dlp too) |
+| Odysee / LBRY | the `get` API call times out from this network (yt-dlp too) |
 | Kick, Tumblr, Newgrounds, Gettr, Naver | 403, 404 or changed pages in yt-dlp's own live check |
 | RedGifs | works, but adult-only; deprioritised on policy |
 | Loom, Dropbox, CNN | need session POSTs, protobuf-style page decoding or per-request tokens; queued |

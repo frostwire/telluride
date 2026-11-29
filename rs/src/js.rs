@@ -307,7 +307,9 @@ fn one_response(r: &Value) -> ChallengeResponse {
         .collect())
 }
 
-/// Where Telluride keeps its caches: `~/.cache/telluride` on Linux,
+/// Where Telluride keeps its caches: `$TELLURIDE_CACHE_DIR` when set (how an
+/// embedding app such as FrostWire for Android names its own cache
+/// directory), else `~/.cache/telluride` on Linux,
 /// `~/Library/Caches/com.frostwire.Telluride` on macOS and
 /// `%LOCALAPPDATA%\Telluride\Cache` on Windows. `None` when no home exists.
 pub fn default_cache_dir() -> Option<PathBuf> {
@@ -316,7 +318,9 @@ pub fn default_cache_dir() -> Option<PathBuf> {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    if cfg!(target_os = "macos") {
+    if let Some(dir) = var("TELLURIDE_CACHE_DIR") {
+        Some(dir)
+    } else if cfg!(target_os = "macos") {
         var("HOME").map(|h| h.join("Library/Caches/com.frostwire.Telluride"))
     } else if cfg!(windows) {
         var("LOCALAPPDATA").map(|p| p.join("Telluride").join("Cache"))

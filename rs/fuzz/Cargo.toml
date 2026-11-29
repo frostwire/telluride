@@ -9,7 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-telluride = { path = "..", default-features = false }
+telluride = { path = "..", features = ["js"] }
 
 [workspace]
 
@@ -40,5 +40,23 @@ doc = false
 [[bin]]
 name = "generic_scrape"
 path = "fuzz_targets/generic_scrape.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "youtube_ids"
+path = "fuzz_targets/youtube_ids.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "youtube_player_json"
+path = "fuzz_targets/youtube_player_json.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "js_solver_input"
+path = "fuzz_targets/js_solver_input.rs"
 test = false
 doc = false

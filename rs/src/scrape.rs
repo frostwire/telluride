@@ -204,6 +204,43 @@ pub fn xor_cipher(key: &[u8], data: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+/// Dates written with a month name (`Nov 07, 2017`, `7 November 2017`,
+/// `Monday, 29 Nov 2012`) or numerically (`2017-11-07`) to `YYYYMMDD`; the
+/// month-name subset of yt-dlp's `unified_strdate`.
+pub fn text_date(s: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let month_of = |name: &str| {
+        let lower = name.to_ascii_lowercase();
+        MONTHS
+            .iter()
+            .position(|m| lower.starts_with(m))
+            .map(|i| i + 1)
+    };
+    let day_first = crate::re!(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b");
+    let month_first = crate::re!(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b");
+    let (y, m, d) = if let Some(c) = day_first.captures(s).filter(|c| month_of(&c[2]).is_some()) {
+        (
+            c[3].to_string(),
+            month_of(&c[2])?,
+            c[1].parse::<u32>().ok()?,
+        )
+    } else if let Some(c) = month_first
+        .captures(s)
+        .filter(|c| month_of(&c[1]).is_some())
+    {
+        (
+            c[3].to_string(),
+            month_of(&c[1])?,
+            c[2].parse::<u32>().ok()?,
+        )
+    } else {
+        return crate::util::unified_date(s);
+    };
+    (1..=31).contains(&d).then(|| format!("{y}{m:02}{d:02}"))
+}
+
 /// GETs `url` (2xx required) and returns the body as text.
 ///
 /// # Errors

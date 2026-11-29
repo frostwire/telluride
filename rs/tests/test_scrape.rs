@@ -226,3 +226,21 @@ fn test_xor_cipher_round_trips_and_tolerates_empty_key() {
     assert_eq!(xor_cipher(b"", b"abc"), b"abc");
     assert_eq!(xor_cipher(b"k", b""), b"");
 }
+
+#[test]
+fn test_text_date_month_names_and_numeric_dates() {
+    assert_eq!(text_date("Nov 07, 2017").as_deref(), Some("20171107"));
+    assert_eq!(text_date("7 November 2017").as_deref(), Some("20171107"));
+    assert_eq!(
+        text_date("Monday, 29 Nov 2012 21:22:07 GMT").as_deref(),
+        Some("20121129")
+    );
+    assert_eq!(text_date("March 2nd, 2020").as_deref(), Some("20200302"));
+    assert_eq!(
+        text_date("2017-11-07T10:00:00Z").as_deref(),
+        Some("20171107")
+    );
+    assert_eq!(text_date("32 Nov 2017"), None);
+    assert_eq!(text_date("5 Foo 2017"), None);
+    assert_eq!(text_date("whenever"), None);
+}

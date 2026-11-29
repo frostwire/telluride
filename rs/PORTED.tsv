@@ -1,1 +1,6 @@
 rust_module	yt_dlp_file	yt_dlp_commit	ported_on	notes
+src/download/filename.rs	yt_dlp/utils/_utils.py (sanitize_filename, restricted) + YoutubeDL._prepare_filename	c91f8de0bfb3577894abad716eaaa01659e6bd14	2026-11-29	cross-checked by tests/fixtures/download/sanitize.tsv (tools/gen_sanitize_corpus.py); Unicode NFKC via unicode-normalization (newer Unicode than CPython 3.14)
+src/download/progress.rs	yt_dlp/downloader/common.py (report_progress, format_*) + utils format_bytes	c91f8de0bfb3577894abad716eaaa01659e6bd14	2026-11-29	byte-exact line shapes; FrostWire's REGEX_PROGRESS pinned in tests/test_download_progress.rs
+src/download/transfer.rs	yt_dlp/downloader/http.py	c91f8de0bfb3577894abad716eaaa01659e6bd14	2026-11-29	.part + Range resume, 416/206 handling, retries, http_chunk_size; no throttle/ratelimit options
+src/download/select.rs	yt_dlp/YoutubeDL.py (default format spec, merge) + utils get_compatible_ext	c91f8de0bfb3577894abad716eaaa01659e6bd14	2026-11-29	bestvideo*+bestaudio/best over http formats only; merge ext table checked against Python
+src/download/ffmpeg.rs	yt_dlp/postprocessor/ffmpeg.py (FFmpegMergerPP, FFmpegExtractAudio)	c91f8de0bfb3577894abad716eaaa01659e6bd14	2026-11-29	-c copy merge via .temp.ext; mp3 192k; no ffprobe needed

@@ -1,0 +1,116 @@
+//! The system `ffmpeg`: finding it, merging a video and an audio stream
+//! (`-c copy`), and converting audio to 192 kbit/s mp3 like yt-dlp's
+//! `FFmpegMergerPP` and `FFmpegExtractAudio`.
+
+use crate::error::{Error, Result};
+use crate::util::truncate_for_log;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// yt-dlp's wording when it cannot post-process.
+pub const MISSING_MESSAGE: &str =
+    "ffprobe and ffmpeg not found. Please install or provide the path using --ffmpeg-location";
+
+/// The error to report when ffmpeg is needed and absent.
+pub fn missing() -> Error {
+    Error::Postprocessing(MISSING_MESSAGE.to_string())
+}
+
+/// Looks for `ffmpeg` in `exe_dir` first (FrostWire ships it next to
+/// `telluride`), then in each directory of `path_var`.
+pub fn find_in(path_var: Option<&OsStr>, exe_dir: Option<&Path>) -> Option<PathBuf> {
+    let name = format!("ffmpeg{}", std::env::consts::EXE_SUFFIX);
+    let beside = exe_dir.map(Path::to_path_buf).into_iter();
+    let on_path = path_var
+        .into_iter()
+        .flat_map(|p| std::env::split_paths(p).collect::<Vec<_>>());
+    beside
+        .chain(on_path)
+        .map(|dir| dir.join(&name))
+        .find(|candidate| candidate.is_file())
+}
+
+/// `ffmpeg` next to this executable or on `PATH`.
+pub fn find_ffmpeg() -> Option<PathBuf> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    find_in(std::env::var_os("PATH").as_deref(), exe_dir.as_deref())
+}
+
+/// A path that ffmpeg will not mistake for an option.
+fn arg_path(p: &Path) -> PathBuf {
+    if p.to_string_lossy().starts_with('-') {
+        Path::new(".").join(p)
+    } else {
+        p.to_path_buf()
+    }
+}
+
+fn run(ffmpeg: &Path, args: &[&OsStr]) -> Result<()> {
+    let out = Command::new(ffmpeg)
+        .args(["-y", "-hide_banner", "-loglevel", "error"])
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .output()
+        .map_err(|e| Error::Postprocessing(format!("could not run ffmpeg: {}", e.kind())))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let tail = stderr.lines().rev().find(|l| !l.trim().is_empty());
+    Err(Error::Postprocessing(format!(
+        "ffmpeg failed ({}): {}",
+        out.status,
+        truncate_for_log(tail.unwrap_or("no output"), 300)
+    )))
+}
+
+/// Copies the video of `video` and the audio of `audio` into `out` without
+/// re-encoding. `out`'s extension picks the container.
+///
+/// # Errors
+/// [`Error::Postprocessing`] when ffmpeg cannot run or exits non-zero.
+pub fn merge(ffmpeg: &Path, video: &Path, audio: &Path, out: &Path) -> Result<()> {
+    let (v, a, o) = (arg_path(video), arg_path(audio), arg_path(out));
+    run(
+        ffmpeg,
+        &[
+            OsStr::new("-i"),
+            v.as_os_str(),
+            OsStr::new("-i"),
+            a.as_os_str(),
+            OsStr::new("-c"),
+            OsStr::new("copy"),
+            OsStr::new("-map"),
+            OsStr::new("0:v:0"),
+            OsStr::new("-map"),
+            OsStr::new("1:a:0"),
+            o.as_os_str(),
+        ],
+    )
+}
+
+/// Re-encodes the audio of `src` as mp3 at 192 kbit/s into `out`
+/// (`-vn -acodec libmp3lame -b:a 192k`).
+///
+/// # Errors
+/// [`Error::Postprocessing`] when ffmpeg cannot run or exits non-zero.
+pub fn extract_mp3(ffmpeg: &Path, src: &Path, out: &Path) -> Result<()> {
+    let (i, o) = (arg_path(src), arg_path(out));
+    run(
+        ffmpeg,
+        &[
+            OsStr::new("-i"),
+            i.as_os_str(),
+            OsStr::new("-vn"),
+            OsStr::new("-acodec"),
+            OsStr::new("libmp3lame"),
+            OsStr::new("-b:a"),
+            OsStr::new("192k"),
+            o.as_os_str(),
+        ],
+    )
+}

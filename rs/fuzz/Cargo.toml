@@ -9,6 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
 telluride = { path = "..", default-features = false }
 
 [workspace]
@@ -40,5 +41,17 @@ doc = false
 [[bin]]
 name = "generic_scrape"
 path = "fuzz_targets/generic_scrape.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "sanitize_filename"
+path = "fuzz_targets/sanitize_filename.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "progress_format"
+path = "fuzz_targets/progress_format.rs"
 test = false
 doc = false

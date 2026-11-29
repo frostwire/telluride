@@ -33,12 +33,17 @@ quick-xml = "0.42"
 ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }
 rquickjs = { version = "0.15", optional = true, default-features = false }
 jni = { version = "0.21", optional = true }
+unicode-normalization = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
 
 [[bench]]
 name = "parsers"
+harness = false
+
+[[bench]]
+name = "download"
 harness = false
 
 # Android: a panic must not abort the app process; JNI entry points catch it.

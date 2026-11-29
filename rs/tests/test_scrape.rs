@@ -204,3 +204,25 @@ fn test_clean_html_strips_tags_and_keeps_line_breaks() {
     assert_eq!(clean_html("<span> </span>"), "");
     assert_eq!(clean_html("a <b>bold</b> <i>word"), "a bold word");
 }
+
+#[test]
+fn test_base64_decode_handles_padding_alphabets_and_garbage() {
+    assert_eq!(base64_decode("aGVsbG8=").unwrap(), b"hello");
+    assert_eq!(base64_decode("aGVsbG8").unwrap(), b"hello");
+    assert_eq!(base64_decode("aGVs\nbG8=").unwrap(), b"hello");
+    assert_eq!(
+        base64_decode("-_-_").unwrap(),
+        base64_decode("+/+/").unwrap()
+    );
+    assert_eq!(base64_decode("").unwrap(), b"");
+    assert!(base64_decode("a$b").is_none());
+}
+
+#[test]
+fn test_xor_cipher_round_trips_and_tolerates_empty_key() {
+    let enc = xor_cipher(b"key", b"secret text");
+    assert_ne!(enc, b"secret text");
+    assert_eq!(xor_cipher(b"key", &enc), b"secret text");
+    assert_eq!(xor_cipher(b"", b"abc"), b"abc");
+    assert_eq!(xor_cipher(b"k", b""), b"");
+}

@@ -3,18 +3,17 @@
 //! ```java
 //! package com.frostwire.android.core;
 //! public final class TellurideNative {
-//!     static { System.loadLibrary("telluride"); }
+//!     static { System.loadLibrary("telluride_jni"); }
 //!     public static native String queryVideo(String pageUrl);     // JSON or null
 //!     public static native String queryPlaylist(String pageUrl);  // JSON, error object on failure
 //!     public static native String version();
 //! }
 //! ```
 //!
-//! Every entry point catches panics (the Android build uses `panic = "unwind"`,
-//! profile `android-release`) and answers `null` instead of killing the app.
+//! Every entry point catches panics (this crate builds with `panic = "unwind"`) and answers `null` instead of killing the app.
 
-use crate::api;
-use crate::http::UreqFetcher;
+use telluride::api;
+use telluride::http::UreqFetcher;
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
 use jni::JNIEnv;

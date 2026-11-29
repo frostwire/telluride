@@ -76,7 +76,9 @@ jobs:
           java-version: '17'
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: rs
+          workspaces: |
+            rs
+            rs/jni
       - run: ./tools/test_jni.sh
 
   tools:

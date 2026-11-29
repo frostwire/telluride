@@ -1,9 +1,9 @@
 package com.frostwire.android.core;
 
-/** The JNI surface of libtelluride (see rs/src/jni.rs). Copy into the Android app unchanged. */
+/** The JNI surface of libtelluride_jni (see rs/jni/src/lib.rs). Copy into the Android app unchanged. */
 public final class TellurideNative {
     static {
-        System.loadLibrary("telluride");
+        System.loadLibrary("telluride_jni");
     }
 
     private TellurideNative() {}

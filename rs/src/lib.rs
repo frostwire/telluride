@@ -13,8 +13,6 @@ pub mod extractor;
 pub mod formats;
 pub mod html;
 pub mod http;
-#[cfg(feature = "android")]
-pub mod jni;
 #[cfg(feature = "js")]
 pub mod js;
 pub mod model;

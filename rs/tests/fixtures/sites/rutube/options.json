@@ -1,0 +1,8 @@
+{
+ "video_balancer": {
+  "default": "https://bl.rutube.ru/route/3eac3b4561676c17df9132a9a1e62e3e.m3u8?x=1",
+  "m3u8": "https://bl.rutube.ru/route/3eac3b4561676c17df9132a9a1e62e3e.m3u8?x=1"
+ },
+ "effective_video": "3eac3b4561676c17df9132a9a1e62e3e",
+ "live_streams": {}
+}

@@ -11,6 +11,7 @@ use telluride::url::Url;
 
 /// The extractor keys that ship with a sample URL in `SAMPLE_URLS`.
 const SITE_KEYS: &[&str] = &[
+    "Rutube",
     "Pinterest",
     "Flickr",
     "PeerTube",

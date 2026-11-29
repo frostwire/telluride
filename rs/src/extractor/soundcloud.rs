@@ -38,6 +38,8 @@ pub enum Target {
     TrackId { id: String, token: Option<String> },
     /// `uploader/sets/slug[/secret token]`
     Set { path: String, token: Option<String> },
+    /// `uploader` or `uploader/tracks|albums|sets|reposts|likes|spotlight|comments`
+    User { user: String, resource: String },
 }
 
 /// Classifies `url` with yt-dlp's two `_VALID_URL`s (lookaheads spelled out).
@@ -54,6 +56,10 @@ pub fn classify(url: &Url) -> Option<Target> {
             path.push_str(t);
         }
         return Some(Target::Set { path, token });
+    }
+    if let Some(c) = crate::re!(r"^https?://(?:(?:www|m)\.)?soundcloud\.com/([^/]+)(?:/(tracks|albums|sets|reposts|likes|spotlight|comments))?/?(?:[?#].*)?$").captures(&s) {
+        let resource = c.get(2).map_or("all", |m| m.as_str()).to_string();
+        return Some(Target::User { user: c[1].to_string(), resource });
     }
     let host_path = crate::re!(r"^https?://(?:www\.|m\.)?soundcloud\.com/(.*)$").captures(&s)?;
     let rest = &host_path[1];
@@ -263,6 +269,68 @@ fn set_playlist(api: &Api<'_>, ctx: &Context<'_>, set: &Value, token: Option<&st
     }))
 }
 
+/// The API path of each user page, per yt-dlp's `_BASE_URL_MAP`.
+fn user_endpoint(resource: &str, id: &str) -> Option<String> {
+    Some(match resource {
+        "all" => format!("stream/users/{id}"),
+        "tracks" => format!("users/{id}/tracks"),
+        "albums" => format!("users/{id}/albums"),
+        "sets" => format!("users/{id}/playlists"),
+        "reposts" => format!("stream/users/{id}/reposts"),
+        "likes" => format!("users/{id}/likes"),
+        "spotlight" => format!("users/{id}/spotlight"),
+        "comments" => format!("users/{id}/comments"),
+        _ => return None,
+    })
+}
+
+/// Listing pages are cut after this many pages of 200 items.
+const MAX_PAGES: usize = 50;
+
+fn user_playlist(api: &Api<'_>, ctx: &Context<'_>, user: &str, resource: &str) -> Result<Extracted> {
+    let info = api.get(&format!("{API}resolve?url={BASE}{user}"), &[])?;
+    let id = json_get(&info, &["id"]).map(|v| v.to_string().trim_matches('"').to_string()).ok_or_else(|| Error::extractor(KEY, "Unable to resolve the user"))?;
+    let endpoint = user_endpoint(resource, &id).ok_or_else(|| Error::Unsupported(user.to_string()))?;
+    let mut url = format!("{API}{endpoint}");
+    let mut query: Vec<(&str, &str)> = vec![("limit", "200"), ("linked_partitioning", "1"), ("offset", "0")];
+    let mut entries = Vec::new();
+    for _ in 0..MAX_PAGES {
+        let page = api.get(&url, &query)?;
+        query.clear();
+        for e in page.get("collection").and_then(Value::as_array).into_iter().flatten() {
+            let item = [Some(e), e.get("track"), e.get("playlist")]
+                .into_iter()
+                .flatten()
+                .find_map(|c| str_at(c, &["permalink_url"]).and_then(|u| url_or_none(&u)).map(|u| (c, u)));
+            let Some((c, link)) = item else { continue };
+            entries.push(Entry {
+                id: json_get(c, &["id"]).map(|v| v.to_string().trim_matches('"').to_string()).unwrap_or_default(),
+                title: str_at(c, &["title"]).unwrap_or_default(),
+                webpage_url: link.clone(),
+                url: link,
+                duration: f64_at(c, &["duration"]).map(|d| (d / 1000.0) as u64),
+                ..Entry::default()
+            });
+        }
+        match str_at(&page, &["next_href"]).filter(|_| entries.len() < ctx.max_entries) {
+            Some(next) => url = next,
+            None => break,
+        }
+    }
+    entries.truncate(ctx.max_entries);
+    let name = str_at(&info, &["username"]).unwrap_or_else(|| user.to_string());
+    let mut label = resource.to_string();
+    if let Some(first) = label.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    Ok(Extracted::Playlist(Playlist {
+        kind: "playlist".into(),
+        title: format!("{name} ({label})"),
+        extractor: KEY.into(),
+        entries,
+    }))
+}
+
 impl Extractor for SoundCloud {
     fn key(&self) -> &'static str {
         KEY
@@ -285,6 +353,7 @@ impl Extractor for SoundCloud {
                 let info = api.get(&format!("{API}resolve?url={BASE}{path}"), &[])?;
                 track_info(&api, &info, token.as_deref())
             }
+            Target::User { user, resource } => user_playlist(&api, ctx, &user, &resource),
             Target::Set { path, token } => {
                 let set = api.get(&format!("{API}resolve?url={BASE}{path}"), &[])?;
                 if let Some(errs) = set.get("errors").and_then(Value::as_array) {

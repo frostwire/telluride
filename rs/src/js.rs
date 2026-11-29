@@ -29,8 +29,9 @@ const CORE: &str = include_str!("js/core.min.js");
 /// Version of the embedded yt-dlp-ejs bundle; part of the key of anything
 /// cached that only that bundle can read (preprocessed players).
 pub const SOLVER_VERSION: &str = "0.8.0";
-/// Memory ceiling of the JS heap. The real player needs about 60 MiB.
-pub const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
+/// Memory ceiling of the JS heap: a safety valve, not a target. Solving a raw
+/// player peaks around 140 MiB and a preprocessed one around 80 MiB.
+pub const MEMORY_LIMIT: usize = 384 * 1024 * 1024;
 /// How long a solve may run before the interpreter is interrupted.
 pub const DEFAULT_DEADLINE: Duration = Duration::from_secs(30);
 /// Native stack of the solver thread; meriyah recurses deeply on big players.
@@ -135,31 +136,46 @@ impl Solver {
         want_preprocessed: bool,
         requests: &[ChallengeRequest],
     ) -> Result<Solution> {
-        let reqs: Vec<Value> = requests
-            .iter()
-            .map(|r| json!({"type": r.kind.as_str(), "challenges": r.challenges}))
-            .collect();
-        let input = match player {
-            PlayerInput::Raw(js) => json!({
-                "type": "player", "player": js, "requests": reqs,
-                "output_preprocessed": want_preprocessed,
-            }),
-            PlayerInput::Preprocessed(pre) => json!({
-                "type": "preprocessed", "preprocessed_player": pre, "requests": reqs,
-            }),
-        }
-        .to_string();
+        let reqs = serde_json::to_string(
+            &requests
+                .iter()
+                .map(|r| json!({"type": r.kind.as_str(), "challenges": r.challenges}))
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|e| Error::Js(format!("cannot encode the requests: {e}")))?;
+        let input = encode_input(player, want_preprocessed, &reqs)?;
         let (deadline, limit) = (self.deadline, self.memory_limit);
         let handle = std::thread::Builder::new()
             .name("telluride-js".into())
             .stack_size(THREAD_STACK)
-            .spawn(move || run_bundle(&input, deadline, limit))
+            .spawn(move || run_bundle(input, deadline, limit))
             .map_err(|e| Error::Js(format!("cannot start the JS thread: {e}")))?;
         let stdout = handle
             .join()
             .map_err(|_| Error::Js("the JS thread panicked".into()))??;
         parse_solution(&stdout, requests.len())
     }
+}
+
+/// Builds the JSON the bundle's `jsc()` takes, writing the (megabytes long)
+/// player straight into the output so it is copied once, not three times.
+fn encode_input(player: &PlayerInput<'_>, want_preprocessed: bool, reqs: &str) -> Result<String> {
+    let enc = |s: &str| {
+        serde_json::to_string(s).map_err(|e| Error::Js(format!("cannot encode the player: {e}")))
+    };
+    let (kind, key, text) = match player {
+        PlayerInput::Raw(js) => ("player", "player", *js),
+        PlayerInput::Preprocessed(pre) => ("preprocessed", "preprocessed_player", *pre),
+    };
+    let mut out = String::with_capacity(text.len() + text.len() / 16 + reqs.len() + 128);
+    out.push_str(&format!("{{\"type\":\"{kind}\",\"{key}\":"));
+    out.push_str(&enc(text)?);
+    out.push_str(&format!(",\"requests\":{reqs}"));
+    if kind == "player" {
+        out.push_str(&format!(",\"output_preprocessed\":{want_preprocessed}"));
+    }
+    out.push('}');
+    Ok(out)
 }
 
 /// The player text handed to [`Solver::solve_player`].
@@ -181,7 +197,7 @@ pub struct Solution {
 }
 
 /// Evaluates the bundle in a fresh runtime and returns what it logged last.
-fn run_bundle(input: &str, deadline: Duration, memory_limit: usize) -> Result<String> {
+fn run_bundle(input: String, deadline: Duration, memory_limit: usize) -> Result<String> {
     let js = |e: rquickjs::Error| Error::Js(crate::util::truncate_for_log(&e.to_string(), 300));
     let rt = Runtime::new().map_err(js)?;
     rt.set_memory_limit(memory_limit);
@@ -201,10 +217,16 @@ fn run_bundle(input: &str, deadline: Duration, memory_limit: usize) -> Result<St
         console.set("log", log).map_err(cx)?;
         let globals = ctx.globals();
         globals.set("console", console).map_err(cx)?;
-        globals.set("__telluride_input", input).map_err(cx)?;
+        globals
+            .set("__telluride_input", input.as_str())
+            .map_err(cx)?;
+        drop(input);
+        // Parse once, then let go of the multi-megabyte string.
         let script = format!(
             "{LIB}\nObject.assign(globalThis, lib);\n{CORE}\n\
-             console.log(JSON.stringify(jsc(JSON.parse(__telluride_input))));"
+             const __parsed = JSON.parse(__telluride_input);\n\
+             delete globalThis.__telluride_input;\n\
+             console.log(JSON.stringify(jsc(__parsed)));"
         );
         ctx.eval::<(), _>(script).map_err(cx)
     });

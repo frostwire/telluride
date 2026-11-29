@@ -94,11 +94,11 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: android libtelluride.so (arm64-v8a, x86_64)
+    name: android libtelluride_jni.so (arm64-v8a, x86_64)
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: rs
+        working-directory: rs/jni
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -106,22 +106,22 @@ jobs:
           targets: aarch64-linux-android, x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: rs
+          workspaces: rs/jni
           key: android
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-ndk
-      - name: Build both ABIs (JNI entry points, panic=unwind)
+      - name: Build both ABIs (JNI crate, panic=unwind)
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME}"
-          cargo ndk -t arm64-v8a -t x86_64 -P 24 -o jniLibs build --profile android-release --features android --locked
+          cargo ndk -t arm64-v8a -t x86_64 -P 24 -o jniLibs build --release --locked
           find jniLibs -name '*.so' -exec ls -l {} \;
       - name: Pack in the Android jniLibs layout
         run: cd jniLibs && zip -r ../libtelluride-android.zip . && cd .. && unzip -l libtelluride-android.zip
       - uses: actions/upload-artifact@v4
         with:
           name: libtelluride-android
-          path: rs/libtelluride-android.zip
+          path: rs/jni/libtelluride-android.zip
           if-no-files-found: error
 
   draft-release:

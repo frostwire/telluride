@@ -193,3 +193,14 @@ fn test_finish_validates_and_defaults_ext() {
     assert_eq!(i.ext, "mp4");
     assert_eq!(i.formats.last().unwrap().format_id, "b");
 }
+
+#[test]
+fn test_clean_html_strips_tags_and_keeps_line_breaks() {
+    assert_eq!(
+        clean_html("<p class=\"x\">A &amp; B</p><p>C<br/>D</p>"),
+        "A & B\nC\nD"
+    );
+    assert_eq!(clean_html("  plain  "), "plain");
+    assert_eq!(clean_html("<span> </span>"), "");
+    assert_eq!(clean_html("a <b>bold</b> <i>word"), "a bold word");
+}

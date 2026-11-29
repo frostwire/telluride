@@ -151,6 +151,22 @@ pub fn date_from_timestamp(ts: i64) -> String {
     format!("{y:04}{m:02}{d:02}")
 }
 
+/// yt-dlp's `clean_html`: `<br>` and paragraph ends become newlines, other
+/// tags vanish, entities are decoded, whitespace around lines is trimmed.
+pub fn clean_html(s: &str) -> String {
+    let breaks = crate::re!(r"(?i)<br\s*/?>|</p>\s*<p[^>]*>");
+    let tags = crate::re!(r"<[^>]*>");
+    let with_breaks = breaks.replace_all(s, "\n");
+    let stripped = tags.replace_all(&with_breaks, "");
+    crate::util::html_unescape(&stripped)
+        .lines()
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
 /// GETs `url` (2xx required) and returns the body as text.
 ///
 /// # Errors

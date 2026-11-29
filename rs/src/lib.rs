@@ -11,6 +11,8 @@ pub mod error;
 pub mod extractor;
 pub mod html;
 pub mod http;
+#[cfg(feature = "js")]
+pub mod js;
 pub mod model;
 pub mod normalize;
 pub mod url;

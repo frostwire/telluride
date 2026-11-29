@@ -577,6 +577,7 @@ name = "telluride"
 version = "49.0.0"
 dependencies = [
  "criterion",
+ "flate2",
  "quick-xml",
  "regex",
  "rquickjs",

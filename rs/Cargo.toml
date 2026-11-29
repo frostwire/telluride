@@ -30,6 +30,8 @@ ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"
 rquickjs = { version = "0.15", optional = true, default-features = false }
 
 [dev-dependencies]
+# Test fixtures (a 2.7 MB YouTube player) are stored gzipped; flate2 is already linked by ureq.
+flate2 = "1"
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
 
 [[bench]]
@@ -42,3 +44,7 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# QuickJS is C; unoptimized it is ~5x slower, which makes solver tests take 12 s.
+[profile.dev.package.rquickjs-sys]
+opt-level = 3

@@ -1,0 +1,340 @@
+//! The embedded JavaScript engine (QuickJS) and the YouTube challenge solver.
+//!
+//! YouTube protects stream URLs with two puzzles whose solutions live in the
+//! obfuscated `base.js` player: the `signatureCipher` scrambling (`sig`) and
+//! the `n` throttling parameter. yt-dlp solves both by running a public-domain
+//! bundle, yt-dlp-ejs (`src/js/*.min.js`, see `src/js/NOTICE`), over the player
+//! text in a JS runtime. [`Solver`] does the same in-process, in a sandboxed
+//! QuickJS runtime with a memory limit and an execution deadline, and
+//! [`ChallengeCache`] remembers solved answers on disk so a warm run never
+//! needs the 2-3 MB player at all.
+//!
+//! One runtime lives for one [`Solver::solve`] call (an extraction makes one
+//! call for all its challenges), on a dedicated big-stack thread so a hostile
+//! player can neither blow the caller's stack nor outlive the deadline.
+
+use crate::error::{Error, Result};
+use rquickjs::{Context, Function, Object, Runtime};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+const LIB: &str = include_str!("js/lib.min.js");
+const CORE: &str = include_str!("js/core.min.js");
+
+/// Memory ceiling of the JS heap. The real player needs about 60 MiB.
+pub const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
+/// How long a solve may run before the interpreter is interrupted.
+pub const DEFAULT_DEADLINE: Duration = Duration::from_secs(30);
+/// Native stack of the solver thread; meriyah recurses deeply on big players.
+const THREAD_STACK: usize = 64 * 1024 * 1024;
+/// QuickJS's own JS stack limit, below [`THREAD_STACK`].
+const JS_STACK: usize = 8 * 1024 * 1024;
+
+/// Which puzzle a request carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ChallengeKind {
+    /// The `n` throttling parameter.
+    N,
+    /// The `s` of a `signatureCipher`.
+    Sig,
+}
+
+impl ChallengeKind {
+    /// The name the solver bundle uses (`n` / `sig`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChallengeKind::N => "n",
+            ChallengeKind::Sig => "sig",
+        }
+    }
+}
+
+/// A batch of challenges of one kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChallengeRequest {
+    /// The kind of every challenge in the batch.
+    pub kind: ChallengeKind,
+    /// The challenge strings (for `sig`, `chr(0)..chr(len-1)`).
+    pub challenges: Vec<String>,
+}
+
+/// What the solver answered for one [`ChallengeRequest`]: challenge -> answer,
+/// or the solver's own error text.
+pub type ChallengeResponse = std::result::Result<BTreeMap<String, String>, String>;
+
+/// The sandboxed solver. Cheap to build; holds only its limits.
+#[derive(Debug, Clone)]
+pub struct Solver {
+    deadline: Duration,
+    memory_limit: usize,
+}
+
+impl Default for Solver {
+    fn default() -> Self {
+        Solver {
+            deadline: DEFAULT_DEADLINE,
+            memory_limit: MEMORY_LIMIT,
+        }
+    }
+}
+
+impl Solver {
+    /// A solver with the default 30 s deadline and 256 MiB heap.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Overrides the execution deadline (tests and fuzzing use short ones).
+    pub fn with_deadline(mut self, deadline: Duration) -> Self {
+        self.deadline = deadline;
+        self
+    }
+
+    /// Overrides the heap limit in bytes.
+    pub fn with_memory_limit(mut self, bytes: usize) -> Self {
+        self.memory_limit = bytes;
+        self
+    }
+
+    /// Runs the solver bundle over `player_js` for all `requests`.
+    ///
+    /// Returns one [`ChallengeResponse`] per request, in order.
+    ///
+    /// # Errors
+    /// [`Error::Js`] when the engine cannot start, the deadline or memory
+    /// limit is hit, the player cannot be parsed, or the answer is malformed.
+    pub fn solve(
+        &self,
+        player_js: &str,
+        requests: &[ChallengeRequest],
+    ) -> Result<Vec<ChallengeResponse>> {
+        let input = json!({
+            "type": "player",
+            "player": player_js,
+            "requests": requests.iter().map(|r| json!({
+                "type": r.kind.as_str(),
+                "challenges": r.challenges,
+            })).collect::<Vec<_>>(),
+            "output_preprocessed": false,
+        })
+        .to_string();
+        let (deadline, limit) = (self.deadline, self.memory_limit);
+        let handle = std::thread::Builder::new()
+            .name("telluride-js".into())
+            .stack_size(THREAD_STACK)
+            .spawn(move || run_bundle(&input, deadline, limit))
+            .map_err(|e| Error::Js(format!("cannot start the JS thread: {e}")))?;
+        let stdout = handle
+            .join()
+            .map_err(|_| Error::Js("the JS thread panicked".into()))??;
+        parse_output(&stdout, requests.len())
+    }
+}
+
+/// Evaluates the bundle in a fresh runtime and returns what it logged last.
+fn run_bundle(input: &str, deadline: Duration, memory_limit: usize) -> Result<String> {
+    let js = |e: rquickjs::Error| Error::Js(crate::util::truncate_for_log(&e.to_string(), 300));
+    let rt = Runtime::new().map_err(js)?;
+    rt.set_memory_limit(memory_limit);
+    rt.set_max_stack_size(JS_STACK);
+    let started = Instant::now();
+    rt.set_interrupt_handler(Some(Box::new(move || started.elapsed() > deadline)));
+    let ctx = Context::full(&rt).map_err(js)?;
+    let logged: Rc<RefCell<Vec<String>>> = Rc::default();
+    let sink = Rc::clone(&logged);
+    let outcome: std::result::Result<(), String> = ctx.with(|ctx| {
+        let cx = |e: rquickjs::Error| describe(&ctx, e);
+        let console = Object::new(ctx.clone()).map_err(cx)?;
+        let log = Function::new(ctx.clone(), move |line: String| {
+            sink.borrow_mut().push(line);
+        })
+        .map_err(cx)?;
+        console.set("log", log).map_err(cx)?;
+        let globals = ctx.globals();
+        globals.set("console", console).map_err(cx)?;
+        globals.set("__telluride_input", input).map_err(cx)?;
+        let script = format!(
+            "{LIB}\nObject.assign(globalThis, lib);\n{CORE}\n\
+             console.log(JSON.stringify(jsc(JSON.parse(__telluride_input))));"
+        );
+        ctx.eval::<(), _>(script).map_err(cx)
+    });
+    let timed_out = started.elapsed() > deadline;
+    match outcome {
+        Ok(()) => logged
+            .borrow()
+            .last()
+            .cloned()
+            .ok_or_else(|| Error::Js("the solver printed nothing".into())),
+        Err(_) if timed_out => Err(Error::Js(format!(
+            "the solver exceeded its {} s deadline",
+            deadline.as_secs_f32()
+        ))),
+        Err(m) => Err(Error::Js(crate::util::truncate_for_log(&m, 300))),
+    }
+}
+
+/// An error's text, with the pending JS exception message when there is one.
+fn describe(ctx: &rquickjs::Ctx<'_>, e: rquickjs::Error) -> String {
+    if matches!(e, rquickjs::Error::Exception) {
+        let caught = ctx.catch();
+        if let Some(ex) = caught.as_exception() {
+            return ex.message().unwrap_or_else(|| "JS exception".into());
+        }
+        if let Some(s) = caught.as_string().and_then(|s| s.to_string().ok()) {
+            return s;
+        }
+    }
+    e.to_string()
+}
+
+/// Turns the bundle's JSON answer into per-request responses (public so tests can feed it hostile output).
+///
+/// # Errors
+/// [`Error::Js`] when the text is not the expected JSON, is an error object, or has the wrong shape.
+pub fn parse_output(stdout: &str, expected: usize) -> Result<Vec<ChallengeResponse>> {
+    let v: Value = serde_json::from_str(stdout.trim())
+        .map_err(|_| Error::Js("the solver answered with invalid JSON".into()))?;
+    if v.get("type").and_then(Value::as_str) == Some("error") {
+        let msg = v.get("error").and_then(Value::as_str).unwrap_or("unknown");
+        return Err(Error::Js(crate::util::truncate_for_log(msg, 300)));
+    }
+    let responses = v
+        .get("responses")
+        .and_then(Value::as_array)
+        .filter(|r| r.len() == expected)
+        .ok_or_else(|| Error::Js("the solver returned the wrong number of responses".into()))?;
+    Ok(responses.iter().map(one_response).collect())
+}
+
+fn one_response(r: &Value) -> ChallengeResponse {
+    if r.get("type").and_then(Value::as_str) == Some("error") {
+        let msg = r.get("error").and_then(Value::as_str).unwrap_or("unknown");
+        return Err(crate::util::truncate_for_log(msg, 300));
+    }
+    let data = r
+        .get("data")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "response without data".to_string())?;
+    Ok(data
+        .iter()
+        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+        .collect())
+}
+
+/// Where Telluride keeps its caches: `~/.cache/telluride` on Linux,
+/// `~/Library/Caches/com.frostwire.Telluride` on macOS and
+/// `%LOCALAPPDATA%\Telluride\Cache` on Windows. `None` when no home exists.
+pub fn default_cache_dir() -> Option<PathBuf> {
+    let var = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    if cfg!(target_os = "macos") {
+        var("HOME").map(|h| h.join("Library/Caches/com.frostwire.Telluride"))
+    } else if cfg!(windows) {
+        var("LOCALAPPDATA").map(|p| p.join("Telluride").join("Cache"))
+    } else {
+        var("XDG_CACHE_HOME")
+            .or_else(|| var("HOME").map(|h| h.join(".cache")))
+            .map(|p| p.join("telluride"))
+    }
+}
+
+/// A tiny on-disk key/value store for solved challenges.
+///
+/// One small file per `(namespace, key)`, written through a temporary file and
+/// an atomic rename so concurrent runs and crashes never leave a torn entry;
+/// unreadable or corrupt entries read as misses. With no directory it is a
+/// no-op, so a read-only home never breaks extraction.
+#[derive(Debug, Clone, Default)]
+pub struct ChallengeCache {
+    dir: Option<PathBuf>,
+}
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+impl ChallengeCache {
+    /// A cache rooted at `dir`.
+    pub fn at(dir: impl Into<PathBuf>) -> Self {
+        ChallengeCache {
+            dir: Some(dir.into()),
+        }
+    }
+
+    /// The cache in the OS cache directory ([`default_cache_dir`]).
+    pub fn system() -> Self {
+        ChallengeCache {
+            dir: default_cache_dir(),
+        }
+    }
+
+    /// A cache that stores nothing.
+    pub fn disabled() -> Self {
+        Self::default()
+    }
+
+    fn path(&self, namespace: &str, key: &str) -> Option<PathBuf> {
+        let dir = self.dir.as_ref()?;
+        Some(
+            dir.join("youtube")
+                .join(sanitize(namespace))
+                .join(format!("{}.json", sanitize(key))),
+        )
+    }
+
+    /// The stored JSON value, or `None` on a miss or a corrupt entry.
+    pub fn load(&self, namespace: &str, key: &str) -> Option<Value> {
+        let bytes = std::fs::read(self.path(namespace, key)?).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    /// Stores `value`; failures are ignored on purpose (a cache is optional).
+    pub fn store(&self, namespace: &str, key: &str, value: &Value) {
+        let Some(path) = self.path(namespace, key) else {
+            return;
+        };
+        let _ = write_atomic(&path, value.to_string().as_bytes());
+    }
+}
+
+/// Keeps file names portable: `[A-Za-z0-9._-]`, everything else `_`, bounded.
+fn sanitize(s: &str) -> String {
+    let clean: String = s
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(120)
+        .collect();
+    if clean.is_empty() || clean.chars().all(|c| c == '.') {
+        "_".into()
+    } else {
+        clean
+    }
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let tmp = parent.join(format!(
+        ".tmp-{}-{}",
+        std::process::id(),
+        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}

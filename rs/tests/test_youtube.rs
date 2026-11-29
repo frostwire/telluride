@@ -644,3 +644,232 @@ fn test_without_the_js_feature_only_challenge_free_formats_are_returned() {
         "nothing downloads a player without a solver"
     );
 }
+
+// ---- the fast path (session cache) -------------------------------------------
+
+#[cfg(feature = "js")]
+mod fast {
+    use super::*;
+    use telluride::extractor::youtube::page::parse_watch_page;
+
+    fn web_body() -> String {
+        parse_watch_page(&page())
+            .player_response
+            .unwrap()
+            .to_string()
+    }
+
+    /// Full fetcher plus the `web` client answer the fast path asks for.
+    fn fetcher_with_web() -> RouteFetcher {
+        full_fetcher().post(
+            "/youtubei/v1/player",
+            "\"clientName\":\"WEB\"",
+            200,
+            web_body(),
+        )
+    }
+
+    fn gets(f: &RouteFetcher, needle: &str) -> usize {
+        f.requests()
+            .iter()
+            .filter(|(m, u, _)| *m == Method::Get && u.contains(needle))
+            .count()
+    }
+
+    #[test]
+    fn test_second_run_skips_the_watch_page_and_matches_the_first() {
+        let (cache, dir) = temp_cache("fast-match");
+        let first = fetcher_with_web();
+        let a = extract_video(&first, VIDEO_ID, &cache).unwrap();
+        assert_eq!(gets(&first, "/watch?v="), 1);
+        let second = fetcher_with_web();
+        let b = extract_video(&second, VIDEO_ID, &cache).unwrap();
+        assert_eq!(
+            gets(&second, "/watch?v="),
+            0,
+            "no watch page: {:?}",
+            second.urls()
+        );
+        assert_eq!(
+            player_posts(&second),
+            3,
+            "tv_samsung, visionos and web in one round"
+        );
+        assert_eq!(player_downloads(&second), 0);
+        assert_eq!(
+            (a.title, a.upload_date, a.duration, a.uploader),
+            (b.title, b.upload_date, b.duration, b.uploader)
+        );
+        assert_eq!(a.formats, b.formats);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_fast_path_sends_the_remembered_sts_and_visitor_id() {
+        let (cache, dir) = temp_cache("fast-request");
+        extract_video(&fetcher_with_web(), VIDEO_ID, &cache).unwrap();
+        let again = fetcher_with_web();
+        extract_video(&again, VIDEO_ID, &cache).unwrap();
+        let posts: Vec<_> = again
+            .requests()
+            .into_iter()
+            .filter(|(m, ..)| *m == Method::Post)
+            .collect();
+        assert_eq!(posts.len(), 3);
+        for (_, _, body) in &posts {
+            let v: serde_json::Value = serde_json::from_str(body).unwrap();
+            assert_eq!(
+                v["playbackContext"]["contentPlaybackContext"]["signatureTimestamp"],
+                20779
+            );
+        }
+        let session = std::fs::read_to_string(dir.join("youtube/session/youtube.json")).unwrap();
+        assert!(
+            session.contains("b485e332")
+                && session.contains("20779")
+                && session.contains("visitor_data")
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_stale_sts_means_the_player_rotated_and_the_full_path_runs() {
+        let (cache, dir) = temp_cache("fast-stale");
+        extract_video(&fetcher_with_web(), VIDEO_ID, &cache).unwrap();
+        let reload = json!({"playabilityStatus": {"status": "UNPLAYABLE", "reason": "The page needs to be reloaded."}}).to_string();
+        let f = RouteFetcher::new()
+            .get("/watch?v=", 200, page())
+            .post(
+                "/youtubei/v1/player",
+                "\"clientName\":\"WEB\"",
+                200,
+                web_body(),
+            )
+            .post(
+                "/youtubei/v1/player",
+                "VISIONOS",
+                200,
+                fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+            )
+            .post("/youtubei/v1/player", "TVHTML5", 200, reload)
+            .get(PLAYER_URL_FRAGMENT, 200, real_player_js());
+        let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+        assert_eq!(gets(&f, "/watch?v="), 1, "fell back to the full path");
+        assert!(!info.formats.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_fast_path_declines_without_web_metadata_or_with_a_failed_client() {
+        for web in [
+            json!({"playabilityStatus": {"status": "OK"}}).to_string(),
+            "not json".to_string(),
+        ] {
+            let (cache, dir) = temp_cache("fast-noweb");
+            extract_video(&fetcher_with_web(), VIDEO_ID, &cache).unwrap();
+            let f = full_fetcher().post("/youtubei/v1/player", "\"clientName\":\"WEB\"", 200, web);
+            let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+            assert_eq!(gets(&f, "/watch?v="), 1, "full path used");
+            assert_eq!(info.title, "Me at the zoo");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn test_fast_path_declines_for_live_streams() {
+        let (cache, dir) = temp_cache("fast-live");
+        extract_video(&fetcher_with_web(), VIDEO_ID, &cache).unwrap();
+        let mut web: serde_json::Value = serde_json::from_str(&web_body()).unwrap();
+        web["videoDetails"]["isLive"] = json!(true);
+        let f = full_fetcher().post(
+            "/youtubei/v1/player",
+            "\"clientName\":\"WEB\"",
+            200,
+            web.to_string(),
+        );
+        let info = extract_video(&f, VIDEO_ID, &cache);
+        assert_eq!(gets(&f, "/watch?v="), 1);
+        assert!(
+            info.is_ok(),
+            "the clients' own answers decide; the page said not live"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_session_keeps_the_four_newest_players() {
+        let (cache, dir) = temp_cache("fast-session");
+        for (i, id) in ["aaaaaaa1", "bbbbbbb2", "ccccccc3", "ddddddd4", "eeeeeee5"]
+            .iter()
+            .enumerate()
+        {
+            let html = page()
+                .replace("b485e332", id)
+                .replace("20779", &format!("2078{i}"));
+            let f = RouteFetcher::new()
+                .get("/watch?v=", 200, html)
+                .post(
+                    "/youtubei/v1/player",
+                    "TVHTML5",
+                    200,
+                    fixture("youtube/player_error_bot_check.json"),
+                )
+                .post(
+                    "/youtubei/v1/player",
+                    "VISIONOS",
+                    200,
+                    fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+                );
+            extract_video(&f, VIDEO_ID, &cache).unwrap();
+        }
+        let v: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("youtube/session/youtube.json")).unwrap(),
+        )
+        .unwrap();
+        let ids: Vec<&str> = v["players"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["eeeeeee5", "ddddddd4", "ccccccc3", "bbbbbbb2"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_cold_run_starts_the_player_download_from_iframe_api() {
+        let (cache, dir) = temp_cache("iframe");
+        let f = fetcher_with_web().get(
+            "/iframe_api",
+            200,
+            "var x='https:\\/\\/www.youtube.com\\/s\\/player\\/b485e332\\/www-widgetapi.js'",
+        );
+        let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+        assert!(info.formats.iter().any(|f| f.format_id == "18"));
+        assert_eq!(
+            player_downloads(&f),
+            1,
+            "the early download is the one that is used: {:?}",
+            f.urls()
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_an_iframe_player_that_differs_from_the_pages_is_not_used_for_solving() {
+        let (cache, dir) = temp_cache("iframe-differs");
+        let f = fetcher_with_web()
+            .get("/iframe_api", 200, "player\\/99999999\\/x.js")
+            .get(
+                "/s/player/99999999/",
+                200,
+                "x".repeat(3000) + "_yt_player garbage",
+            );
+        let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+        assert!(
+            info.formats.iter().any(|f| f.format_id == "18"),
+            "solved with the page's player"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

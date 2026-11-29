@@ -20,7 +20,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const LIB: &str = include_str!("js/lib.min.js");
@@ -29,9 +29,34 @@ const CORE: &str = include_str!("js/core.min.js");
 /// Version of the embedded yt-dlp-ejs bundle; part of the key of anything
 /// cached that only that bundle can read (preprocessed players).
 pub const SOLVER_VERSION: &str = "0.8.0";
-/// Memory ceiling of the JS heap: a safety valve, not a target. Solving a raw
-/// player peaks around 140 MiB and a preprocessed one around 80 MiB.
-pub const MEMORY_LIMIT: usize = 384 * 1024 * 1024;
+/// Default ceiling of the JS heap on desktop: a safety valve, not a target.
+/// Solving a raw player peaks around 140 MiB, a preprocessed one around 80 MiB.
+/// Low-memory hosts lower it with [`set_default_memory_limit`] or
+/// `TELLURIDE_JS_MEMORY_MB`; exceeding it is an [`Error::Js`], never an abort.
+pub const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
+
+static MEMORY_LIMIT_OVERRIDE: AtomicUsize = AtomicUsize::new(0);
+
+/// Sets the process-wide default heap limit in bytes (0 restores the built-in
+/// default). The JNI layer calls this once from the app's memory class.
+pub fn set_default_memory_limit(bytes: usize) {
+    MEMORY_LIMIT_OVERRIDE.store(bytes, Ordering::Relaxed);
+}
+
+/// The heap limit a new [`Solver`] gets: [`set_default_memory_limit`], else
+/// `TELLURIDE_JS_MEMORY_MB`, else [`MEMORY_LIMIT`].
+pub fn default_memory_limit() -> usize {
+    let set = MEMORY_LIMIT_OVERRIDE.load(Ordering::Relaxed);
+    if set > 0 {
+        return set;
+    }
+    std::env::var("TELLURIDE_JS_MEMORY_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|mb| *mb > 0)
+        .map_or(MEMORY_LIMIT, |mb| mb.saturating_mul(1024 * 1024))
+}
+
 /// How long a solve may run before the interpreter is interrupted.
 pub const DEFAULT_DEADLINE: Duration = Duration::from_secs(30);
 /// Native stack of the solver thread; meriyah recurses deeply on big players.
@@ -82,13 +107,13 @@ impl Default for Solver {
     fn default() -> Self {
         Solver {
             deadline: DEFAULT_DEADLINE,
-            memory_limit: MEMORY_LIMIT,
+            memory_limit: default_memory_limit(),
         }
     }
 }
 
 impl Solver {
-    /// A solver with the default 30 s deadline and 256 MiB heap.
+    /// A solver with the default 30 s deadline and heap limit ([`default_memory_limit`]).
     pub fn new() -> Self {
         Self::default()
     }
@@ -136,46 +161,40 @@ impl Solver {
         want_preprocessed: bool,
         requests: &[ChallengeRequest],
     ) -> Result<Solution> {
-        let reqs = serde_json::to_string(
-            &requests
+        let (kind, text) = match player {
+            PlayerInput::Raw(js) => ("player", *js),
+            PlayerInput::Preprocessed(pre) => ("preprocessed", *pre),
+        };
+        // Everything but the multi-megabyte player travels as small JSON; the
+        // player itself goes into the JS heap as one string, never through JSON.
+        let mut meta = json!({
+            "type": kind,
+            "requests": requests
                 .iter()
                 .map(|r| json!({"type": r.kind.as_str(), "challenges": r.challenges}))
                 .collect::<Vec<_>>(),
-        )
-        .map_err(|e| Error::Js(format!("cannot encode the requests: {e}")))?;
-        let input = encode_input(player, want_preprocessed, &reqs)?;
+        });
+        if kind == "player" {
+            meta["output_preprocessed"] = json!(want_preprocessed);
+        }
+        let meta = meta.to_string();
+        let key = if kind == "player" {
+            "player"
+        } else {
+            "preprocessed_player"
+        };
         let (deadline, limit) = (self.deadline, self.memory_limit);
-        let handle = std::thread::Builder::new()
-            .name("telluride-js".into())
-            .stack_size(THREAD_STACK)
-            .spawn(move || run_bundle(input, deadline, limit))
-            .map_err(|e| Error::Js(format!("cannot start the JS thread: {e}")))?;
-        let stdout = handle
-            .join()
-            .map_err(|_| Error::Js("the JS thread panicked".into()))??;
+        let stdout = std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .name("telluride-js".into())
+                .stack_size(THREAD_STACK)
+                .spawn_scoped(s, move || run_bundle(&meta, key, text, deadline, limit))
+                .map_err(|e| Error::Js(format!("cannot start the JS thread: {e}")))?
+                .join()
+                .map_err(|_| Error::Js("the JS thread panicked".into()))?
+        })?;
         parse_solution(&stdout, requests.len())
     }
-}
-
-/// Builds the JSON the bundle's `jsc()` takes, writing the (megabytes long)
-/// player straight into the output so it is copied once, not three times.
-fn encode_input(player: &PlayerInput<'_>, want_preprocessed: bool, reqs: &str) -> Result<String> {
-    let enc = |s: &str| {
-        serde_json::to_string(s).map_err(|e| Error::Js(format!("cannot encode the player: {e}")))
-    };
-    let (kind, key, text) = match player {
-        PlayerInput::Raw(js) => ("player", "player", *js),
-        PlayerInput::Preprocessed(pre) => ("preprocessed", "preprocessed_player", *pre),
-    };
-    let mut out = String::with_capacity(text.len() + text.len() / 16 + reqs.len() + 128);
-    out.push_str(&format!("{{\"type\":\"{kind}\",\"{key}\":"));
-    out.push_str(&enc(text)?);
-    out.push_str(&format!(",\"requests\":{reqs}"));
-    if kind == "player" {
-        out.push_str(&format!(",\"output_preprocessed\":{want_preprocessed}"));
-    }
-    out.push('}');
-    Ok(out)
 }
 
 /// The player text handed to [`Solver::solve_player`].
@@ -197,7 +216,13 @@ pub struct Solution {
 }
 
 /// Evaluates the bundle in a fresh runtime and returns what it logged last.
-fn run_bundle(input: String, deadline: Duration, memory_limit: usize) -> Result<String> {
+fn run_bundle(
+    meta: &str,
+    key: &str,
+    player: &str,
+    deadline: Duration,
+    memory_limit: usize,
+) -> Result<String> {
     let js = |e: rquickjs::Error| Error::Js(crate::util::truncate_for_log(&e.to_string(), 300));
     let rt = Runtime::new().map_err(js)?;
     rt.set_memory_limit(memory_limit);
@@ -217,15 +242,16 @@ fn run_bundle(input: String, deadline: Duration, memory_limit: usize) -> Result<
         console.set("log", log).map_err(cx)?;
         let globals = ctx.globals();
         globals.set("console", console).map_err(cx)?;
-        globals
-            .set("__telluride_input", input.as_str())
-            .map_err(cx)?;
-        drop(input);
-        // Parse once, then let go of the multi-megabyte string.
+        globals.set("__telluride_meta", meta).map_err(cx)?;
+        globals.set("__telluride_key", key).map_err(cx)?;
+        globals.set("__telluride_player", player).map_err(cx)?;
         let script = format!(
             "{LIB}\nObject.assign(globalThis, lib);\n{CORE}\n\
-             const __parsed = JSON.parse(__telluride_input);\n\
-             delete globalThis.__telluride_input;\n\
+             const __parsed = JSON.parse(__telluride_meta);\n\
+             __parsed[__telluride_key] = __telluride_player;\n\
+             delete globalThis.__telluride_meta;\n\
+             delete globalThis.__telluride_key;\n\
+             delete globalThis.__telluride_player;\n\
              console.log(JSON.stringify(jsc(__parsed)));"
         );
         ctx.eval::<(), _>(script).map_err(cx)

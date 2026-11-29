@@ -42,6 +42,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://rumble.com/embed/v2e7kjc/",
         "https://archive.org/details/Cops1922",
         "https://youtube-dl.bandcamp.com/track/youtube-dl-test-song",
+        "https://www.ted.com/talks/sir_ken_robinson_do_schools_kill_creativity",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

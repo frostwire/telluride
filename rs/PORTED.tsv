@@ -6,3 +6,4 @@ imgur	yt_dlp/extractor/imgur.py	87408ccfd772ddf31a8323d8151c24f9577cbc9f	2026-11
 rumble	yt_dlp/extractor/rumble.py	0dec80c02a0c9edcc52d33d3ac83435dd8bcaa08	2026-11-29	embed + page URLs; hls as single manifest format; API called with non-browser UA (403 otherwise); channels not ported
 archiveorg	yt_dlp/extractor/archiveorg.py	5f37f67d37b54bf9bd6fe7fa3083492d42f7a20a	2026-11-29	ArchiveOrgIE only; comments/subtitles/wayback not ported; audio exts get vcodec none; upload_date from publicdate
 bandcamp	yt_dlp/extractor/bandcamp.py	1d1351f40f0cbccd113e5b1ad1a37621008361ff	2026-11-29	tracks + albums; weekly/user pages not ported; .rand is a URL hash; free-download size_mb not parsed (yt-dlp yields None too)
+ted	yt_dlp/extractor/ted.py	9fb5969797e79d5138605ae6c2ae59e2a6e3be55	2026-11-29	TedTalkIE + TedEmbedIE only; hls kept as one manifest format (no http bitrate expansion until formats::m3u8 lands); rtmp skipped

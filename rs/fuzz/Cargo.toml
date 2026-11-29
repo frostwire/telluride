@@ -15,26 +15,8 @@ telluride = { path = "..", default-features = false }
 [workspace]
 
 [[bin]]
-name = "url_parse"
-path = "fuzz_targets/url_parse.rs"
-test = false
-doc = false
-
-[[bin]]
-name = "html_scrape"
-path = "fuzz_targets/html_scrape.rs"
-test = false
-doc = false
-
-[[bin]]
 name = "cli_parse"
 path = "fuzz_targets/cli_parse.rs"
-test = false
-doc = false
-
-[[bin]]
-name = "util_parsers"
-path = "fuzz_targets/util_parsers.rs"
 test = false
 doc = false
 
@@ -45,26 +27,14 @@ test = false
 doc = false
 
 [[bin]]
-name = "site_pages"
-path = "fuzz_targets/site_pages.rs"
-test = false
-doc = false
-
-[[bin]]
-name = "sanitize_filename"
-path = "fuzz_targets/sanitize_filename.rs"
+name = "html_scrape"
+path = "fuzz_targets/html_scrape.rs"
 test = false
 doc = false
 
 [[bin]]
 name = "m3u8_master"
 path = "fuzz_targets/m3u8_master.rs"
-test = false
-doc = false
-
-[[bin]]
-name = "progress_format"
-path = "fuzz_targets/progress_format.rs"
 test = false
 doc = false
 
@@ -81,7 +51,37 @@ test = false
 doc = false
 
 [[bin]]
+name = "progress_format"
+path = "fuzz_targets/progress_format.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "sanitize_filename"
+path = "fuzz_targets/sanitize_filename.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "site_pages"
+path = "fuzz_targets/site_pages.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "sort_formats"
 path = "fuzz_targets/sort_formats.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "url_parse"
+path = "fuzz_targets/url_parse.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "util_parsers"
+path = "fuzz_targets/util_parsers.rs"
 test = false
 doc = false

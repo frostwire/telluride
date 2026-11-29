@@ -75,7 +75,69 @@ fn test_meta_json_has_all_keys_frostwire_reads() {
     for k in ["format_id", "url", "ext", "acodec", "vcodec"] {
         assert!(fmt.get(k).is_some(), "missing format key {k}");
     }
-    assert!(fmt["acodec"].is_string() && fmt["vcodec"].is_string());
+    // yt-dlp prints `null` for a codec it does not know (a direct media link,
+    // Archive.org, ...); FrostWire's noCodec() treats null like "none", so a
+    // format with two unknown codecs is not offered. Same as Python.
+    assert!(fmt["acodec"].is_null() && fmt["vcodec"].is_null(), "{fmt}");
+    // And, as in yt-dlp, every format carries std_headers (User-Agent, ...):
+    // FrostWire copies them per format onto its media requests.
+    for k in ["User-Agent", "Accept", "Accept-Language", "Sec-Fetch-Mode"] {
+        assert!(
+            fmt["http_headers"].get(k).is_some(),
+            "format lacks header {k}"
+        );
+    }
+}
+
+/// Found by running FrostWire's `TellurideSearchPerformer.getValidResults`
+/// on Streamable and Archive.org output of both binaries: unknown codecs must
+/// serialize as `null`, known ones and "none" as strings, and `null` reads back.
+#[test]
+fn test_unknown_codecs_serialize_as_null_like_yt_dlp() {
+    let mut f = Format::new("a", "https://x/a.mp4", "mp4");
+    let v = serde_json::to_value(&f).unwrap();
+    assert!(v["acodec"].is_null() && v["vcodec"].is_null());
+    f.vcodec = "h264".into();
+    f.acodec = "none".into();
+    let v = serde_json::to_value(&f).unwrap();
+    assert_eq!(
+        (&v["vcodec"], &v["acodec"]),
+        (&Value::from("h264"), &Value::from("none"))
+    );
+    let back: Format =
+        serde_json::from_value(serde_json::to_value(Format::new("a", "u", "mp4")).unwrap())
+            .unwrap();
+    assert_eq!(
+        (back.acodec.as_str(), back.vcodec.as_str()),
+        ("unknown", "unknown")
+    );
+}
+
+/// Every format gets std_headers, then the page's headers, then its own, with
+/// later ones winning case-insensitively (yt-dlp `_calc_headers`).
+#[test]
+fn test_every_format_carries_merged_http_headers() {
+    use telluride::app::with_format_headers;
+    let mut info = Info::default();
+    info.http_headers
+        .insert("referer".into(), "https://page/".into());
+    info.http_headers
+        .insert("user-agent".into(), "PageUA".into());
+    let mut a = Format::new("a", "https://x/a.mp4", "mp4");
+    a.http_headers
+        .insert("Referer".into(), "https://own/".into());
+    info.formats = vec![a, Format::new("b", "https://x/b.mp4", "mp4")];
+    let out = with_format_headers(info);
+    let (a, b) = (&out.formats[0].http_headers, &out.formats[1].http_headers);
+    assert_eq!(a["Referer"], "https://own/");
+    assert_eq!(b["referer"], "https://page/");
+    assert_eq!(b["user-agent"], "PageUA");
+    assert!(
+        !b.contains_key("User-Agent"),
+        "case-insensitive override left a duplicate"
+    );
+    assert_eq!(a["Sec-Fetch-Mode"], "navigate");
+    assert_eq!(a.len(), 5, "{a:?}");
 }
 
 /// Codec absence is the string "none", which FrostWire's noCodec() tests.

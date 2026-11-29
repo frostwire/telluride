@@ -8,6 +8,24 @@ use std::collections::BTreeMap;
 /// What a codec field holds when the stream has none, as in yt-dlp.
 pub const NO_CODEC: &str = "none";
 
+/// What a codec field holds when the extractor does not know it. yt-dlp leaves
+/// the key `null` then, and FrostWire's `noCodec()` treats `null` like `"none"`,
+/// so the JSON must say `null` to produce the same result list.
+pub const UNKNOWN_CODEC: &str = "unknown";
+
+fn ser_codec<S: serde::Serializer>(codec: &str, s: S) -> std::result::Result<S::Ok, S::Error> {
+    if codec == UNKNOWN_CODEC || codec.is_empty() {
+        s.serialize_none()
+    } else {
+        s.serialize_str(codec)
+    }
+}
+
+fn de_codec<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
+    let v: Option<String> = Option::deserialize(d)?;
+    Ok(v.unwrap_or_else(|| UNKNOWN_CODEC.to_string()))
+}
+
 /// One downloadable stream.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Format {
@@ -17,9 +35,11 @@ pub struct Format {
     pub url: String,
     /// Container extension: `mp4`, `webm`, `m4a`, ...
     pub ext: String,
-    /// Audio codec, or `"none"`.
+    /// Audio codec, `"none"`, or `"unknown"` (printed as JSON `null`, like yt-dlp).
+    #[serde(serialize_with = "ser_codec", deserialize_with = "de_codec")]
     pub acodec: String,
-    /// Video codec, or `"none"`.
+    /// Video codec, `"none"`, or `"unknown"` (printed as JSON `null`, like yt-dlp).
+    #[serde(serialize_with = "ser_codec", deserialize_with = "de_codec")]
     pub vcodec: String,
     /// Exact size in bytes when the server told us.
     #[serde(skip_serializing_if = "Option::is_none")]

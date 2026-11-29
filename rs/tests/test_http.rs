@@ -13,7 +13,9 @@ fn serve(connections: usize) -> String {
     let base2 = base.clone();
     thread::spawn(move || {
         for _ in 0..connections {
-            let Ok((stream, _)) = listener.accept() else { return };
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
             handle(stream, &base2);
         }
     });
@@ -30,7 +32,11 @@ fn handle(mut stream: TcpStream, base: &str) {
         if let Some(head_end) = text.find("\r\n\r\n") {
             let len = text
                 .lines()
-                .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()))
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                })
                 .unwrap_or(0);
             if raw.len() >= head_end + 4 + len || n == 0 {
                 break;
@@ -45,11 +51,23 @@ fn handle(mut stream: TcpStream, base: &str) {
     let (status, extra, body): (&str, String, String) = match path {
         "/ok" => ("200 OK", String::new(), "hello".into()),
         "/echo-ua" => {
-            let ua = text.lines().find(|l| l.to_ascii_lowercase().starts_with("user-agent:")).unwrap_or("").to_string();
+            let ua = text
+                .lines()
+                .find(|l| l.to_ascii_lowercase().starts_with("user-agent:"))
+                .unwrap_or("")
+                .to_string();
             ("200 OK", String::new(), ua)
         }
-        "/echo-post" => ("200 OK", String::new(), text.split("\r\n\r\n").nth(1).unwrap_or("").to_string()),
-        "/redirect" => ("302 Found", format!("Location: {base}/ok\r\n"), String::new()),
+        "/echo-post" => (
+            "200 OK",
+            String::new(),
+            text.split("\r\n\r\n").nth(1).unwrap_or("").to_string(),
+        ),
+        "/redirect" => (
+            "302 Found",
+            format!("Location: {base}/ok\r\n"),
+            String::new(),
+        ),
         "/teapot" => ("418 I'm a teapot", String::new(), "short and stout".into()),
         _ => ("404 Not Found", String::new(), "nope".into()),
     };
@@ -66,7 +84,9 @@ fn handle(mut stream: TcpStream, base: &str) {
 #[test]
 fn test_get_reads_status_body_and_headers() {
     let base = serve(1);
-    let r = UreqFetcher::new(false).fetch(&Request::get(format!("{base}/ok"))).unwrap();
+    let r = UreqFetcher::new(false)
+        .fetch(&Request::get(format!("{base}/ok")))
+        .unwrap();
     assert_eq!(r.status, 200);
     assert_eq!(r.text(), "hello");
     assert_eq!(r.header("content-type"), Some("text/plain"));
@@ -77,15 +97,25 @@ fn test_get_reads_status_body_and_headers() {
 fn test_non_success_statuses() {
     let base = serve(2);
     let f = UreqFetcher::new(false);
-    assert_eq!(f.fetch(&Request::get(format!("{base}/teapot"))).unwrap().status, 418);
-    assert!(matches!(get_ok(&f, &Request::get(format!("{base}/missing"))), Err(Error::Http { status: 404, .. })));
+    assert_eq!(
+        f.fetch(&Request::get(format!("{base}/teapot")))
+            .unwrap()
+            .status,
+        418
+    );
+    assert!(matches!(
+        get_ok(&f, &Request::get(format!("{base}/missing"))),
+        Err(Error::Http { status: 404, .. })
+    ));
 }
 
 /// Redirects are followed and the final URL is reported.
 #[test]
 fn test_redirect_final_url() {
     let base = serve(2);
-    let r = UreqFetcher::new(false).fetch(&Request::get(format!("{base}/redirect"))).unwrap();
+    let r = UreqFetcher::new(false)
+        .fetch(&Request::get(format!("{base}/redirect")))
+        .unwrap();
     assert_eq!(r.text(), "hello");
     assert_eq!(r.final_url, format!("{base}/ok"));
 }
@@ -97,7 +127,9 @@ fn test_headers_and_default_user_agent() {
     let f = UreqFetcher::new(false);
     let r = f.fetch(&Request::get(format!("{base}/echo-ua"))).unwrap();
     assert!(r.text().contains("Mozilla/5.0"));
-    let r = f.fetch(&Request::get(format!("{base}/echo-ua")).header("User-Agent", "Custom/1")).unwrap();
+    let r = f
+        .fetch(&Request::get(format!("{base}/echo-ua")).header("User-Agent", "Custom/1"))
+        .unwrap();
     assert!(r.text().contains("Custom/1"));
 }
 
@@ -105,7 +137,12 @@ fn test_headers_and_default_user_agent() {
 #[test]
 fn test_post_json_body() {
     let base = serve(1);
-    let r = UreqFetcher::new(false).fetch(&Request::post_json(format!("{base}/echo-post"), r#"{"a":1}"#)).unwrap();
+    let r = UreqFetcher::new(false)
+        .fetch(&Request::post_json(
+            format!("{base}/echo-post"),
+            r#"{"a":1}"#,
+        ))
+        .unwrap();
     assert_eq!(r.text(), r#"{"a":1}"#);
 }
 
@@ -124,7 +161,9 @@ fn test_head_has_no_body() {
 #[test]
 fn test_open_streams_body() {
     let base = serve(1);
-    let mut s = UreqFetcher::new(false).open(&Request::get(format!("{base}/ok"))).unwrap();
+    let mut s = UreqFetcher::new(false)
+        .open(&Request::get(format!("{base}/ok")))
+        .unwrap();
     let mut text = String::new();
     s.reader.read_to_string(&mut text).unwrap();
     assert_eq!((s.status, text.as_str()), (200, "hello"));
@@ -133,8 +172,14 @@ fn test_open_streams_body() {
 /// A refused connection is a Network error with no panic.
 #[test]
 fn test_connection_refused_is_network_error() {
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let err = UreqFetcher::new(false).fetch(&Request::get(format!("http://127.0.0.1:{port}/"))).unwrap_err();
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let err = UreqFetcher::new(false)
+        .fetch(&Request::get(format!("http://127.0.0.1:{port}/")))
+        .unwrap_err();
     assert!(matches!(err, Error::Network(_)));
 }
 
@@ -142,6 +187,8 @@ fn test_connection_refused_is_network_error() {
 #[test]
 fn test_insecure_constructor_builds() {
     let base = serve(1);
-    let r = UreqFetcher::new(true).fetch(&Request::get(format!("{base}/ok"))).unwrap();
+    let r = UreqFetcher::new(true)
+        .fetch(&Request::get(format!("{base}/ok")))
+        .unwrap();
     assert_eq!(r.status, 200);
 }

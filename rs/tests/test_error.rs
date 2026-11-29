@@ -7,14 +7,38 @@ use telluride::Error;
 fn test_display_of_every_variant() {
     let cases: Vec<(Error, &str)> = vec![
         (Error::Usage("bad flag".into()), "bad flag"),
-        (Error::InvalidUrl("nope".into()), "'nope' is not a valid URL"),
-        (Error::Network("timed out".into()), "Unable to download webpage: timed out"),
-        (Error::Http { status: 403, url: "https://x/".into() }, "HTTP Error 403: https://x/"),
-        (Error::Parse("no player".into()), "Unable to parse: no player"),
-        (Error::Unsupported("https://x/".into()), "Unsupported URL: https://x/"),
-        (Error::extractor("Youtube", "Video unavailable"), "[Youtube] Video unavailable"),
+        (
+            Error::InvalidUrl("nope".into()),
+            "'nope' is not a valid URL",
+        ),
+        (
+            Error::Network("timed out".into()),
+            "Unable to download webpage: timed out",
+        ),
+        (
+            Error::Http {
+                status: 403,
+                url: "https://x/".into(),
+            },
+            "HTTP Error 403: https://x/",
+        ),
+        (
+            Error::Parse("no player".into()),
+            "Unable to parse: no player",
+        ),
+        (
+            Error::Unsupported("https://x/".into()),
+            "Unsupported URL: https://x/",
+        ),
+        (
+            Error::extractor("Youtube", "Video unavailable"),
+            "[Youtube] Video unavailable",
+        ),
         (Error::Io("disk full".into()), "I/O error: disk full"),
-        (Error::Js("out of memory".into()), "JavaScript engine error: out of memory"),
+        (
+            Error::Js("out of memory".into()),
+            "JavaScript engine error: out of memory",
+        ),
     ];
     for (err, want) in cases {
         let text = err.to_string();

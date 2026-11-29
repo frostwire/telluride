@@ -6,6 +6,7 @@
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
 use crate::html;
+use crate::http::Fetcher;
 use crate::model::{Extracted, Format, NO_CODEC};
 use crate::scrape::{
     finish, format_from_url, get_text, json_get, new_info, parse_json, str_at, u64_at, url_or_none,
@@ -41,13 +42,13 @@ pub fn next_data(page: &str) -> Option<Value> {
     parse_json(&c[1]).ok()
 }
 
-fn formats_of(player: &Value) -> Vec<Format> {
+fn formats_of(fetcher: &dyn Fetcher, player: &Value) -> Vec<Format> {
     let mut out = Vec::new();
     let Some(resources) = player.get("resources").and_then(Value::as_object) else {
         return out;
     };
     if let Some(stream) = str_at(&Value::Object(resources.clone()), &["hls", "stream"]).and_then(|u| url_or_none(&u)) {
-        out.push(format_from_url("hls", &stream));
+        out.extend(crate::scrape::hls_formats(fetcher, &stream, "hls", false));
     }
     for r in resources.get("h264").and_then(Value::as_array).into_iter().flatten() {
         let Some(url) = str_at(r, &["file"]) else { continue };
@@ -58,6 +59,45 @@ fn formats_of(player: &Value) -> Vec<Format> {
         out.push(f);
     }
     out
+}
+
+/// yt-dlp derives a progressive twin of every HLS video rendition: the
+/// `NNNk` in the rendition URL replaces the one in the known MP4 URL, and the
+/// result is kept when a HEAD request says it exists.
+fn add_http_bitrates(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
+    let Some(http_url) = formats
+        .iter()
+        .filter(|f| f.format_id.starts_with("h264-"))
+        .map(|f| f.url.clone())
+        .rfind(|u| crate::re!(r"\d+k").is_match(u))
+    else {
+        return;
+    };
+    let hls: Vec<Format> = formats
+        .iter()
+        .filter(|f| f.protocol.as_deref() == Some("m3u8_native") && f.has_video())
+        .cloned()
+        .collect();
+    for rendition in hls {
+        let Some(bitrate) = crate::re!(r"(\d+k)").captures(&rendition.url).map(|c| c[1].to_string()) else {
+            continue;
+        };
+        let url = crate::re!(r"\d+k").replace(&http_url, bitrate.as_str()).into_owned();
+        let mut head = crate::http::Request::get(&url);
+        head.method = crate::http::Method::Head;
+        if !fetcher.fetch(&head).is_ok_and(|r| r.status < 400) {
+            continue;
+        }
+        let mut twin = rendition;
+        twin.format_id = twin.format_id.replacen("hls", "http", 1);
+        twin.url = url;
+        twin.protocol = Some("https".into());
+        twin.ext = "mp4".into();
+        if twin.acodec == NO_CODEC {
+            twin.acodec = "unknown".into();
+        }
+        formats.push(twin);
+    }
 }
 
 fn extract_talk(ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
@@ -73,12 +113,13 @@ fn extract_talk(ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
         _ => return Err(Error::extractor(KEY, "Unable to extract the talk id")),
     };
     let player = talk.get("videoPlayerData").cloned().unwrap_or(Value::Null);
-    let mut formats = formats_of(&player);
+    let mut formats = formats_of(ctx.fetcher, &player);
     if let Some(audio) = str_at(talk, &["audioDownload"]) {
         let mut f = format_from_url("audio", &audio);
         f.vcodec = NO_CODEC.into();
         formats.push(f);
     }
+    add_http_bitrates(ctx.fetcher, &mut formats);
     if formats.is_empty() {
         let ext = player.get("external").cloned().unwrap_or(Value::Null);
         let is_youtube = str_at(&ext, &["service"]).is_some_and(|s| s.eq_ignore_ascii_case("youtube"));

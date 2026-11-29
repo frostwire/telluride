@@ -1,0 +1,151 @@
+//! Shared test helpers: a fixture-backed `Fetcher` so no test touches the network.
+#![allow(dead_code)]
+
+use std::collections::BTreeMap;
+use std::io::Cursor;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use telluride::error::{Error, Result};
+use telluride::http::{Fetcher, Method, Request, Response, Stream};
+
+/// Reads `tests/fixtures/<rel>` as text.
+pub fn fixture(rel: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(rel);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("fixture {}: {e}", path.display()))
+}
+
+/// Reads `tests/fixtures/<rel>` as bytes.
+pub fn fixture_bytes(rel: &str) -> Vec<u8> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(rel);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("fixture {}: {e}", path.display()))
+}
+
+/// Serves canned answers and records every request it saw.
+#[derive(Default)]
+pub struct MockFetcher {
+    routes: BTreeMap<String, Response>,
+    seen: Mutex<Vec<(Method, String, Vec<u8>)>>,
+    fail_network: bool,
+}
+
+impl MockFetcher {
+    /// An empty mock: every URL answers 404.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A mock whose every request fails like a dropped connection.
+    pub fn offline() -> Self {
+        MockFetcher {
+            fail_network: true,
+            ..Self::default()
+        }
+    }
+
+    fn key(method: Method, url: &str) -> String {
+        match method {
+            Method::Post => format!("POST {url}"),
+            _ => url.to_string(),
+        }
+    }
+
+    /// Answers `url` with a 200 and `body`.
+    pub fn page(self, url: &str, body: &str) -> Self {
+        self.route(
+            url,
+            200,
+            "text/html; charset=utf-8",
+            body.as_bytes().to_vec(),
+        )
+    }
+
+    /// Answers a POST to `url` with a 200 JSON `body`.
+    pub fn post_json(mut self, url: &str, body: &str) -> Self {
+        self.routes.insert(
+            Self::key(Method::Post, url),
+            Response {
+                status: 200,
+                final_url: url.to_string(),
+                headers: BTreeMap::from([(
+                    "content-type".to_string(),
+                    "application/json".to_string(),
+                )]),
+                body: body.as_bytes().to_vec(),
+            },
+        );
+        self
+    }
+
+    /// Answers `url` with a full custom response.
+    pub fn route(mut self, url: &str, status: u16, content_type: &str, body: Vec<u8>) -> Self {
+        self.routes.insert(
+            url.to_string(),
+            Response {
+                status,
+                final_url: url.to_string(),
+                headers: BTreeMap::from([("content-type".to_string(), content_type.to_string())]),
+                body,
+            },
+        );
+        self
+    }
+
+    /// Makes `from` redirect (as `final_url`) to the content registered for `to`.
+    pub fn redirect(mut self, from: &str, to: &str) -> Self {
+        if let Some(r) = self.routes.get(to).cloned() {
+            self.routes.insert(
+                from.to_string(),
+                Response {
+                    final_url: to.to_string(),
+                    ..r
+                },
+            );
+        }
+        self
+    }
+
+    /// URLs requested so far, in order.
+    pub fn requested(&self) -> Vec<String> {
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, u, _)| u.clone())
+            .collect()
+    }
+}
+
+impl Fetcher for MockFetcher {
+    fn fetch(&self, req: &Request) -> Result<Response> {
+        self.seen
+            .lock()
+            .unwrap()
+            .push((req.method, req.url.clone(), req.body.clone()));
+        if self.fail_network {
+            return Err(Error::Network("connection reset by peer".into()));
+        }
+        Ok(self
+            .routes
+            .get(&Self::key(req.method, &req.url))
+            .cloned()
+            .unwrap_or(Response {
+                status: 404,
+                final_url: req.url.clone(),
+                headers: BTreeMap::new(),
+                body: b"not found".to_vec(),
+            }))
+    }
+
+    fn open(&self, req: &Request) -> Result<Stream> {
+        let r = self.fetch(req)?;
+        Ok(Stream {
+            status: r.status,
+            headers: r.headers,
+            reader: Box::new(Cursor::new(r.body)),
+        })
+    }
+}

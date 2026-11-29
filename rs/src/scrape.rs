@@ -438,4 +438,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://vimeo.com/76979871",
     "https://medal.tv/games/valorant/clips/jTBFnLKdLy15K",
     "https://www.vidlii.com/watch?v=tJluaH4BJ3v",
+    "https://soundcloud.com/forss/flickermood",
 ];

@@ -19,3 +19,4 @@ bluesky	yt_dlp/extractor/bluesky.py	f36e4b6e65cb8403791aae2f520697115cb88dec	202
 vimeo	yt_dlp/extractor/vimeo.py	370f7820ea187646cadc0985bc1ea45beac5be4a	2026-11-29	player config path of VimeoIE._parse_config only (yt-dlp's vimeo.com/ID route needs login now); hls/dash CDN manifests expanded via formats::; passwords, rentals, live events, channels/albums not ported
 medal	yt_dlp/extractor/medaltv.py	a4c72acc462668a938827370bd77084a1cd4733b	2026-11-29	content API; hls expanded via formats::; social-video HEAD fallback
 vidlii	yt_dlp/extractor/vidlii.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	watch page scrape + HEAD probe of each src (the src regex also hits hdsrc, as in yt-dlp)
+soundcloud	yt_dlp/extractor/soundcloud.py	8bdfbfd4461a643e5c37a232b0efd7bcd86a3091	2026-11-29	SoundcloudIE + SoundcloudSetIE; client_id scraped per extraction (no cache); user/likes/reposts/stations not ported

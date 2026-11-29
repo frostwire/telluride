@@ -350,8 +350,52 @@ pub fn finish_ordered(key: &'static str, mut info: Info) -> Result<Extracted> {
     Ok(Extracted::Video(Box::new(info)))
 }
 
+thread_local! {
+    static DELEGATION_DEPTH: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Hands `target` (a URL found in a page: an external player, a quoted
+/// post, ...) back to the extractor registry, like yt-dlp's `url_result`.
+/// Chains are cut after three hops so a page that points at itself cannot
+/// recurse forever.
+///
+/// # Errors
+/// [`Error::Extractor`] when the chain is too deep, else whatever the
+/// delegated extraction returns.
+pub fn delegate(
+    ctx: &crate::extractor::Context<'_>,
+    key: &'static str,
+    target: &str,
+) -> Result<Extracted> {
+    const MAX_HOPS: u8 = 3;
+    let depth = DELEGATION_DEPTH.with(std::cell::Cell::get);
+    if depth >= MAX_HOPS {
+        return Err(Error::extractor(key, "Too many embedded-page redirections"));
+    }
+    DELEGATION_DEPTH.with(|d| d.set(depth + 1));
+    let result = crate::extractor::extract(ctx, target);
+    DELEGATION_DEPTH.with(|d| d.set(depth));
+    result
+}
+
 /// One URL per extractor that FrostWire users paste, used by the site fuzz
 /// target to reach every extractor with arbitrary bodies. Each sample must be
 /// claimed by exactly the extractor it is listed for. Extend it with every
 /// new extractor.
-pub const SAMPLE_URLS: &[&str] = &["https://streamable.com/dnd1"];
+pub const SAMPLE_URLS: &[&str] = &[
+    "https://streamable.com/dnd1",
+    "https://coub.com/view/5u5n1",
+    "https://www.bitchute.com/video/UGlrF9o9b-Q/",
+    "https://imgur.com/A61SaA1",
+    "https://rumble.com/embed/v2e7kjc/",
+    "https://archive.org/details/Cops1922",
+    "https://youtube-dl.bandcamp.com/track/youtube-dl-test-song",
+    "https://www.ted.com/talks/sir_ken_robinson_do_schools_kill_creativity",
+    "https://ok.ru/video/20079905452",
+    "https://clips.twitch.tv/FaintLightGullWholeWheat",
+    "https://www.mixcloud.com/dholbach/cryptkeeper/",
+    "https://bsky.app/profile/bsky.app/post/3l3vgf77uco2g",
+    "https://vimeo.com/76979871",
+    "https://medal.tv/games/valorant/clips/jTBFnLKdLy15K",
+    "https://www.vidlii.com/watch?v=tJluaH4BJ3v",
+];

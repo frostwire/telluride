@@ -194,3 +194,25 @@ fn test_ted_live() {
     );
     assert!(i.formats.iter().any(|f| f.format_id.starts_with("h264")));
 }
+
+#[test]
+fn test_ted_self_referencing_external_page_stops_after_three_hops() {
+    let page = page_with(&format!(
+        r#"{{"id":"9","title":"T","videoPlayerData":{{"external":{{"service":"Other","uri":"{TALK}"}}}}}}"#
+    ));
+    let f = MockFetcher::new().page(TALK, &page);
+    let e = video(&f, TALK).unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("Too many embedded-page redirections"),
+        "{e}"
+    );
+    assert_eq!(
+        f.requested().len(),
+        4,
+        "the page itself plus three delegated fetches"
+    );
+    // The counter is restored: the next extraction starts from zero again.
+    let f = MockFetcher::new().page(TALK, &fixture("sites/ted/sir_ken.html"));
+    assert_eq!(video(&f, TALK).unwrap().id, "66");
+}

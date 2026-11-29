@@ -151,7 +151,7 @@ impl Extractor for OkRu {
             .ok_or_else(|| Error::extractor(KEY, "Unable to extract player"))?;
         if player.get("isExternalPlayer").and_then(Value::as_bool) == Some(true) {
             if let Some(ext) = str_at(&player, &["url"]) {
-                return super::extract(ctx, &ext);
+                return crate::scrape::delegate(ctx, KEY, &ext);
             }
         }
         let flashvars = player.get("flashvars").cloned().unwrap_or(Value::Null);
@@ -160,7 +160,7 @@ impl Extractor for OkRu {
         let provider = str_at(&metadata, &["provider"]);
         if provider.as_deref() == Some("USER_YOUTUBE") {
             if let Some(c) = str_at(&movie, &["contentId"]) {
-                return super::extract(ctx, &format!("https://www.youtube.com/watch?v={c}"));
+                return crate::scrape::delegate(ctx, KEY, &format!("https://www.youtube.com/watch?v={c}"));
             }
         }
         let title = str_at(&movie, &["title"])

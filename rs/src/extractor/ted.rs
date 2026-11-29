@@ -89,7 +89,7 @@ fn extract_talk(ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
         }
         .or_else(|| str_at(&ext, &["uri"]));
         return match target {
-            Some(t) => super::extract(ctx, &t),
+            Some(t) => crate::scrape::delegate(ctx, KEY, &t),
             None => Err(Error::extractor(KEY, "No video formats found")),
         };
     }

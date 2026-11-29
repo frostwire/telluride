@@ -157,7 +157,7 @@ impl Extractor for Bluesky {
         }
         let Some(mut info) = videos.into_iter().next() else {
             return match externals.into_iter().next() {
-                Some(link) => super::extract(ctx, &link),
+                Some(link) => crate::scrape::delegate(ctx, KEY, &link),
                 None => Err(Error::extractor(KEY, "No video could be found in this post")),
             };
         };

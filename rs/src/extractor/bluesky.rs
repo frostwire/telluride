@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::http::{Fetcher, Request};
 use crate::model::Extracted;
 use crate::scrape::{
-    finish_ordered, format_from_url, get_json, json_get, new_info, str_at, url_or_none,
+    finish, format_from_url, get_json, json_get, new_info, str_at, url_or_none,
 };
 use crate::url::{percent_encode, Url};
 use crate::util::unified_date;
@@ -84,7 +84,7 @@ fn extract_one(
     let Some(playlist) = at(root, &[p.embed], &["playlist"]).and_then(Value::as_str).and_then(url_or_none) else {
         return (external, None);
     };
-    let mut formats = vec![format_from_url("hls", &playlist)];
+    let mut formats = crate::scrape::hls_formats(ctx.fetcher, &playlist, "hls", false);
     let cid = at(root, &[p.embed], &["cid"])
         .and_then(Value::as_str)
         .or_else(|| at(root, &[p.record, p.record_sub], &["video", "ref", "$link"]).and_then(Value::as_str));
@@ -163,6 +163,6 @@ impl Extractor for Bluesky {
             };
         };
         info.webpage_url = format!("https://bsky.app/profile/{handle}/post/{id}");
-        finish_ordered(KEY, info)
+        finish(KEY, info)
     }
 }

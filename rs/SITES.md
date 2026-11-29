@@ -619,7 +619,7 @@ Checked and **not** ported in batch 1 because they do not work from a plain clie
 |---|---|
 | Reddit | `.json` answers 403 without a browser session (yt-dlp itself: "Account authentication is required") |
 | 9GAG | Cloudflare challenge on `/v1/post` (needs TLS impersonation) |
-| Dailymotion | metadata API works, but the only stream is an HLS master that answers 403 without randomised browser headers; useless until `formats::m3u8` lands |
+| Dailymotion | The metadata endpoint (`player/metadata/video/ID`) works with a plain client, but the only stream is an HLS master on `cdndirector.dailymotion.com` that answers 403. What yt-dlp sends for it (`_extract_dailymotion_m3u8_formats_and_subtitles`): no Referer, no cookies, no special parameters; just 2 to 8 randomly named headers with random values (`_generate_blockbuster_headers`, documented as "randomize our HTTP header fingerprint in an attempt to bust HTTP Error 403 blockage"), and when that fails a retry with Chrome then Firefox TLS impersonation. So the 403 is a fingerprint block, not a missing header; working around it means evading bot detection, which is a maintainer decision, so it is not implemented (the extractor would only fall back to the bare manifest URL) |
 | SoundCloud | client_id scraping works, but current tracks are HLS-only; goes with the m3u8 parser |
 | Dumpert | `api-live.dumpert.nl` answers 403 to plain clients; yt-dlp's current route differs from the clone |
 | Wistia / Newgrounds / IMDb / Audiomack / Telegram | yt-dlp's own live test failed on the sampled URLs (changed pages or 403) |
@@ -628,7 +628,7 @@ APIs that sit behind Cloudflare and reject browser User-Agents without a browser
 
 ## Batch 2 status (2026-11-29)
 
-Also landed: soundcloud (tracks, sets), peertube (videos, channels, accounts, playlists; 1290 instances), flickr, pinterest, rutube, twitch_vod (VODs, channel video lists), wikimedia, vidyard, jamendo, audius (tracks, playlists, profiles), bandlab, audioboom, spreaker (episodes, shows), simplecast, vocaroo. HLS/DASH manifests are expanded with `formats::m3u8/mpd` everywhere yt-dlp does.
+Also landed: soundcloud (tracks, sets, user pages: all, tracks, albums, sets, reposts, likes, spotlight; works with a plain client today although yt-dlp impersonates Chrome for them), peertube (videos, channels, accounts, playlists; 1290 instances), flickr, pinterest, rutube, twitch_vod (VODs, channel video lists), wikimedia, vidyard, jamendo, audius (tracks, playlists, profiles), bandlab, audioboom, spreaker (episodes, shows), simplecast, vocaroo. HLS/DASH manifests are expanded with `formats::m3u8/mpd` everywhere yt-dlp does.
 
 Checked and not ported in batch 2 (reproduced with Python yt-dlp where noted):
 

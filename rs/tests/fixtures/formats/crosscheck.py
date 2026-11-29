@@ -78,7 +78,35 @@ def m3u8():
     (OUT / 'm3u8_master.json').write_text(json.dumps(out, indent=1) + '\n')
 
 
-WHAT = {'codecs': codecs, 'm3u8': m3u8}
+M3U8_MEDIA = {
+    'apple_adv_v5_media.m3u8': 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/v5/prog_index.m3u8',
+    'apple_adv_audio_media.m3u8': 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/a1/prog_index.m3u8',
+    'apple_bipbop_4x3_gear1_media.m3u8': 'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/gear1/prog_index.m3u8',
+    'oceans_aes_media.m3u8': 'https://playertest.longtailvideo.com/adaptive/oceans_aes/oceans_aes-audio=65000-video=236000.m3u8',
+    'mux_bbb_media.m3u8': 'https://test-streams.mux.dev/x36xhzz/url_0/193039199_mp4_h264_aac_hd_7.m3u8',
+}
+
+
+def m3u8_media():
+    out = {}
+    for name, url in M3U8_MEDIA.items():
+        doc = (HERE / name).read_text()
+        segments = [line for line in doc.splitlines() if line.strip() and not line.startswith('#')]
+        # yt-dlp's own VOD duration helper; None while the playlist is live.
+        out[name] = {
+            'url': url,
+            'segments': len(segments),
+            'first_segment': __import__('urllib.parse').parse.urljoin(url, segments[0].strip()),
+            'last_segment': __import__('urllib.parse').parse.urljoin(url, segments[-1].strip()),
+            'vod_duration': ie()._parse_m3u8_vod_duration(doc, 'x'),
+            'extinf_sum': sum(float(line[len('#EXTINF:'):].split(',')[0]) for line in doc.splitlines()
+                              if line.startswith('#EXTINF:')),
+            'live': '#EXT-X-ENDLIST' not in doc,
+        }
+    (OUT / 'm3u8_media.json').write_text(json.dumps(out, indent=1) + '\n')
+
+
+WHAT = {'codecs': codecs, 'm3u8': m3u8, 'm3u8_media': m3u8_media}
 
 if __name__ == '__main__':
     for name in sys.argv[1:] or WHAT:

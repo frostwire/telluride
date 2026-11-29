@@ -188,7 +188,8 @@ fn resolve(base: &Url, reference: &str) -> Option<String> {
     let r = reference.trim();
     let lower = r.get(..8).unwrap_or(r).to_ascii_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") {
-        return Some(r.to_string());
+        // Keep the text as written (yt-dlp does), but only if it is a URL.
+        return Url::parse(r).ok().map(|_| r.to_string());
     }
     base.join(r).ok().map(|u| u.to_string())
 }
@@ -523,4 +524,366 @@ pub fn extension_of(url: &str) -> String {
         }
         _ => "unknown_video".into(),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Media playlists
+// ---------------------------------------------------------------------------
+
+/// A byte range inside a resource (`EXT-X-BYTERANGE`, `EXT-X-MAP`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ByteRange {
+    /// First byte.
+    pub offset: u64,
+    /// Number of bytes.
+    pub length: u64,
+}
+
+/// One media segment, or an initialization section (duration 0).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Segment {
+    /// Absolute URL.
+    pub url: String,
+    /// Seconds, from `EXTINF` (0 when the tag is missing or invalid).
+    pub duration: f64,
+    /// Sub-range of the resource, when the playlist says so.
+    pub byte_range: Option<ByteRange>,
+    /// Media sequence number (playlist `EXT-X-MEDIA-SEQUENCE` + position).
+    pub sequence: u64,
+    /// Index into [`MediaPlaylist::keys`] of the key that encrypts it.
+    pub key: Option<usize>,
+    /// An `EXT-X-DISCONTINUITY` precedes this segment.
+    pub discontinuity: bool,
+    /// A different `EXT-X-MAP` than the playlist's [`MediaPlaylist::init`]
+    /// becomes active at this segment.
+    pub init_override: Option<Box<Segment>>,
+}
+
+/// `EXT-X-KEY` METHOD.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyMethod {
+    /// AES-128 CBC with PKCS7 padding: the only method Telluride decrypts.
+    Aes128,
+    /// `SAMPLE-AES` and friends: flagged, not supported.
+    SampleAes,
+    /// Anything else the playlist names.
+    Other(String),
+}
+
+/// An `EXT-X-KEY` with a method other than `NONE`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Key {
+    /// Encryption method.
+    pub method: KeyMethod,
+    /// Absolute URL of the key, when given.
+    pub uri: Option<String>,
+    /// Explicit 128-bit IV, big-endian; `None` means "use the sequence".
+    pub iv: Option<[u8; 16]>,
+    /// `KEYFORMAT`; `identity` when absent.
+    pub key_format: String,
+}
+
+impl Key {
+    /// True for AES-128 with the plain `identity` key format.
+    pub fn is_supported(&self) -> bool {
+        self.method == KeyMethod::Aes128 && self.key_format == "identity"
+    }
+}
+
+/// A parsed media playlist.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MediaPlaylist {
+    /// Media segments in order.
+    pub segments: Vec<Segment>,
+    /// The first `EXT-X-MAP` (fMP4 initialization section).
+    pub init: Option<Segment>,
+    /// Every key the playlist activates, in order (rotation adds entries).
+    pub keys: Vec<Key>,
+    /// No `EXT-X-ENDLIST` and not a VOD playlist: segments keep arriving.
+    pub live: bool,
+    /// Sum of the segment durations in seconds.
+    pub total_duration: f64,
+    /// `EXT-X-TARGETDURATION`.
+    pub target_duration: Option<f64>,
+    /// `EXT-X-MEDIA-SEQUENCE` (0 when absent).
+    pub media_sequence: u64,
+    /// Some key cannot be decrypted by us (SAMPLE-AES, vendor key formats).
+    pub unsupported_encryption: bool,
+    /// FairPlay, PlayReady or Flash Access markers were found.
+    pub has_drm: bool,
+}
+
+impl MediaPlaylist {
+    /// The key that encrypts `segment`, if any.
+    pub fn key_for(&self, segment: &Segment) -> Option<&Key> {
+        segment.key.and_then(|i| self.keys.get(i))
+    }
+
+    /// The AES IV of `segment`: the key's explicit IV, else the segment's
+    /// media sequence number as a big-endian 128-bit integer (RFC 8216
+    /// section 5.2). `None` when the segment is not encrypted.
+    pub fn iv_for(&self, segment: &Segment) -> Option<[u8; 16]> {
+        let key = self.key_for(segment)?;
+        Some(key.iv.unwrap_or_else(|| {
+            let mut iv = [0u8; 16];
+            iv[8..].copy_from_slice(&segment.sequence.to_be_bytes());
+            iv
+        }))
+    }
+}
+
+/// Longest `EXTINF` duration accepted, so sums stay finite.
+const MAX_SEGMENT_SECONDS: f64 = 1.0e9;
+
+fn tag_value<'a>(line: &'a str, tag: &str) -> Option<&'a str> {
+    line.strip_prefix(tag)?.strip_prefix(':')
+}
+
+fn parse_extinf(value: &str) -> f64 {
+    let d = value.split(',').next().unwrap_or("").trim();
+    d.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .map_or(0.0, |v| v.min(MAX_SEGMENT_SECONDS))
+}
+
+/// `length[@offset]`.
+fn parse_byte_range(value: &str) -> Option<(u64, Option<u64>)> {
+    let (len, off) = match value.trim().trim_matches('"').split_once('@') {
+        Some((l, o)) => (l, Some(o)),
+        None => (value.trim().trim_matches('"'), None),
+    };
+    let length = len.trim().parse().ok()?;
+    let offset = match off {
+        Some(o) => Some(o.trim().parse().ok()?),
+        None => None,
+    };
+    Some((length, offset))
+}
+
+/// `0x...` of at most 32 hex digits, left-padded to 16 bytes.
+fn parse_iv(value: &str) -> Option<[u8; 16]> {
+    let hex = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))?;
+    if hex.is_empty() || hex.len() > 32 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let padded = format!("{hex:0>32}");
+    let mut iv = [0u8; 16];
+    for (i, byte) in iv.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&padded[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(iv)
+}
+
+struct MediaState<'a> {
+    base: &'a Url,
+    out: MediaPlaylist,
+    duration: Option<f64>,
+    range: Option<(u64, Option<u64>)>,
+    last_end: Option<(String, u64)>,
+    key: Option<usize>,
+    discontinuity: bool,
+    pending_map: Option<Segment>,
+    ended: bool,
+    vod: bool,
+}
+
+impl MediaState<'_> {
+    fn absolute(&self, reference: &str) -> Result<String> {
+        resolve(self.base, reference).ok_or_else(|| {
+            Error::Parse(format!(
+                "bad URI in playlist: {}",
+                crate::util::truncate_for_log(reference, 100)
+            ))
+        })
+    }
+
+    /// Applies a byte range to `url`, continuing the previous range of the
+    /// same resource when the offset is omitted.
+    fn range_for(&mut self, url: &str, range: Option<(u64, Option<u64>)>) -> Option<ByteRange> {
+        let (length, offset) = range?;
+        let start = offset.unwrap_or_else(|| match &self.last_end {
+            Some((u, end)) if u == url => *end,
+            _ => 0,
+        });
+        self.last_end = Some((url.to_string(), start.saturating_add(length)));
+        Some(ByteRange {
+            offset: start,
+            length,
+        })
+    }
+
+    fn key_tag(&mut self, line: &str) -> Result<()> {
+        let attrs = parse_attributes(line);
+        let method = match attrs.get("METHOD").copied() {
+            None | Some("NONE") => {
+                if attrs.contains_key("METHOD") {
+                    self.key = None;
+                }
+                return Ok(());
+            }
+            Some("AES-128") => KeyMethod::Aes128,
+            Some("SAMPLE-AES") | Some("SAMPLE-AES-CTR") | Some("SAMPLE-AES-CENC") => {
+                KeyMethod::SampleAes
+            }
+            Some(other) => KeyMethod::Other(other.to_string()),
+        };
+        let uri = non_empty(attrs.get("URI")).map(|u| self.absolute_key_uri(u));
+        if method == KeyMethod::Aes128 && uri.is_none() {
+            return Err(Error::Parse("EXT-X-KEY AES-128 without URI".into()));
+        }
+        let iv = match non_empty(attrs.get("IV")) {
+            Some(v) => Some(
+                parse_iv(v).ok_or_else(|| Error::Parse("EXT-X-KEY has an invalid IV".into()))?,
+            ),
+            None => None,
+        };
+        let key = Key {
+            method,
+            uri,
+            iv,
+            key_format: non_empty(attrs.get("KEYFORMAT"))
+                .unwrap_or("identity")
+                .to_string(),
+        };
+        if !key.is_supported() {
+            self.out.unsupported_encryption = true;
+        }
+        self.out.keys.push(key);
+        self.key = Some(self.out.keys.len() - 1);
+        Ok(())
+    }
+
+    /// Key URIs such as `skd://...` are not HTTP and stay as written.
+    fn absolute_key_uri(&self, uri: &str) -> String {
+        resolve(self.base, uri).unwrap_or_else(|| uri.to_string())
+    }
+
+    fn map_tag(&mut self, line: &str) -> Result<()> {
+        let attrs = parse_attributes(line);
+        let uri = non_empty(attrs.get("URI"))
+            .ok_or_else(|| Error::Parse("EXT-X-MAP without URI".into()))?;
+        let url = self.absolute(uri)?;
+        let range = non_empty(attrs.get("BYTERANGE")).and_then(parse_byte_range);
+        let range = range.map(|(l, o)| (l, Some(o.unwrap_or(0))));
+        let byte_range = self.range_for(&url, range);
+        let init = Segment {
+            url,
+            duration: 0.0,
+            byte_range,
+            sequence: 0,
+            key: self.key,
+            discontinuity: false,
+            init_override: None,
+        };
+        if self.out.init.is_none() {
+            self.out.init = Some(init);
+        } else if self.out.init.as_ref() != Some(&init) {
+            self.pending_map = Some(init);
+        }
+        Ok(())
+    }
+
+    fn segment(&mut self, line: &str) -> Result<()> {
+        if self.out.segments.len() >= super::MAX_SEGMENTS {
+            return Err(Error::Parse("playlist has too many segments".into()));
+        }
+        let url = self.absolute(line.trim())?;
+        let range = self.range.take();
+        let byte_range = self.range_for(&url, range);
+        let sequence = self
+            .out
+            .media_sequence
+            .saturating_add(self.out.segments.len() as u64);
+        let duration = self.duration.take().unwrap_or(0.0);
+        self.out.total_duration += duration;
+        self.out.segments.push(Segment {
+            url,
+            duration,
+            byte_range,
+            sequence,
+            key: self.key,
+            discontinuity: std::mem::take(&mut self.discontinuity),
+            init_override: self.pending_map.take().map(Box::new),
+        });
+        Ok(())
+    }
+
+    fn tag(&mut self, line: &str) -> Result<()> {
+        if let Some(v) = tag_value(line, "#EXTINF") {
+            self.duration = Some(parse_extinf(v));
+        } else if let Some(v) = tag_value(line, "#EXT-X-BYTERANGE") {
+            self.range = parse_byte_range(v);
+        } else if line.starts_with("#EXT-X-KEY:") {
+            self.key_tag(line)?;
+        } else if line.starts_with("#EXT-X-MAP:") {
+            self.map_tag(line)?;
+        } else if line == "#EXT-X-DISCONTINUITY" {
+            self.discontinuity = true;
+        } else if line.trim_end() == "#EXT-X-ENDLIST" {
+            self.ended = true;
+        } else if let Some(v) = tag_value(line, "#EXT-X-MEDIA-SEQUENCE") {
+            // Only meaningful before the first segment.
+            if self.out.segments.is_empty() {
+                self.out.media_sequence = v.trim().parse().unwrap_or(0);
+            }
+        } else if let Some(v) = tag_value(line, "#EXT-X-TARGETDURATION") {
+            self.out.target_duration = v
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|d| d.is_finite() && *d >= 0.0);
+        } else if let Some(v) = tag_value(line, "#EXT-X-PLAYLIST-TYPE") {
+            self.vod = v.trim() == "VOD";
+        }
+        Ok(())
+    }
+}
+
+/// Parses a media playlist: segments with durations, byte ranges, keys and
+/// the fMP4 init section.
+///
+/// Key rotation is kept: every `EXT-X-KEY` adds an entry to
+/// [`MediaPlaylist::keys`] and each segment points at the key active for
+/// it. `METHOD=NONE` switches encryption off again.
+///
+/// # Errors
+/// [`Error::Parse`] when the text is not a playlist, is a master playlist,
+/// has an AES-128 key without URI or with a malformed IV, an `EXT-X-MAP`
+/// without URI, a segment URI that cannot be resolved, or more than
+/// [`super::MAX_SEGMENTS`] segments.
+pub fn parse_media(text: &str, base: &Url) -> Result<MediaPlaylist> {
+    let text = require_header(text)?;
+    if !is_media_playlist(text) && text.contains("#EXT-X-STREAM-INF") {
+        return Err(Error::Parse(
+            "master playlist where a media playlist was expected".into(),
+        ));
+    }
+    let mut st = MediaState {
+        base,
+        out: MediaPlaylist {
+            has_drm: has_drm(text),
+            ..MediaPlaylist::default()
+        },
+        duration: None,
+        range: None,
+        last_end: None,
+        key: None,
+        discontinuity: false,
+        pending_map: None,
+        ended: false,
+        vod: false,
+    };
+    for raw in lines(text) {
+        let line = raw.trim_end();
+        if line.starts_with('#') {
+            st.tag(line)?;
+        } else if !line.trim().is_empty() {
+            st.segment(line)?;
+        }
+    }
+    st.out.live = !st.ended && !st.vod;
+    Ok(st.out)
 }

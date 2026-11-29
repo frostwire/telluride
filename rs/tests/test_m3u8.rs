@@ -6,7 +6,10 @@
 mod common;
 use serde_json::Value;
 use telluride::error::Error;
-use telluride::formats::m3u8::{is_media_playlist, parse_attributes, parse_master, M3u8Options};
+use telluride::formats::m3u8::{
+    is_media_playlist, parse_attributes, parse_master, parse_media, ByteRange, KeyMethod,
+    M3u8Options, MediaPlaylist,
+};
 use telluride::url::Url;
 
 fn url(s: &str) -> Url {
@@ -402,4 +405,289 @@ fn test_relative_and_absolute_uris_resolve_like_urljoin() {
             "https://cdn.e.com/d.m3u8"
         ]
     );
+}
+
+// ---------------------------------------------------------------------------
+// Media playlists
+// ---------------------------------------------------------------------------
+
+fn media(text: &str) -> Result<MediaPlaylist, Error> {
+    parse_media(text, &url("https://e.com/v/p.m3u8"))
+}
+
+#[test]
+fn test_every_media_fixture_matches_python_yt_dlp() {
+    let expected: Value =
+        serde_json::from_str(&common::fixture("formats/expected/m3u8_media.json")).unwrap();
+    for (name, exp) in expected.as_object().unwrap() {
+        let p = parse_media(
+            &common::fixture(&format!("formats/{name}")),
+            &url(exp["url"].as_str().unwrap()),
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            p.segments.len() as u64,
+            exp["segments"].as_u64().unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            p.segments.first().map(|s| s.url.as_str()),
+            exp["first_segment"].as_str(),
+            "{name}"
+        );
+        assert_eq!(
+            p.segments.last().map(|s| s.url.as_str()),
+            exp["last_segment"].as_str(),
+            "{name}"
+        );
+        assert!(
+            (p.total_duration - exp["extinf_sum"].as_f64().unwrap()).abs() < 1e-6,
+            "{name}"
+        );
+        assert_eq!(p.live, exp["live"].as_bool().unwrap(), "{name}");
+        assert!(!p.has_drm && !p.unsupported_encryption, "{name}");
+    }
+}
+
+#[test]
+fn test_fmp4_playlist_has_init_section_and_contiguous_byte_ranges() {
+    let p = parse_media(
+        &common::fixture("formats/apple_adv_v5_media.m3u8"),
+        &url("https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/v5/prog_index.m3u8"),
+    )
+    .unwrap();
+    let init = p.init.as_ref().expect("EXT-X-MAP");
+    assert_eq!(
+        init.byte_range,
+        Some(ByteRange {
+            offset: 0,
+            length: 719
+        })
+    );
+    assert_eq!(init.duration, 0.0);
+    assert_eq!(p.media_sequence, 1);
+    assert_eq!(p.segments[0].sequence, 1);
+    assert_eq!(p.segments[99].sequence, 100);
+    assert_eq!(
+        p.segments[0].byte_range,
+        Some(ByteRange {
+            offset: 719,
+            length: 1_508_000
+        })
+    );
+    for w in p.segments.windows(2) {
+        let (a, b) = (w[0].byte_range.unwrap(), w[1].byte_range.unwrap());
+        assert_eq!(a.offset + a.length, b.offset, "ranges are back to back");
+    }
+    assert!(p
+        .segments
+        .iter()
+        .all(|s| s.init_override.is_none() && s.key.is_none()));
+    assert!(!p.live);
+    assert_eq!(p.target_duration, Some(6.0));
+}
+
+#[test]
+fn test_aes128_playlist_derives_the_iv_from_the_media_sequence() {
+    let p = parse_media(
+        &common::fixture("formats/oceans_aes_media.m3u8"),
+        &url("https://playertest.longtailvideo.com/adaptive/oceans_aes/oceans_aes-audio=65000-video=236000.m3u8"),
+    )
+    .unwrap();
+    assert_eq!(p.keys.len(), 1);
+    let k = &p.keys[0];
+    assert_eq!(k.method, KeyMethod::Aes128);
+    assert!(k.is_supported());
+    assert_eq!(
+        k.uri.as_deref(),
+        Some("https://playertest.longtailvideo.com/adaptive/oceans_aes/oceans.key")
+    );
+    assert!(p.segments.iter().all(|s| s.key == Some(0)));
+    let mut want = [0u8; 16];
+    want[15] = 1;
+    assert_eq!(p.iv_for(&p.segments[0]), Some(want));
+    want[15] = 3;
+    assert_eq!(p.iv_for(&p.segments[2]), Some(want));
+    assert!(!p.unsupported_encryption);
+}
+
+#[test]
+fn test_key_rotation_none_and_explicit_iv() {
+    let text = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:7\n\
+#EXTINF:4,\nclear0.ts\n\
+#EXT-X-KEY:METHOD=AES-128,URI=\"k1.bin\",IV=0x000102030405060708090A0B0C0D0E0F\n\
+#EXTINF:4,\ns1.ts\n\
+#EXT-X-KEY:METHOD=AES-128,URI=\"https://keys.e.com/k2\",IV=0xFF\n\
+#EXTINF:4,\ns2.ts\n\
+#EXT-X-KEY:METHOD=NONE\n\
+#EXTINF:4,\nclear3.ts\n#EXT-X-ENDLIST\n";
+    let p = media(text).unwrap();
+    assert_eq!(p.keys.len(), 2);
+    let keys: Vec<_> = p.segments.iter().map(|s| s.key).collect();
+    assert_eq!(keys, [None, Some(0), Some(1), None]);
+    assert_eq!(p.keys[0].uri.as_deref(), Some("https://e.com/v/k1.bin"));
+    assert_eq!(p.keys[1].uri.as_deref(), Some("https://keys.e.com/k2"));
+    let iv0 = p.iv_for(&p.segments[1]).unwrap();
+    assert_eq!(iv0[0], 0);
+    assert_eq!(iv0[15], 0x0f);
+    let iv1 = p.iv_for(&p.segments[2]).unwrap();
+    assert_eq!(
+        (iv1[14], iv1[15], iv1[0]),
+        (0, 0xff, 0),
+        "short IVs are left-padded"
+    );
+    assert_eq!(p.iv_for(&p.segments[0]), None);
+    assert!(p.key_for(&p.segments[3]).is_none());
+    assert_eq!(p.segments[2].sequence, 9);
+    assert!(!p.live);
+}
+
+#[test]
+fn test_sample_aes_and_vendor_key_formats_are_flagged_unsupported() {
+    for key in [
+        "#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"k\"",
+        "#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,URI=\"k\"",
+        "#EXT-X-KEY:METHOD=AES-128,URI=\"k\",KEYFORMAT=\"urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed\"",
+        "#EXT-X-KEY:METHOD=ROT13,URI=\"k\"",
+    ] {
+        let p = media(&format!("#EXTM3U\n#EXT-X-TARGETDURATION:4\n{key}\n#EXTINF:4,\na.ts\n")).unwrap();
+        assert!(p.unsupported_encryption, "{key}");
+        assert!(!p.keys[0].is_supported(), "{key}");
+    }
+    let p = media("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://x\"\n#EXTINF:4,\na.ts\n").unwrap();
+    assert!(p.has_drm);
+    assert!(matches!(p.keys[0].method, KeyMethod::SampleAes));
+}
+
+#[test]
+fn test_byterange_without_offset_continues_the_previous_range() {
+    let text = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n\
+#EXTINF:4,\n#EXT-X-BYTERANGE:100@50\nf.mp4\n\
+#EXTINF:4,\n#EXT-X-BYTERANGE:30\nf.mp4\n\
+#EXTINF:4,\n#EXT-X-BYTERANGE:10\ng.mp4\n\
+#EXTINF:4,\n#EXT-X-BYTERANGE:junk\nh.mp4\n";
+    let p = media(text).unwrap();
+    let r: Vec<_> = p.segments.iter().map(|s| s.byte_range).collect();
+    assert_eq!(
+        r[0],
+        Some(ByteRange {
+            offset: 50,
+            length: 100
+        })
+    );
+    assert_eq!(
+        r[1],
+        Some(ByteRange {
+            offset: 150,
+            length: 30
+        })
+    );
+    assert_eq!(
+        r[2],
+        Some(ByteRange {
+            offset: 0,
+            length: 10
+        }),
+        "new resource starts at 0"
+    );
+    assert_eq!(r[3], None);
+}
+
+#[test]
+fn test_live_discontinuity_and_changing_init_sections() {
+    let text = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:18446744073709551615\n\
+#EXT-X-MAP:URI=\"init1.mp4\"\n#EXTINF:4,\na.m4s\n\
+#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"init2.mp4\"\n#EXTINF:3.5,\nb.m4s\n#EXTINF:3.5,\nc.m4s\n";
+    let p = media(text).unwrap();
+    assert!(p.live, "no ENDLIST");
+    assert_eq!(p.init.as_ref().unwrap().url, "https://e.com/v/init1.mp4");
+    assert!(p.segments[0].init_override.is_none() && !p.segments[0].discontinuity);
+    assert!(p.segments[1].discontinuity);
+    assert_eq!(
+        p.segments[1].init_override.as_ref().unwrap().url,
+        "https://e.com/v/init2.mp4"
+    );
+    assert!(p.segments[2].init_override.is_none() && !p.segments[2].discontinuity);
+    assert_eq!(
+        p.segments[2].sequence,
+        u64::MAX,
+        "sequence saturates instead of overflowing"
+    );
+    assert!((p.total_duration - 11.0).abs() < 1e-9);
+}
+
+#[test]
+fn test_playlist_type_vod_without_endlist_is_not_live_and_event_is() {
+    let base = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n";
+    assert!(
+        !media(&format!(
+            "{base}#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:4,\na.ts\n"
+        ))
+        .unwrap()
+        .live
+    );
+    assert!(
+        media(&format!(
+            "{base}#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:4,\na.ts\n"
+        ))
+        .unwrap()
+        .live
+    );
+    assert!(
+        !media(&format!("{base}#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\r\n"))
+            .unwrap()
+            .live
+    );
+}
+
+#[test]
+fn test_missing_extinf_and_absurd_durations_are_tamed() {
+    let text = "#EXTM3U\n#EXT-X-TARGETDURATION:4\na.ts\n#EXTINF:nan,\nb.ts\n#EXTINF:-5,\nc.ts\n#EXTINF:1e300,t\nd.ts\n#EXTINF\ne.ts\n";
+    let p = media(text).unwrap();
+    assert_eq!(p.segments.len(), 5);
+    let d: Vec<_> = p.segments.iter().map(|s| s.duration).collect();
+    assert_eq!(d, [0.0, 0.0, 0.0, 1.0e9, 0.0]);
+    assert!(p.total_duration.is_finite());
+}
+
+#[test]
+fn test_media_failure_paths() {
+    for bad in ["", "garbage", "\u{0}\u{1}", "<?xml version=\"1.0\"?><MPD/>"] {
+        assert!(matches!(media(bad), Err(Error::Parse(_))), "{bad:?}");
+    }
+    let head = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n";
+    for bad in [
+        "#EXT-X-KEY:METHOD=AES-128\n#EXTINF:4,\na.ts\n",
+        "#EXT-X-KEY:METHOD=AES-128,URI=\"k\",IV=0xZZ\n#EXTINF:4,\na.ts\n",
+        "#EXT-X-KEY:METHOD=AES-128,URI=\"k\",IV=0x00112233445566778899aabbccddeeff00\n#EXTINF:4,\na.ts\n",
+        "#EXT-X-KEY:METHOD=AES-128,URI=\"k\",IV=12\n#EXTINF:4,\na.ts\n",
+        "#EXT-X-MAP:BYTERANGE=\"5@0\"\n#EXTINF:4,\na.ts\n",
+        "#EXTINF:4,\nhttp://[bad\n",
+    ] {
+        assert!(matches!(media(&format!("{head}{bad}")), Err(Error::Parse(_))), "{bad:?}");
+    }
+    let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\na.m3u8\n";
+    assert!(matches!(media(master), Err(Error::Parse(_))));
+}
+
+#[test]
+fn test_media_degenerate_but_valid_inputs() {
+    let p = media("#EXTM3U\n").unwrap();
+    assert!(p.segments.is_empty() && p.live && p.total_duration == 0.0);
+    let p = media("\u{feff}#EXTM3U\r\n#EXT-X-TARGETDURATION:x\r\n#EXT-X-MEDIA-SEQUENCE:x\r\n#EXT-X-KEY:\r\n#EXT-X-BYTERANGE\r\n\r\n#EXTINF:1,\r\nseg.ts\r\n").unwrap();
+    assert_eq!(p.segments.len(), 1);
+    assert_eq!(p.target_duration, None);
+    assert_eq!(p.media_sequence, 0);
+    // A media sequence tag after the first segment is ignored.
+    let p =
+        media("#EXTM3U\n#EXTINF:1,\na.ts\n#EXT-X-MEDIA-SEQUENCE:50\n#EXTINF:1,\nb.ts\n").unwrap();
+    assert_eq!((p.media_sequence, p.segments[1].sequence), (0, 1));
+}
+
+#[test]
+fn test_too_many_segments_is_an_error_not_an_allocation_bomb() {
+    let mut text = String::from("#EXTM3U\n#EXT-X-TARGETDURATION:1\n");
+    // One byte per segment URI line is enough to cross the cap.
+    text.push_str(&"a\n".repeat(telluride::formats::MAX_SEGMENTS + 1));
+    assert!(matches!(media(&text), Err(Error::Parse(_))));
 }

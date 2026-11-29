@@ -41,6 +41,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://imgur.com/A61SaA1",
         "https://rumble.com/embed/v2e7kjc/",
         "https://archive.org/details/Cops1922",
+        "https://youtube-dl.bandcamp.com/track/youtube-dl-test-song",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

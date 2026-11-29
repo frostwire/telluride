@@ -40,6 +40,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://www.bitchute.com/video/UGlrF9o9b-Q/",
         "https://imgur.com/A61SaA1",
         "https://rumble.com/embed/v2e7kjc/",
+        "https://archive.org/details/Cops1922",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

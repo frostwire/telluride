@@ -1,0 +1,185 @@
+{
+ "alternate_locations": {
+  "servers": [
+   {
+    "server": "dn710906.ca.archive.org",
+    "dir": "/0/items/Cops1922"
+   }
+  ],
+  "workable": [
+   {
+    "server": "dn710906.ca.archive.org",
+    "dir": "/0/items/Cops1922"
+   }
+  ]
+ },
+ "files": [
+  {
+   "name": "Cops-v2.mp4",
+   "source": "original",
+   "format": "MPEG4",
+   "length": "1091.96",
+   "height": "480",
+   "width": "640",
+   "mtime": "1472327039",
+   "size": "164088517",
+   "md5": "9d4c69a79185667ab5d0bc2fbcd27f63",
+   "crc32": "5db8a4db",
+   "sha1": "3ddc45e379131e689f943cb236bc73ef98797850"
+  },
+  {
+   "name": "Cops-v2.ogv",
+   "source": "derivative",
+   "format": "Ogg Video",
+   "original": "Cops-v2.mp4",
+   "mtime": "1472329309",
+   "size": "70327598",
+   "md5": "b45b1bac78aa2c7650ae656f626f685f",
+   "crc32": "3d99e92a",
+   "sha1": "6ddd395e675b7a8c41735ded053c92c985583fc6",
+   "length": "1091.96",
+   "height": "300",
+   "width": "400"
+  },
+  {
+   "name": "Cops1922.thumbs/Cops-v2_000001.jpg",
+   "source": "derivative",
+   "format": "Thumbnail",
+   "original": "Cops-v2.mp4",
+   "mtime": "1472327133",
+   "size": "6296",
+   "md5": "8ffdfdd1843eb0cba9ea60277582409f",
+   "crc32": "27b191b3",
+   "sha1": "0e9ef6e6e0ac2734538049c0fc86bb71a9da0635"
+  },
+  {
+   "name": "Cops1922.thumbs/Cops-v2_000114.jpg",
+   "source": "derivative",
+   "format": "Thumbnail",
+   "original": "Cops-v2.mp4",
+   "mtime": "1472327158",
+   "size": "5225",
+   "md5": "9f8521bb9bbc169524a02e9a86204645",
+   "crc32": "766b61e7",
+   "sha1": "5246f83e556d9e2944b9a7c7f75f0bdd47087fba"
+  },
+  {
+   "name": "Cops1922_archive.torrent",
+   "source": "metadata",
+   "btih": "9702ea8547b5606fc51fc2d4424a441b441414fb",
+   "mtime": "1746548299",
+   "size": "10886",
+   "md5": "457292fb648d972796d70ece081af875",
+   "crc32": "d72e91de",
+   "sha1": "705b04269883b6c17eddc393c98787181b98ac20",
+   "format": "Archive BitTorrent"
+  },
+  {
+   "name": "Cops1922_files.xml",
+   "source": "original",
+   "format": "Metadata",
+   "md5": "c1f0485459a3245f29dde82607f714c3",
+   "summation": "md5"
+  },
+  {
+   "name": "Cops1922_meta.sqlite",
+   "source": "original",
+   "format": "Metadata",
+   "mtime": "1387699663",
+   "size": "21504",
+   "md5": "9d41c946e48d94d029e388ca737c5051",
+   "crc32": "ba8ea30c",
+   "sha1": "895d96973c2807715c775acaff9cdec2057ae62f"
+  },
+  {
+   "name": "Cops1922_meta.xml",
+   "source": "original",
+   "format": "Metadata",
+   "mtime": "1746548295",
+   "size": "6521",
+   "md5": "7fedfa608754ac4cf60873354acfa0a0",
+   "crc32": "5ea5c4c6",
+   "sha1": "c5c8d276a9844db309b55a40d66e2e84aa4eb2d9"
+  },
+  {
+   "name": "Cops1922_reviews.xml",
+   "source": "original",
+   "mtime": "1745755160",
+   "size": "3277",
+   "md5": "d986572c7fe654334957b76ef6c789f0",
+   "crc32": "b172f925",
+   "sha1": "da8c6f80ecd6c192866016f919cc0862873b755a",
+   "format": "Metadata"
+  },
+  {
+   "name": "__ia_thumb.jpg",
+   "source": "original",
+   "mtime": "1615829721",
+   "size": "6311",
+   "md5": "2ba17c24307a86a8ac95fd1226a7aecd",
+   "crc32": "369bcde4",
+   "sha1": "5eef559a81562524d2a13c1c4240ae89e8c7dedb",
+   "format": "Item Tile",
+   "rotation": "0"
+  }
+ ],
+ "metadata": {
+  "identifier": "Cops1922",
+  "mediatype": "movies",
+  "scanner": "Internet Archive HTML5 Uploader 1.4.2",
+  "title": "Buster Keaton's \"Cops\" (1922)",
+  "publicdate": "2013-12-22 08:07:09",
+  "uploader": "yorkmba99@hotmail.com",
+  "addeddate": "2013-12-22 08:07:09",
+  "sound": "sound",
+  "color": "color",
+  "subject": [
+   "Buster Keaton",
+   "Joe Roberts",
+   "Eddie Cline",
+   "Joseph Schenck",
+   "silent film",
+   "silent movie stars",
+   "free classic film",
+   "old movies",
+   "silent film streaming",
+   "silent era",
+   "archive films",
+   "rare films",
+   "silent comedy",
+   "silent classics",
+   "classic images",
+   "classic comedy movies",
+   "classic films on line",
+   "classic movies on line",
+   "silent films on line",
+   "silent movies on line",
+   "good silent movies",
+   "old movies online",
+   "free classic movie",
+   "fine old movies"
+  ],
+  "backup_location": "ia905801_22",
+  "collection": [
+   "silenthalloffame",
+   "silent_films",
+   "feature_films",
+   "moviesandfilms"
+  ],
+  "description": "\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">\u00a0</span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">This gem is presented by Silent Hall\nof Fame.</span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">\u00a0</span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">Please visit </span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\"><a href=\"https://silent-hall-of-fame.org/\" rel=\"ugc nofollow\">https://silent-hall-of-fame.org/</a></span><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\"> <span>\u00a0</span></span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">to support our non-profit mission\nand the legacy of silent movie stars by making a tax deductible contribution. </span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">\u00a0</span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">FEEL FREE TO FOLLOW US ON TWITTER\n@SilentFilmGems</span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">\u00a0</span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">\u00a0</span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">\"Cops\" is a short comedy,\nstarring Buster Keaton and featuring Joe Roberts, a star of Silent Hall of\nFame.\u00a0 </span></p>\n\n<p class=\"MsoNormal\" style=\"line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">The film is full of hilarious\nmoments and demonstrates Buster Keaton's extraordinary athletic abilities.</span></p>\n\n<p class=\"MsoNormal\" style=\"line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">\u00a0\"Cops\" was added to\nthe National Film Registry in 1997 as being deemed \"culturally,\nhistorically, or aesthetically significant\".</span></p>\n\n<p><strong>Directed by</strong> \u00a0\u00a0 \u00a0 \u00a0\u00a0\u00a0\u00a0\n\u00a0\u00a0\u00a0 Eddie Cline, Buster Keaton<br /><strong>Produced by</strong> \u00a0 \u00a0 \u00a0 \u00a0 \u00a0\u00a0\u00a0\nJoseph Schenck<br /><strong>Scenario by\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 \u00a0 \u00a0\n\u00a0\u00a0 </strong>Eddie Cline, Buster Keaton\u00a0 \u00a0 \u00a0\u00a0 <br /><strong>Starring \u00a0</strong> \u00a0 \u00a0 \u00a0 \u00a0 \u00a0 \u00a0\n\u00a0 \u00a0 \u00a0 Buster Keaton, Joe Roberts, Virginia Fox<br /><strong>Cinematography</strong>\u00a0 \u00a0\u00a0 \u00a0 Elgin Lessley<br /><strong>Distributed by</strong> \u00a0 \u00a0 \u00a0 \u00a0 \u00a0 First\nNational Pictures Inc.<br /><strong>Release date\u00a0\u00a0</strong> \u00a0 \u00a0 \u00a0\u00a0 \u00a0\n\u00a0\u00a0 March, 1922<br /><strong>Running time</strong> \u00a0 \u00a0 \u00a0 \u00a0 \u00a0 \u00a0 18 min.<br /><strong>Country \u00a0\u00a0</strong> \u00a0 \u00a0 \u00a0 \u00a0 \u00a0 \u00a0\n\u00a0\u00a0 \u00a0\u00a0 United States<br /><strong>Language</strong> \u00a0 \u00a0 \u00a0 \u00a0 \u00a0 \u00a0 \u00a0\n\u00a0\u00a0 \u00a0 Silent film, English intertitles</p>\n\n<p>Copyright Disclaimer Under Section 107 of the Copyright Act 1976:</p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">\"Allowance is made for\n\"fair use\" for purposes such as criticism, comment, news reporting,\nteaching, scholarship, and research. Fair use is a use permitted by copyright\nstatute that might otherwise be infringing. Non-profit, educational or personal\nuse tips the balance in favor of fair use.\"</span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">\u00a0</span></p>\n\n<p class=\"MsoNormal\" style=\"margin-bottom:0.0001pt;line-height:normal;\"><span style=\"font-size:12pt;font-family:'Times New Roman', serif;\">\u00a0</span></p>\n\n",
+  "date": "1922"
+ },
+ "servers_unavailable": true,
+ "simplelists": {
+  "solo_manifest": {
+   "solo_manifest_dn600302": {
+    "sys_changed_by": {
+     "source": "task",
+     "task_id": "5417645760"
+    },
+    "sys_last_changed": "2026-06-05 01:14:51.725939"
+   }
+  }
+ },
+ "solo": true
+}

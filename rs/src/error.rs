@@ -35,6 +35,11 @@ pub enum Error {
     },
     /// Filesystem failure while downloading.
     Io(String),
+    /// A media transfer failed (HTTP refusal, retries exhausted, no usable
+    /// format); the text is the whole message, as yt-dlp words it.
+    Download(String),
+    /// ffmpeg is missing or failed while merging or converting.
+    Postprocessing(String),
     /// The embedded JavaScript engine failed.
     Js(String),
 }
@@ -63,6 +68,8 @@ impl fmt::Display for Error {
             Error::Unsupported(m) => write!(f, "Unsupported URL: {m}"),
             Error::Extractor { extractor, message } => write!(f, "[{extractor}] {message}"),
             Error::Io(m) => write!(f, "I/O error: {m}"),
+            Error::Download(m) => write!(f, "{m}"),
+            Error::Postprocessing(m) => write!(f, "Postprocessing: {m}"),
             Error::Js(m) => write!(f, "JavaScript engine error: {m}"),
         }
     }

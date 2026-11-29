@@ -423,3 +423,41 @@ fn test_empty_and_garbage_responses_build_nothing() {
         assert!(collect_challenges(&[r]).is_empty());
     }
 }
+
+#[test]
+fn test_http_chunk_size_is_set_only_on_throttled_googlevideo_formats() {
+    use telluride::extractor::youtube::formats::{chunk_size_for, GOOGLEVIDEO_CHUNK};
+    assert_eq!(GOOGLEVIDEO_CHUNK, 10 * 1024 * 1024);
+    let gv = "https://rr1---sn-x.googlevideo.com/videoplayback?itag=251";
+    assert_eq!(chunk_size_for(gv), Some(GOOGLEVIDEO_CHUNK));
+    assert_eq!(chunk_size_for(&format!("{gv}&ratebypass=yes")), None);
+    assert_eq!(
+        chunk_size_for(&format!("{gv}&ratebypass=no")),
+        Some(GOOGLEVIDEO_CHUNK)
+    );
+    assert_eq!(
+        chunk_size_for("https://manifest.googlevideo.com/api/manifest/hls"),
+        None
+    );
+    assert_eq!(
+        chunk_size_for("https://example.com/videoplayback?itag=1"),
+        None
+    );
+    assert_eq!(chunk_size_for("not a url"), None);
+    // Recorded streams: every adaptive format is chunked; the rest follow the URL rule.
+    let fmts = build_formats(&both(), &solved_for_recording(), Some(19.0));
+    for f in &fmts {
+        assert_eq!(f.http_chunk_size, chunk_size_for(&f.url), "{}", f.format_id);
+    }
+    assert!(fmts
+        .iter()
+        .filter(|f| !f.url.contains("ratebypass=yes"))
+        .all(|f| f.http_chunk_size == Some(GOOGLEVIDEO_CHUNK)));
+    assert!(fmts
+        .iter()
+        .filter(|f| f.url.contains("ratebypass=yes"))
+        .all(|f| f.http_chunk_size.is_none()));
+    assert!(fmts
+        .iter()
+        .any(|f| f.format_id == "251" && f.http_chunk_size.is_some()));
+}

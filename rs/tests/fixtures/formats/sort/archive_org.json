@@ -1,0 +1,54 @@
+{
+"source": "yt-dlp -J (2026.10.26), formats trimmed to the sorting inputs; order is yt-dlp's own sorted output",
+"extractor": "archive.org",
+"sort_fields": [
+"source"
+],
+"formats": [
+{
+"format_id": "0",
+"ext": "ogv",
+"filesize": 46935223,
+"height": 300,
+"width": 533,
+"tbr": null,
+"abr": null,
+"vbr": null,
+"protocol": "https",
+"format_note": "derivative",
+"dynamic_range": "SDR",
+"source_preference": -1,
+"url": "https://media.invalid/0"
+},
+{
+"format_id": "1",
+"ext": "mp4",
+"filesize": 61878609,
+"height": 360,
+"width": 640,
+"tbr": null,
+"abr": null,
+"vbr": null,
+"protocol": "https",
+"format_note": "derivative",
+"dynamic_range": "SDR",
+"source_preference": -1,
+"url": "https://media.invalid/1"
+},
+{
+"format_id": "2",
+"ext": "avi",
+"filesize": 332243668,
+"height": 720,
+"width": 1280,
+"tbr": null,
+"abr": null,
+"vbr": null,
+"protocol": "https",
+"format_note": "derivative",
+"dynamic_range": "SDR",
+"source_preference": -1,
+"url": "https://media.invalid/2"
+}
+]
+}

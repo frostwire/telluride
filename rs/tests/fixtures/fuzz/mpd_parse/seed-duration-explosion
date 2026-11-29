@@ -1,0 +1,1 @@
+<MPD mediaPresentationDuration="PT99999999H"><Period><AdaptationSet mimeType="video/mp4"><SegmentTemplate timescale="1000" duration="1" media="$Number$.m4s"/><Representation id="a" bandwidth="1"/></AdaptationSet></Period></MPD>

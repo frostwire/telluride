@@ -54,6 +54,10 @@ pub struct Format {
     /// Headers the media server expects (User-Agent, Referer, ...).
     #[serde(skip_serializing_if = "BTreeMap::is_empty", default)]
     pub http_headers: BTreeMap<String, String>,
+    /// Download in ranged requests of this many bytes (yt-dlp's
+    /// `http_chunk_size`), for hosts that throttle one long request.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub http_chunk_size: Option<u64>,
 }
 
 impl Format {

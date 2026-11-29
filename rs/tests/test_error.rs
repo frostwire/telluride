@@ -36,6 +36,14 @@ fn test_display_of_every_variant() {
         ),
         (Error::Io("disk full".into()), "I/O error: disk full"),
         (
+            Error::Download("unable to download video data: HTTP Error 403: Forbidden".into()),
+            "unable to download video data: HTTP Error 403: Forbidden",
+        ),
+        (
+            Error::Postprocessing("ffmpeg failed".into()),
+            "Postprocessing: ffmpeg failed",
+        ),
+        (
             Error::Js("out of memory".into()),
             "JavaScript engine error: out of memory",
         ),

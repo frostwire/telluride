@@ -7,6 +7,7 @@ COVERAGE_FLOOR="${COVERAGE_FLOOR:-90}"
 
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --features android -- -D warnings
 cargo test
 # main.rs is a four-line shell over app::run and cannot be covered in-process.
 cargo llvm-cov --ignore-filename-regex 'src/main.rs' --summary-only --fail-under-lines "$COVERAGE_FLOOR"

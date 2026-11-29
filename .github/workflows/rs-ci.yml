@@ -1,0 +1,101 @@
+name: telluride-rs CI
+
+on:
+  push:
+    paths: ['rs/**', '.github/workflows/rs-*.yml']
+  pull_request:
+    paths: ['rs/**', '.github/workflows/rs-*.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: rs-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: -D warnings
+
+jobs:
+  gates:
+    name: fmt, clippy, tests, coverage floor
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - name: Gates (fmt, clippy -D warnings, tests, coverage floor)
+        run: ./tools/gates.sh
+      - name: Coverage report (lcov)
+        run: cargo llvm-cov --ignore-filename-regex 'src/main.rs' --lcov --output-path lcov.info
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rs-coverage-lcov
+          path: rs/lcov.info
+
+  portable:
+    name: tests on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - name: Tests
+        run: cargo test --locked
+
+  jni:
+    name: JNI library in a real JVM
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - run: ./tools/test_jni.sh
+
+  tools:
+    name: tooling tests (extractor_sync.py)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s rs/tests/tools -v
+
+  without-js:
+    name: builds without the JavaScript engine
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - run: cargo test --locked --no-default-features

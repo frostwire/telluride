@@ -1,0 +1,149 @@
+//! Format selection: yt-dlp's default `bestvideo*+bestaudio/best`, and
+//! `bestaudio/best` for `-a`.
+//!
+//! `Info::formats` is ordered worst to best (yt-dlp's own convention), so
+//! "best" is the last match. Only formats a downloader exists for are
+//! candidates; adding HLS or DASH means teaching [`protocol_of`] and
+//! `download_format` about them, nothing here changes.
+
+use crate::model::{Format, Info};
+
+/// How the bytes of a format are fetched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Protocol {
+    /// One progressive `http(s)` file.
+    Http,
+    /// HLS playlist (`.m3u8`): not downloadable yet.
+    Hls,
+    /// DASH manifest or segment list: not downloadable yet.
+    Dash,
+    /// MHTML storyboards: never downloaded.
+    Mhtml,
+    /// Anything else (rtmp, f4m, ...).
+    Other,
+}
+
+impl Protocol {
+    /// True when a downloader exists for this protocol.
+    pub fn is_supported(self) -> bool {
+        self == Protocol::Http
+    }
+}
+
+/// Classifies a format by its `protocol`, `ext` and URL.
+pub fn protocol_of(f: &Format) -> Protocol {
+    let proto = f.protocol.as_deref().unwrap_or("").to_ascii_lowercase();
+    let path = f
+        .url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if f.ext == "mhtml" || proto.contains("mhtml") {
+        Protocol::Mhtml
+    } else if proto.starts_with("m3u8") || f.ext == "m3u8" || path.ends_with(".m3u8") {
+        Protocol::Hls
+    } else if proto.contains("dash") || path.ends_with(".mpd") {
+        Protocol::Dash
+    } else if proto.is_empty() || proto == "http" || proto == "https" {
+        Protocol::Http
+    } else {
+        Protocol::Other
+    }
+}
+
+/// What to download.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Plan {
+    /// One file (muxed, or the only stream there is).
+    Single(Box<Format>),
+    /// A video-only and an audio-only stream, joined by ffmpeg.
+    Merge {
+        /// The video stream.
+        video: Box<Format>,
+        /// The audio stream.
+        audio: Box<Format>,
+        /// Container of the merged file.
+        ext: String,
+    },
+}
+
+fn candidates(info: &Info) -> Vec<&Format> {
+    info.formats
+        .iter()
+        .filter(|f| protocol_of(f).is_supported() && !f.url.is_empty())
+        .collect()
+}
+
+fn last_where<'a>(fs: &[&'a Format], pred: impl Fn(&Format) -> bool) -> Option<&'a Format> {
+    fs.iter().rev().copied().find(|f| pred(f))
+}
+
+/// yt-dlp's `best`: the best format with audio and video, else (for sites with
+/// incomplete formats) simply the best one.
+fn best_single<'a>(fs: &[&'a Format]) -> Option<&'a Format> {
+    last_where(fs, |f| f.has_video() && f.has_audio()).or_else(|| fs.last().copied())
+}
+
+/// `bestvideo*+bestaudio/best`. `can_merge` is false when ffmpeg is missing,
+/// in which case yt-dlp too falls back to `best`.
+pub fn choose(info: &Info, can_merge: bool) -> Option<Plan> {
+    let fs = candidates(info);
+    if can_merge {
+        let video = last_where(&fs, |f| f.has_video() && !f.has_audio());
+        let audio = last_where(&fs, |f| f.has_audio() && !f.has_video());
+        if let (Some(v), Some(a)) = (video, audio) {
+            return Some(Plan::Merge {
+                ext: merge_ext(v, a),
+                video: Box::new(v.clone()),
+                audio: Box::new(a.clone()),
+            });
+        }
+    }
+    best_single(&fs).map(|f| Plan::Single(Box::new(f.clone())))
+}
+
+/// `bestaudio/best`.
+pub fn choose_audio(info: &Info) -> Option<Format> {
+    let fs = candidates(info);
+    last_where(&fs, |f| f.has_audio() && !f.has_video())
+        .or_else(|| best_single(&fs))
+        .cloned()
+}
+
+const MP4_CODECS: [&str; 8] = [
+    "av1", "hevc", "avc1", "mp4a", "ac-4", "h264", "aacl", "ec-3",
+];
+const WEBM_CODECS: [&str; 7] = ["av1", "vp9", "vp8", "opus", "vrbs", "vp9x", "vp8x"];
+const MP4_EXTS: [&str; 10] = [
+    "mp3", "mp4", "m4a", "m4p", "m4b", "m4r", "m4v", "ismv", "isma", "mov",
+];
+const WEBM_EXTS: [&str; 2] = ["webm", "weba"];
+
+/// `sanitize_codec` of `get_compatible_ext`: first dotted part, zeros removed.
+fn family(codec: &str) -> String {
+    codec
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .replace('0', "")
+        .to_lowercase()
+}
+
+/// yt-dlp's `get_compatible_ext` for one video and one audio stream:
+/// mp4 when both codecs fit it, webm when both fit that, else the common
+/// container of their extensions, else mkv.
+pub fn merge_ext(video: &Format, audio: &Format) -> String {
+    let (vc, ac) = (family(&video.vcodec), family(&audio.acodec));
+    for (ext, set) in [("mp4", &MP4_CODECS[..]), ("webm", &WEBM_CODECS[..])] {
+        if set.contains(&vc.as_str()) && set.contains(&ac.as_str()) {
+            return ext.to_string();
+        }
+    }
+    let (v, a) = (video.ext.as_str(), audio.ext.as_str());
+    let all_in = |set: &[&str]| set.contains(&v) && set.contains(&a);
+    if v == "mkv" || v == a || all_in(&MP4_EXTS) || all_in(&WEBM_EXTS) {
+        return v.to_string();
+    }
+    "mkv".to_string()
+}

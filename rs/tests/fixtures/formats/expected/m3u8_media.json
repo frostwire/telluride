@@ -1,0 +1,47 @@
+{
+ "apple_adv_v5_media.m3u8": {
+  "url": "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/v5/prog_index.m3u8",
+  "segments": 100,
+  "first_segment": "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/v5/main.mp4",
+  "last_segment": "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/v5/main.mp4",
+  "vod_duration": 600,
+  "extinf_sum": 600.0,
+  "live": false
+ },
+ "apple_adv_audio_media.m3u8": {
+  "url": "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/a1/prog_index.m3u8",
+  "segments": 101,
+  "first_segment": "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/a1/main.mp4",
+  "last_segment": "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/a1/main.mp4",
+  "vod_duration": 600,
+  "extinf_sum": 600.043,
+  "live": false
+ },
+ "apple_bipbop_4x3_gear1_media.m3u8": {
+  "url": "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/gear1/prog_index.m3u8",
+  "segments": 181,
+  "first_segment": "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/gear1/fileSequence0.ts",
+  "last_segment": "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/gear1/fileSequence180.ts",
+  "vod_duration": 1800,
+  "extinf_sum": 1800.00059,
+  "live": false
+ },
+ "oceans_aes_media.m3u8": {
+  "url": "https://playertest.longtailvideo.com/adaptive/oceans_aes/oceans_aes-audio=65000-video=236000.m3u8",
+  "segments": 15,
+  "first_segment": "https://playertest.longtailvideo.com/adaptive/oceans_aes/oceans_aes-audio=65000-video=236000-1.ts",
+  "last_segment": "https://playertest.longtailvideo.com/adaptive/oceans_aes/oceans_aes-audio=65000-video=236000-15.ts",
+  "vod_duration": 118,
+  "extinf_sum": 118.0,
+  "live": false
+ },
+ "mux_bbb_media.m3u8": {
+  "url": "https://test-streams.mux.dev/x36xhzz/url_0/193039199_mp4_h264_aac_hd_7.m3u8",
+  "segments": 64,
+  "first_segment": "https://test-streams.mux.dev/x36xhzz/url_0/url_462/193039199_mp4_h264_aac_hd_7.ts",
+  "last_segment": "https://test-streams.mux.dev/x36xhzz/url_0/url_525/193039199_mp4_h264_aac_hd_7.ts",
+  "vod_duration": 634,
+  "extinf_sum": 634.584,
+  "live": false
+ }
+}

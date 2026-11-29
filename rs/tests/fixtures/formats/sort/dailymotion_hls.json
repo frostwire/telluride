@@ -1,0 +1,58 @@
+{
+"source": "yt-dlp -J (2026.10.26), formats trimmed to the sorting inputs; order is yt-dlp's own sorted output",
+"extractor": "dailymotion",
+"sort_fields": [],
+"formats": [
+{
+"format_id": "hls-380",
+"ext": "mp4",
+"acodec": "mp4a.40.2",
+"vcodec": "avc1.42001e",
+"height": 288,
+"width": 512,
+"fps": null,
+"tbr": 460.56,
+"abr": null,
+"vbr": null,
+"protocol": "m3u8_native",
+"dynamic_range": "SDR",
+"preference": null,
+"quality": null,
+"url": "https://media.invalid/hls-380"
+},
+{
+"format_id": "hls-480",
+"ext": "mp4",
+"acodec": "mp4a.40.2",
+"vcodec": "avc1.64001f",
+"height": 480,
+"width": 848,
+"fps": null,
+"tbr": 836.28,
+"abr": null,
+"vbr": null,
+"protocol": "m3u8_native",
+"dynamic_range": "SDR",
+"preference": null,
+"quality": null,
+"url": "https://media.invalid/hls-480"
+},
+{
+"format_id": "hls-720",
+"ext": "mp4",
+"acodec": "mp4a.40.2",
+"vcodec": "avc1.64001f",
+"height": 720,
+"width": 1280,
+"fps": null,
+"tbr": 2149.28,
+"abr": null,
+"vbr": null,
+"protocol": "m3u8_native",
+"dynamic_range": "SDR",
+"preference": null,
+"quality": null,
+"url": "https://media.invalid/hls-720"
+}
+]
+}

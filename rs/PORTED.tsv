@@ -13,3 +13,4 @@ mixcloud	yt_dlp/extractor/mixcloud.py	1d1358d09fedcdc6b3e83538a29b0b539cb9be3f	2
 bluesky	yt_dlp/extractor/bluesky.py	f36e4b6e65cb8403791aae2f520697115cb88dec	2026-11-29	BlueskyIE; one video per post (first), link cards delegated; hls manifest single format; blob is the direct mp4; captions skipped; lists not ported
 vimeo	yt_dlp/extractor/vimeo.py	370f7820ea187646cadc0985bc1ea45beac5be4a	2026-11-29	player config path of VimeoIE._parse_config only (yt-dlp's vimeo.com/ID route needs login now); hls/dash CDN manifests as single formats until formats::m3u8/mpd; passwords, rentals, live events, channels/albums not ported
 medal	yt_dlp/extractor/medaltv.py	a4c72acc462668a938827370bd77084a1cd4733b	2026-11-29	content API; hls as single manifest format; social-video HEAD fallback
+vidlii	yt_dlp/extractor/vidlii.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	watch page scrape + HEAD probe of each src (the src regex also hits hdsrc, as in yt-dlp)

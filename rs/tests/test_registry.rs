@@ -49,6 +49,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://bsky.app/profile/bsky.app/post/3l3vgf77uco2g",
         "https://vimeo.com/76979871",
         "https://medal.tv/games/valorant/clips/jTBFnLKdLy15K",
+        "https://www.vidlii.com/watch?v=tJluaH4BJ3v",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

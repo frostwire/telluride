@@ -67,7 +67,7 @@ fn test_bandcamp_track_from_fixture() {
     assert_eq!(i.id, "1812978515");
     assert_eq!(
         i.title,
-        "youtube-dl  \"'/\\ä↭ - youtube-dl  \"'/\\ä↭ - youtube-dl test song \"'/\\ä↭"
+        "youtube-dl \"'/\\ä↭ - youtube-dl \"'/\\ä↭ - youtube-dl test song \"'/\\ä↭"
     );
     assert_eq!(i.uploader.as_deref(), Some("youtube-dl  \"'/\\ä↭"));
     assert_eq!(i.upload_date.as_deref(), Some("20121129"));

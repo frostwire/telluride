@@ -296,7 +296,7 @@ pub fn format_from_url(format_id: &str, url: &str) -> Format {
 pub fn new_info(extractor: &str, key: &str, id: &str, title: &str, webpage_url: &str) -> Info {
     Info {
         id: id.to_string(),
-        title: title.to_string(),
+        title: crate::util::clean_text(title),
         extractor: extractor.to_string(),
         extractor_key: key.to_string(),
         webpage_url: webpage_url.to_string(),
@@ -341,11 +341,12 @@ pub fn finish_ordered(key: &'static str, mut info: Info) -> Result<Extracted> {
         return Err(Error::extractor(key, "No video formats found"));
     }
     if info.ext.is_empty() {
+        // Manifest extensions are not containers: prefer the last real one.
         info.ext = info
             .formats
-            .last()
-            .map(|f| f.ext.clone())
-            .unwrap_or_default();
+            .iter()
+            .rfind(|f| !matches!(f.ext.as_str(), "m3u8" | "mpd"))
+            .map_or_else(|| "mp4".to_string(), |f| f.ext.clone());
     }
     Ok(Extracted::Video(Box::new(info)))
 }

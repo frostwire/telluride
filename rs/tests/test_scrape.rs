@@ -244,3 +244,23 @@ fn test_text_date_month_names_and_numeric_dates() {
     assert_eq!(text_date("5 Foo 2017"), None);
     assert_eq!(text_date("whenever"), None);
 }
+
+#[test]
+fn test_finish_does_not_default_to_a_manifest_extension() {
+    let mut info = new_info("x", "X", "1", "  A \t B  ", "https://x/1");
+    assert_eq!(info.title, "A B", "titles are whitespace-collapsed");
+    info.formats = vec![
+        Format::new("m", "https://c/m.mpd", "mpd"),
+        Format::new("h", "https://c/h.m3u8", "m3u8"),
+    ];
+    let Extracted::Video(i) = finish_ordered("X", info.clone()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(i.ext, "mp4");
+    info.formats
+        .insert(0, Format::new("v", "https://c/v.webm", "webm"));
+    let Extracted::Video(i) = finish_ordered("X", info).unwrap() else {
+        panic!()
+    };
+    assert_eq!(i.ext, "webm");
+}

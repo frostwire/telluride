@@ -10,6 +10,7 @@
 //! whatever bytes the server sent.
 
 use super::codecs::parse_codecs;
+pub use super::ByteRange;
 use super::{FormatExtra, ManifestFormat};
 use crate::error::{Error, Result};
 use crate::model::{Format, NO_CODEC};
@@ -529,15 +530,6 @@ pub fn extension_of(url: &str) -> String {
 // ---------------------------------------------------------------------------
 // Media playlists
 // ---------------------------------------------------------------------------
-
-/// A byte range inside a resource (`EXT-X-BYTERANGE`, `EXT-X-MAP`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ByteRange {
-    /// First byte.
-    pub offset: u64,
-    /// Number of bytes.
-    pub length: u64,
-}
 
 /// One media segment, or an initialization section (duration 0).
 #[derive(Debug, Clone, PartialEq)]

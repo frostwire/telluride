@@ -9,8 +9,12 @@ this script is the oracle. Run it after adding a fixture:
 
 It needs the yt-dlp package (any recent build) and no network.
 """
+import hashlib
 import json
+import re
 import sys
+import urllib.parse
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from yt_dlp import YoutubeDL
@@ -57,7 +61,7 @@ M3U8_MASTERS = {
 }
 
 FORMAT_KEYS = ('format_id', 'url', 'tbr', 'width', 'height', 'fps', 'vcodec', 'acodec', 'abr', 'vbr',
-               'ext', 'protocol', 'format_note', 'source_preference', 'language', 'has_drm',
+               'ext', 'protocol', 'format_note', 'source_preference', 'language', 'has_drm', 'asr',
                'dynamic_range')
 
 
@@ -106,7 +110,68 @@ def m3u8_media():
     (OUT / 'm3u8_media.json').write_text(json.dumps(out, indent=1) + '\n')
 
 
-WHAT = {'codecs': codecs, 'm3u8': m3u8, 'm3u8_media': m3u8_media}
+MPDS = {
+    '5a.mpd': 'https://dash.akamaized.net/dash264/TestCases/5a/1/manifest.mpd',
+    'axinom_drm.mpd': 'https://media.axprod.net/TestVectors/v7-MultiDRM-SingleKey/Manifest_1080p.mpd',
+    'bbb_30fps.mpd': 'https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd',
+    'bbc.mpd': 'https://rdmedia.bbc.co.uk/elephants_dream/1/client_manifest-all.mpd',
+    'dashif_livesim_dynamic.mpd': 'https://livesim.dashif.org/livesim/testpic_2s/Manifest.mpd',
+    'dashif_livesim_timeline.mpd': 'https://livesim.dashif.org/livesim/segtimeline_1/testpic_2s/Manifest.mpd',
+    'dashif_periods.mpd': 'https://livesim.dashif.org/livesim/periods_60/testpic_2s/Manifest.mpd',
+    'dashif_vod.mpd': 'https://livesim.dashif.org/dash/vod/testpic_2s/Manifest.mpd',
+    'elephants_captions.mpd': 'https://dash.akamaized.net/akamai/test/caption_test/ElephantsDream/elephants_dream_480p_heaac5_1.mpd',
+    'envivio.mpd': 'https://dash.akamaized.net/envivio/EnvivioDash3/manifest.mpd',
+    'frau.mpd': 'https://dash.akamaized.net/dash264/TestCases/3a/fraunhofer/aac-lc_stereo_without_video/Sintel/sintel_audio_only_aaclc_stereo_sidx.mpd',
+    'gpac_live.mpd': 'https://download.tsi.telecom-paristech.fr/gpac/DASH_CONFORMANCE/TelecomParisTech/mp4-live/mp4-live-mpd-AV-BS.mpd',
+    'gpac_main.mpd': 'https://download.tsi.telecom-paristech.fr/gpac/DASH_CONFORMANCE/TelecomParisTech/mp4-main-multi/mp4-main-multi-mpd-AV-NBS.mpd',
+    'gpac_od.mpd': 'https://download.tsi.telecom-paristech.fr/gpac/DASH_CONFORMANCE/TelecomParisTech/mp4-onDemand/mp4-onDemand-mpd-AV.mpd',
+    'q2a.mpd': 'https://dash.akamaized.net/dash264/TestCases/2a/qualcomm/1/MultiResMPEG2.mpd',
+    'qualcomm_2b.mpd': 'https://dash.akamaized.net/dash264/TestCases/2b/qualcomm/1/MultiResMPEG2.mpd',
+    'qualcomm_multires.mpd': 'https://dash.akamaized.net/dash264/TestCases/2c/qualcomm/1/MultiResMPEG2.mpd',
+    'qualcomm_subs.mpd': 'https://dash.akamaized.net/dash264/TestCases/4b/qualcomm/1/ED_OnDemand_5SecSeg_Subtitles.mpd',
+    'sony_1a.mpd': 'https://dash.akamaized.net/dash264/TestCases/1a/sony/SNE_DASH_SD_CASE1A_REVISED.mpd',
+    'spring.mpd': 'https://dash.akamaized.net/akamai/streamroot/050714/Spring_4Ktest.mpd',
+    'tiles.mpd': 'https://dash.akamaized.net/akamai/bbb_30fps/bbb_with_multiple_tiled_thumbnails.mpd',
+    'uhd.mpd': 'https://dash.akamaized.net/dash264/TestCasesUHD/2b/11/MultiRate.mpd',
+}
+
+
+def fragment_urls(f):
+    base = f.get('fragment_base_url')
+    return [fr['url'] if 'url' in fr else urllib.parse.urljoin(base, fr['path'])
+            for fr in f.get('fragments', [])]
+
+
+def mpd():
+    out = {}
+    for name, url in MPDS.items():
+        raw = (HERE / name).read_bytes().decode('utf-8-sig')
+        doc = ET.fromstring(raw)
+        base = re.match(r'https?://[^?#]+/', url).group()
+        ie_ = ie()
+        formats, subs = ie_._parse_mpd_formats_and_subtitles(doc, mpd_id='dash', mpd_base_url=base, mpd_url=url)
+        rows = []
+        for f in formats:
+            urls = fragment_urls(f)
+            durations = [fr.get('duration') for fr in f.get('fragments', [])]
+            rows.append({
+                **{k: f.get(k) for k in FORMAT_KEYS + ('filesize', 'container')},
+                'fragments': len(urls),
+                'first': urls[:3], 'last': urls[-3:],
+                'sha1': hashlib.sha1('\n'.join(urls).encode()).hexdigest(),
+                'duration_sum': sum(d for d in durations if d),
+                'durations_known': sum(1 for d in durations if d),
+            })
+        out[name] = {
+            'url': url,
+            'formats': rows,
+            'subtitles': {lang: [{'ext': s.get('ext'), 'url': s.get('url'), 'fragments': len(s.get('fragments', []))}
+                                 for s in v] for lang, v in subs.items()},
+        }
+    (OUT / 'mpd.json').write_text(json.dumps(out, indent=1) + '\n')
+
+
+WHAT = {'codecs': codecs, 'm3u8': m3u8, 'm3u8_media': m3u8_media, 'mpd': mpd}
 
 if __name__ == '__main__':
     for name in sys.argv[1:] or WHAT:

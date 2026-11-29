@@ -14,6 +14,7 @@
 
 pub mod codecs;
 pub mod m3u8;
+pub mod mpd;
 
 use crate::model::Format;
 
@@ -21,6 +22,15 @@ use crate::model::Format;
 /// manifest (`r="2000000000"`, a 1 ms segment duration over a week-long
 /// period) must produce an error, not exhaust memory.
 pub const MAX_SEGMENTS: usize = 1_000_000;
+
+/// A byte range inside a resource (`EXT-X-BYTERANGE`, DASH `range`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ByteRange {
+    /// First byte.
+    pub offset: u64,
+    /// Number of bytes.
+    pub length: u64,
+}
 
 /// Hints yt-dlp keeps beside a format that [`Format`] has no field for.
 #[derive(Debug, Clone, PartialEq, Default)]

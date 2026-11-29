@@ -1,2 +1,3 @@
 rust_module	yt_dlp_file	yt_dlp_commit	ported_on	notes
 streamable	yt_dlp/extractor/streamable.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	ajax API; formats from files{}
+coub	yt_dlp/extractor/coub.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	video/audio-only html5 versions; coub: scheme not supported

@@ -70,3 +70,13 @@ fn test_help_lists_all_flags() {
         assert!(HELP.contains(f), "help misses {f}");
     }
 }
+
+/// TLS verification stays on unless the flag is given.
+#[test]
+fn test_no_check_certificate_is_opt_in() {
+    assert!(!parse(["u"]).no_check_certificate);
+    let a = parse(["--no-check-certificate", "https://x/"]);
+    assert!(a.no_check_certificate);
+    assert_eq!(a.page_url.as_deref(), Some("https://x/"));
+    assert!(HELP.contains("--no-check-certificate"));
+}

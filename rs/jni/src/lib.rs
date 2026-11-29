@@ -7,6 +7,7 @@
 //!     public static native String queryVideo(String pageUrl);     // JSON or null
 //!     public static native String queryPlaylist(String pageUrl);  // JSON, error object on failure
 //!     public static native String version();
+//!     public static native void setJsMemoryLimitMb(long megabytes);
 //! }
 //! ```
 //!
@@ -75,4 +76,17 @@ pub extern "system" fn Java_com_frostwire_android_core_TellurideNative_version<'
     _class: JClass<'l>,
 ) -> jstring {
     to_jstring(&mut env, Some(api::version()))
+}
+
+/// `static native void setJsMemoryLimitMb(long megabytes)`: caps the QuickJS heap used to solve
+/// YouTube challenges (0 restores the default of 256 MiB). Call once at startup, e.g. from the
+/// app's memory class; exceeding the limit makes `queryVideo` answer null instead of aborting.
+#[no_mangle]
+pub extern "system" fn Java_com_frostwire_android_core_TellurideNative_setJsMemoryLimitMb<'l>(
+    _env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    megabytes: jni::sys::jlong,
+) {
+    let bytes = usize::try_from(megabytes).unwrap_or(0).saturating_mul(1024 * 1024);
+    telluride::js::set_default_memory_limit(bytes);
 }

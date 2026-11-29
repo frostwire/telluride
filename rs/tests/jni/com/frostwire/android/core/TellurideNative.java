@@ -16,4 +16,7 @@ public final class TellurideNative {
 
     /** e.g. "telluride-rs 49.0.0 (build 49)". */
     public static native String version();
+
+    /** Caps the QuickJS heap (YouTube challenge solver) in MiB; 0 restores the default (256). */
+    public static native void setJsMemoryLimitMb(long megabytes);
 }

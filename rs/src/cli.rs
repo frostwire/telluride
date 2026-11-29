@@ -15,6 +15,9 @@ pub struct Args {
     pub playlist: bool,
     /// `-h` / `--help`.
     pub help: bool,
+    /// `--no-check-certificate`: skip TLS certificate verification (off by default; the
+    /// Python build always skipped it, which is unsafe: opt in only behind a TLS-inspecting proxy).
+    pub no_check_certificate: bool,
     /// The page URL.
     pub page_url: Option<String>,
 }
@@ -44,6 +47,7 @@ where
             "--meta-only" => args.meta_only = true,
             "--playlist" => args.playlist = true,
             "--help" => args.help = true,
+            "--no-check-certificate" => args.no_check_certificate = true,
             _ if a.starts_with("--") => {}
             _ => {
                 for c in a[1..].chars() {
@@ -63,7 +67,7 @@ where
 
 /// The `--help` text.
 pub const HELP: &str = "\
-usage: telluride [-h] [--audio-only] [--meta-only] [--playlist] [page_url]
+usage: telluride [-h] [--audio-only] [--meta-only] [--playlist] [--no-check-certificate] [page_url]
 
 positional arguments:
   page_url          The URL of the page that hosts the video you need to backup locally
@@ -75,4 +79,6 @@ options:
   --meta-only, -m   Prints a JSON dictionary with all the metadata available on the video file
                     found in the page_url. Does not download the video file
   --playlist, -p    Extracts playlist/channel entries (up to 50) as JSON without downloading
+  --no-check-certificate
+                    Do not verify TLS certificates (insecure; only behind a TLS-inspecting proxy)
 ";

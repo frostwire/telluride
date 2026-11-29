@@ -61,7 +61,7 @@ impl Url {
         // Drop userinfo.
         let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
         let (host, port) = split_host_port(authority).ok_or_else(bad)?;
-        if host.is_empty() {
+        if !valid_host(host) {
             return Err(bad());
         }
         Ok(Url {
@@ -173,6 +173,42 @@ impl fmt::Display for Url {
         }
         Ok(())
     }
+}
+
+/// A host is a bracketed IPv6 literal or a non-empty run of characters that
+/// cannot be confused with URL delimiters. Control characters and whitespace
+/// are rejected so a parsed URL always prints back to something that parses.
+fn valid_host(host: &str) -> bool {
+    if let Some(inner) = host.strip_prefix('[') {
+        return inner.strip_suffix(']').is_some_and(|i| {
+            !i.is_empty()
+                && i.chars()
+                    .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'))
+        });
+    }
+    !host.is_empty()
+        && !host.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(
+                    c,
+                    '/' | '\\'
+                        | '?'
+                        | '#'
+                        | '@'
+                        | '['
+                        | ']'
+                        | ':'
+                        | '<'
+                        | '>'
+                        | '"'
+                        | '{'
+                        | '}'
+                        | '|'
+                        | '^'
+                        | '`'
+                )
+        })
 }
 
 fn split_host_port(authority: &str) -> Option<(&str, Option<u16>)> {

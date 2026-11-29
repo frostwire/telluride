@@ -9,6 +9,7 @@ pub mod cli;
 pub mod download;
 pub mod error;
 pub mod extractor;
+pub mod formats;
 pub mod html;
 pub mod http;
 pub mod model;

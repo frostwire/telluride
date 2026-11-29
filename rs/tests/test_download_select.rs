@@ -121,6 +121,14 @@ fn test_unsupported_protocols_are_never_selected() {
 }
 
 #[test]
+fn test_hls_and_dash_formats_are_candidates() {
+    let mut hls = fmt("hls-720", "mp4", "avc1", "mp4a");
+    hls.protocol = Some("m3u8_native".into());
+    hls.height = Some(720);
+    assert_eq!(ids(&choose(&info(vec![hls]), true).unwrap()), ["hls-720"]);
+}
+
+#[test]
 fn test_best_is_decided_by_the_format_sorter_not_by_list_order() {
     let mut low = fmt("low", "mp4", "avc1", "mp4a");
     low.height = Some(360);

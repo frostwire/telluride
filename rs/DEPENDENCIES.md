@@ -42,6 +42,19 @@ Known drift: the crate follows a newer Unicode than CPython 3.14 (16.0), so
 characters assigned after that are treated as assigned. The cross-check corpus
 therefore avoids code points that are unassigned in Python's Unicode.
 
-## aes / cbc (planned)
+## aes 0.8 and cbc 0.1 (RustCrypto)
 
-For HLS AES-128 segments once `formats::m3u8` lands; not added yet.
+Why: HLS `EXT-X-KEY:METHOD=AES-128` encrypts every segment with AES-128-CBC
+(RFC 8216); decrypting is the only way to play those streams, and yt-dlp does
+it with pycryptodome. Hand-rolling AES is not an option (side channels, no
+hardware acceleration); these are the maintained RustCrypto crates the
+engineering skill already allows, `aes` picking the ARMv8 / AES-NI
+instructions at run time. We use `cbc::Decryptor<Aes128>` block by block and
+strip PKCS#7 padding ourselves, so the `block-padding` feature (and a direct
+`cipher` dependency) is not needed. Tested against `openssl enc` output and
+against segments encrypted by `ffmpeg -hls_key_info_file`.
+
+Size: stripped release build (opt-level s, lto fat) with and without the two
+crates: 2,476,336 vs 2,476,320 bytes on aarch64 macOS, a difference of 16
+bytes. That is the measured number; x86_64 builds were not measured, and the
+software fallback of `aes` is larger than the hardware path.

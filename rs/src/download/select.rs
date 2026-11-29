@@ -26,7 +26,7 @@ pub enum Protocol {
 impl Protocol {
     /// True when a downloader exists for this protocol.
     pub fn is_supported(self) -> bool {
-        self == Protocol::Http
+        matches!(self, Protocol::Http | Protocol::Hls | Protocol::Dash)
     }
 }
 

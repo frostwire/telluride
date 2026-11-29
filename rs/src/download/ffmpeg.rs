@@ -114,3 +114,37 @@ pub fn extract_mp3(ffmpeg: &Path, src: &Path, out: &Path) -> Result<()> {
         ],
     )
 }
+
+/// True when `path` starts with MPEG-TS packets (sync byte 0x47 every 188
+/// bytes), which is what HLS segments usually are.
+pub fn looks_like_mpegts(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 189 * 2];
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let n = f.read(&mut head).unwrap_or(0);
+    n > 376 && head[0] == 0x47 && head[188] == 0x47 && head[376] == 0x47
+}
+
+/// Rewraps MPEG-TS as MP4 without re-encoding. AAC from TS is ADTS, which MP4
+/// wants as raw AAC, so `aac_adtstoasc` is tried first and dropped when the
+/// audio is not AAC (as yt-dlp's `FFmpegFixupM3u8PP` decides with ffprobe).
+///
+/// # Errors
+/// [`Error::Postprocessing`] when both attempts fail.
+pub fn remux_ts_to_mp4(ffmpeg: &Path, src: &Path, out: &Path) -> Result<()> {
+    let (i, o) = (arg_path(src), arg_path(out));
+    let base = |extra: &[&'static str]| -> Result<()> {
+        let mut args: Vec<&OsStr> = vec![
+            OsStr::new("-i"),
+            i.as_os_str(),
+            OsStr::new("-c"),
+            OsStr::new("copy"),
+        ];
+        args.extend(extra.iter().map(OsStr::new));
+        args.extend([OsStr::new("-f"), OsStr::new("mp4"), o.as_os_str()]);
+        run(ffmpeg, &args)
+    };
+    base(&["-bsf:a", "aac_adtstoasc"]).or_else(|_| base(&[]))
+}

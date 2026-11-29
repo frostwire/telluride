@@ -8,7 +8,7 @@ use crate::error::{Error, Result};
 use crate::http::{Fetcher, Method, Request};
 use crate::model::Extracted;
 use crate::scrape::{
-    finish_ordered, format_from_url, json_get, json_with_status, new_info, str_at, u64_at, url_or_none,
+    finish, format_from_url, json_get, json_with_status, new_info, str_at, u64_at, url_or_none,
 };
 use crate::url::Url;
 use serde_json::Value;
@@ -68,7 +68,7 @@ impl Extractor for Medal {
         };
         let mut formats = Vec::new();
         if let Some(hls) = str_at(&content, &["contentUrlHls"]).and_then(|u| url_or_none(&u)) {
-            formats.push(format_from_url("hls", &hls));
+            formats.extend(crate::scrape::hls_formats(ctx.fetcher, &hls, "hls", false));
         }
         if let Some(http) = str_at(&content, &["contentUrl"]).and_then(|u| url_or_none(&u)) {
             let mut f = format_from_url("http-source", &http);
@@ -93,6 +93,6 @@ impl Extractor for Medal {
         info.thumbnail = str_at(&content, &["thumbnailUrl"]).and_then(|u| url_or_none(&u));
         info.upload_date = u64_at(&content, &["created"])
             .map(|ms| crate::scrape::date_from_timestamp((ms / 1000) as i64));
-        finish_ordered(KEY, info)
+        finish(KEY, info)
     }
 }

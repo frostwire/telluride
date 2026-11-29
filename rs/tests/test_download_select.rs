@@ -91,10 +91,11 @@ fn test_without_ffmpeg_the_best_muxed_format_is_used() {
 
 #[test]
 fn test_muxed_only_site_picks_the_last_muxed_format() {
-    let i = info(vec![
-        fmt("sd", "mp4", "avc1", "mp4a"),
-        fmt("hd", "mp4", "avc1", "mp4a"),
-    ]);
+    let mut sd = fmt("sd", "mp4", "avc1", "mp4a");
+    sd.height = Some(360);
+    let mut hd = fmt("hd", "mp4", "avc1", "mp4a");
+    hd.height = Some(1080);
+    let i = info(vec![sd, hd]);
     assert_eq!(ids(&choose(&i, true).unwrap()), ["hd"]);
 }
 
@@ -108,19 +109,27 @@ fn test_incomplete_formats_fall_back_to_the_best_one() {
 
 #[test]
 fn test_unsupported_protocols_are_never_selected() {
-    let mut hls = fmt("hls", "mp4", "avc1", "mp4a");
-    hls.protocol = Some("m3u8_native".into());
-    let mut dash = fmt("dash", "mp4", "avc1", "none");
-    dash.protocol = Some("http_dash_segments".into());
+    let mut rtmp = fmt("rtmp", "mp4", "avc1", "mp4a");
+    rtmp.protocol = Some("rtmp".into());
     let mut sb = fmt("sb", "mhtml", "none", "none");
     sb.protocol = Some("mhtml".into());
     let good = fmt("good", "mp4", "avc1", "mp4a");
-    assert_eq!(
-        ids(&choose(&info(vec![good.clone(), hls.clone(), dash, sb]), true).unwrap()),
-        ["good"]
-    );
-    assert!(choose(&info(vec![hls]), true).is_none());
+    let plan = choose(&info(vec![good, rtmp.clone(), sb.clone()]), true).unwrap();
+    assert_eq!(ids(&plan), ["good"]);
+    assert!(choose(&info(vec![rtmp, sb]), true).is_none());
     assert!(choose(&info(vec![]), true).is_none());
+}
+
+#[test]
+fn test_best_is_decided_by_the_format_sorter_not_by_list_order() {
+    let mut low = fmt("low", "mp4", "avc1", "mp4a");
+    low.height = Some(360);
+    let mut high = fmt("high", "mp4", "avc1", "mp4a");
+    high.height = Some(1080);
+    let plan = choose(&info(vec![high.clone(), low.clone()]), true).unwrap();
+    assert_eq!(ids(&plan), ["high"]);
+    let plan = choose(&info(vec![low, high]), true).unwrap();
+    assert_eq!(ids(&plan), ["high"]);
 }
 
 #[test]

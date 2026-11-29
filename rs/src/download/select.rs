@@ -1,11 +1,11 @@
 //! Format selection: yt-dlp's default `bestvideo*+bestaudio/best`, and
 //! `bestaudio/best` for `-a`.
 //!
-//! `Info::formats` is ordered worst to best (yt-dlp's own convention), so
-//! "best" is the last match. Only formats a downloader exists for are
-//! candidates; adding HLS or DASH means teaching [`protocol_of`] and
-//! `download_format` about them, nothing here changes.
+//! Candidates are the formats a downloader exists for (progressive HTTP, HLS,
+//! DASH segments), ranked by [`crate::formats::sort::sort_formats`]
+//! (yt-dlp's `FormatSorter`), worst to best; "best" is the last match.
 
+use crate::formats::sort::sort_formats;
 use crate::model::{Format, Info};
 
 /// How the bytes of a format are fetched.
@@ -13,9 +13,9 @@ use crate::model::{Format, Info};
 pub enum Protocol {
     /// One progressive `http(s)` file.
     Http,
-    /// HLS playlist (`.m3u8`): not downloadable yet.
+    /// HLS playlist (`.m3u8`), downloaded segment by segment.
     Hls,
-    /// DASH manifest or segment list: not downloadable yet.
+    /// DASH segment list, downloaded fragment by fragment.
     Dash,
     /// MHTML storyboards: never downloaded.
     Mhtml,
@@ -68,21 +68,28 @@ pub enum Plan {
     },
 }
 
-fn candidates(info: &Info) -> Vec<&Format> {
-    info.formats
+/// Downloadable formats, sorted worst to best with yt-dlp's default
+/// `FormatSorter`, so "best" is the last match whatever order the extractor
+/// listed them in.
+fn candidates(info: &Info) -> Vec<Format> {
+    let mut fs: Vec<Format> = info
+        .formats
         .iter()
         .filter(|f| protocol_of(f).is_supported() && !f.url.is_empty())
-        .collect()
+        .cloned()
+        .collect();
+    sort_formats(&mut fs);
+    fs
 }
 
-fn last_where<'a>(fs: &[&'a Format], pred: impl Fn(&Format) -> bool) -> Option<&'a Format> {
-    fs.iter().rev().copied().find(|f| pred(f))
+fn last_where(fs: &[Format], pred: impl Fn(&Format) -> bool) -> Option<&Format> {
+    fs.iter().rev().find(|f| pred(f))
 }
 
 /// yt-dlp's `best`: the best format with audio and video, else (for sites with
 /// incomplete formats) simply the best one.
-fn best_single<'a>(fs: &[&'a Format]) -> Option<&'a Format> {
-    last_where(fs, |f| f.has_video() && f.has_audio()).or_else(|| fs.last().copied())
+fn best_single(fs: &[Format]) -> Option<&Format> {
+    last_where(fs, |f| f.has_video() && f.has_audio()).or_else(|| fs.last())
 }
 
 /// `bestvideo*+bestaudio/best`. `can_merge` is false when ffmpeg is missing,

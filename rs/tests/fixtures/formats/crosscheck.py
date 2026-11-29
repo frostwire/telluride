@@ -3,14 +3,19 @@
 
 The Rust tests (test_codecs, test_m3u8, test_mpd, test_format_sort) compare
 the telluride-rs parsers with what yt-dlp computes for the same fixture, so
-this script is the oracle. Run it after adding a fixture:
+this script is the oracle. The sort/*.json fixtures are `yt-dlp -J` output (formats trimmed to the
+sorting inputs; their order is yt-dlp's own); `sort` re-checks them against
+the installed yt-dlp and adds 80 randomized lists as a differential test.
+Run it after adding a fixture:
 
     python3 -I crosscheck.py [codecs|m3u8|mpd|sort ...]
 
 It needs the yt-dlp package (any recent build) and no network.
 """
+import copy
 import hashlib
 import json
+import random
 import re
 import sys
 import urllib.parse
@@ -171,7 +176,88 @@ def mpd():
     (OUT / 'mpd.json').write_text(json.dumps(out, indent=1) + '\n')
 
 
-WHAT = {'codecs': codecs, 'm3u8': m3u8, 'm3u8_media': m3u8_media, 'mpd': mpd}
+def python_order(formats, sort_fields=()):
+    """Format ids worst to best, as yt-dlp's FormatSorter orders them."""
+    sorter = FormatSorter(YoutubeDL({'quiet': True}), list(sort_fields))
+    formats = copy.deepcopy(formats)
+    return [f['format_id'] for f in sorted(formats, key=sorter.calculate_preference)]
+
+
+def fixed_ext(f):
+    """Our parsers name ext for HLS renditions (yt-dlp leaves it None)."""
+    if f.get('ext') is None:
+        f['ext'] = 'm4a' if f.get('vcodec') == 'none' else 'mp4'
+    return f
+
+
+SPECS = [
+    [], ['quality', 'res', 'fps', 'hdr:12', 'source', 'vcodec', 'channels', 'acodec', 'lang', 'proto'],
+    ['quality', 'res', 'fps', 'hdr:12', 'source'], ['+size', '+br'], ['res:720', 'fps~30'],
+    ['vcodec:vp9.2'], ['codec:vp9:opus'], ['ext'], ['+res'], ['height', 'width'], ['tbr~2000', 'filesize:10M'],
+    ['hdr'], ['asr', 'channels'], ['proto:https'], ['aext', 'vext'], ['abr', 'vbr'], ['+id'], ['source', '+id'],
+    ['+codec'], ['res~480', 'br:1000'], ['size~5M'], ['fs_approx', 'filesize'], ['+hasaud'], ['lang', 'quality'],
+]
+
+VCODECS = [None, 'none', 'avc1.64001f', 'AVC1.4D401E', 'vp9', 'vp09.02.10.10', 'vp09.00.40.08', 'av01.0.08M.08',
+           'av01.0.12M.10', 'hev1.1.6.L93.B0', 'hvc1.2.4.L123.B0', 'h264', 'theora', 'mp4v.20.9', 'vp8', 'dvh1.05.06', 'foo']
+ACODECS = [None, 'none', 'mp4a.40.2', 'mp4a.40.5', 'opus', 'vorbis', 'ac-3', 'ec-3', 'flac', 'mp3', 'ac-4', 'dtse']
+EXTS = ['mp4', 'webm', 'm4a', 'mp3', 'flv', 'mov', 'ogg', 'opus', 'weba', 'mhtml', 'aac', None]
+PROTOS = ['https', 'http', 'm3u8_native', 'm3u8', 'http_dash_segments', 'rtmp', 'websocket_frag', 'ftp', None]
+HDRS = [None, None, 'SDR', 'HDR10', 'DV', 'HLG', 'HDR10+', 'HDR12']
+
+
+def random_format(rng, i):
+    pick = rng.choice
+    maybe = lambda p, v: v if rng.random() < p else None
+    ext = pick(EXTS)
+    f = {
+        'format_id': pick(['f', 'v-', '', '137', 'hls-']) + str(rng.randrange(1000)) + f'_{i}',
+        'vcodec': pick(VCODECS), 'acodec': pick(ACODECS), 'ext': ext, 'protocol': pick(PROTOS),
+        'height': maybe(.8, pick([0, 144, 240, 360, 480, 720, 1080, 1440, 2160])),
+        'width': maybe(.7, pick([0, 256, 426, 640, 854, 1280, 1920, 2560, 3840])),
+        'fps': maybe(.5, pick([0, 15, 24, 25, 30, 50, 60])),
+        'tbr': maybe(.7, round(rng.uniform(0, 9000), 3)), 'vbr': maybe(.3, round(rng.uniform(0, 8000), 3)),
+        'abr': maybe(.3, round(rng.uniform(0, 320), 3)),
+        'filesize': maybe(.3, rng.randrange(0, 10**9)), 'filesize_approx': maybe(.3, rng.randrange(0, 10**9)),
+        'asr': maybe(.4, pick([8000, 22050, 44100, 48000])), 'audio_channels': maybe(.4, pick([1, 2, 6, 8])),
+        'preference': maybe(.3, pick([-2000, -1000, -100, -1, 0, 1, 5])),
+        'quality': maybe(.3, pick([0, 1, 2.5, 5, 10])), 'source_preference': maybe(.3, pick([-2, -1, 0, 1, 2])),
+        'language_preference': maybe(.3, pick([-1, 0, 1, 10])), 'dynamic_range': pick(HDRS),
+        'url': f'https://media.invalid/{i}' + ('.m3u8' if rng.random() < .1 else ''),
+    }
+    if f['format_id'] == '' or any(f['format_id'] == g for g in ()):
+        f['format_id'] = str(i)
+    return {k: v for k, v in f.items() if v is not None or k in ('vcodec', 'acodec', 'ext', 'protocol')}
+
+
+def sort():
+    out = {'manifests': {}, 'random': []}
+    for name, url in M3U8_MASTERS.items():
+        formats, _ = ie()._parse_m3u8_formats_and_subtitles((HERE / name).read_text(), url, m3u8_id='hls')
+        out['manifests'][name] = python_order([fixed_ext(f) for f in formats])
+    for name, url in MPDS.items():
+        raw = (HERE / name).read_bytes().decode('utf-8-sig')
+        base = re.match(r'https?://[^?#]+/', url).group()
+        formats, _ = ie()._parse_mpd_formats_and_subtitles(ET.fromstring(raw), mpd_id='dash', mpd_base_url=base, mpd_url=url)
+        out['manifests'][name] = python_order([f for f in formats if f.get('ext') != 'mhtml'])
+    for path in sorted((HERE / 'sort').glob('*.json')):
+        rec = json.loads(path.read_text())
+        mine = python_order(rec['formats'], rec['sort_fields'])
+        assert mine == [f['format_id'] for f in rec['formats']], f'{path.name}: oracle disagrees with recorded order'
+    rng = random.Random(20261129)
+    for case in range(80):
+        formats = [random_format(rng, i) for i in range(rng.randrange(2, 14))]
+        spec = rng.choice(SPECS)
+        try:
+            order = python_order(formats, spec)
+        except Exception as e:  # yt-dlp itself rejects some combinations
+            print('skipped', spec, type(e).__name__, e)
+            continue
+        out['random'].append({'sort_fields': spec, 'formats': formats, 'expected': order})
+    (OUT / 'sort.json').write_text(json.dumps(out, separators=(',', ':')) + '\n')
+
+
+WHAT = {'codecs': codecs, 'm3u8': m3u8, 'm3u8_media': m3u8_media, 'mpd': mpd, 'sort': sort}
 
 if __name__ == '__main__':
     for name in sys.argv[1:] or WHAT:

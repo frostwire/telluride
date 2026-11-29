@@ -15,6 +15,7 @@
 pub mod codecs;
 pub mod m3u8;
 pub mod mpd;
+pub mod sort;
 
 use crate::model::Format;
 

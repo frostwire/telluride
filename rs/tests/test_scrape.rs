@@ -350,3 +350,35 @@ fn test_sha1_hex_known_vectors() {
         "34aa973cd4c4daa4f61eeb2bdbad27316534016f"
     );
 }
+
+#[test]
+fn test_clean_podcast_url_drops_analytics_prefixes() {
+    assert_eq!(
+        clean_podcast_url("https://chtbl.com/track/ABC123/traffic.example.com/a.mp3"),
+        "https://traffic.example.com/a.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://dts.podtrac.com/redirect.mp3/audioboom.com/posts/1.mp3"),
+        "https://audioboom.com/posts/1.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://www.podtrac.com/pts/redirect.mp3/x.example/a.mp3"),
+        "https://x.example/a.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://flex.acast.com/media.example/a.mp3"),
+        "https://media.example/a.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://pdst.fm/e/cdn.example/a.mp3"),
+        "https://cdn.example/a.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://cdn.example/plain.mp3"),
+        "https://cdn.example/plain.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://pdst.fm/e/https://cdn.example/a.mp3"),
+        "https://cdn.example/a.mp3"
+    );
+}

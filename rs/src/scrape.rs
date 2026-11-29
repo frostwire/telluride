@@ -292,6 +292,19 @@ pub fn sha1_hex(data: &[u8]) -> String {
     h.iter().map(|v| format!("{v:08x}")).collect()
 }
 
+/// yt-dlp's `clean_podcast_url`: drops the analytics redirect prefixes
+/// (`chtbl.com/track/...`, `dts.podtrac.com/redirect.mp3/...`, ...) that
+/// podcast hosts put in front of the real media URL.
+pub fn clean_podcast_url(url: &str) -> String {
+    let stripped = crate::re!(
+        r"(?:(?:chtbl\.com/track|media\.blubrry\.com|play\.podtrac\.com|chrt\.fm/track|mgln\.ai/e)(?:/[^/.]+)?|(?:dts|www)\.podtrac\.com/(?:pts/)?redirect\.[0-9a-z]{3,4}|flex\.acast\.com|pd(?:cn\.co|st\.fm)/e|[0-9]\.gum\.fm|pscrb\.fm/rss/p)/"
+    )
+    .replace(url, "");
+    crate::re!(r"^\w+://(\w+://)")
+        .replace(&stripped, "$1")
+        .into_owned()
+}
+
 /// GETs `url` (2xx required) and returns the body as text.
 ///
 /// # Errors

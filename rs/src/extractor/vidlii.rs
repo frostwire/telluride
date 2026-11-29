@@ -83,7 +83,7 @@ impl Extractor for VidLii {
         let title = first(&[crate::re!(r"<h1>([^<]+)</h1>"), crate::re!(r"<title>([^<]+) - VidLii<")], &page)
             .map(|t| clean_text(&html_unescape(t)))
             .ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
-        let mut info = new_info("vidlii", KEY, &id, &title, &watch);
+        let mut info = new_info("VidLii", KEY, &id, &title, &watch);
         info.formats = formats;
         info.description = html::meta_content(&page, &["description", "twitter:description"]).or_else(|| {
             crate::re!(r#"(?s)<div id="des_text"[^>]*>(.*?)</div>"#)

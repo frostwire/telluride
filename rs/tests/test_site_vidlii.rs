@@ -57,6 +57,8 @@ fn test_vidlii_watch_page_from_fixture() {
         .page(WATCH, &fixture("sites/vidlii/tJluaH4BJ3v.html"))
         .page(MP4, "");
     let i = video(&f, "https://www.vidlii.com/embed?v=tJluaH4BJ3v").unwrap();
+    // FrostWire shows "Cloud:" + `extractor`: it must be yt-dlp's IE_NAME exactly.
+    assert_eq!(i.extractor, "VidLii");
     assert_eq!(i.id, "tJluaH4BJ3v");
     assert_eq!(i.title, "Vidlii is against me");
     assert_eq!(i.uploader.as_deref(), Some("APPle5auc31995"));

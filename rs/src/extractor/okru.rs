@@ -162,7 +162,7 @@ impl Extractor for OkRu {
         }
         let title = str_at(&movie, &["title"])
             .ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
-        let mut info = new_info("ok.ru", KEY, &id, &title, &format!("https://ok.ru/video/{id}"));
+        let mut info = new_info("Odnoklassniki", KEY, &id, &title, &format!("https://ok.ru/video/{id}"));
         info.thumbnail = str_at(&movie, &["poster"]);
         info.duration = u64_at(&movie, &["duration"]);
         info.uploader = json_get(&metadata, &["author", "name"]).and_then(Value::as_str).map(str::to_string);

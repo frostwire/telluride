@@ -92,7 +92,7 @@ impl Extractor for Coub {
         let title = str_at(&coub, &["title"])
             .ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
         let fv = coub.get("file_versions").cloned().unwrap_or(Value::Null);
-        let mut info = new_info("coub", KEY, &id, &title, &format!("https://coub.com/view/{id}"));
+        let mut info = new_info("Coub", KEY, &id, &title, &format!("https://coub.com/view/{id}"));
         info.formats = html5_formats(&fv);
         info.formats.extend(extra_formats(&fv));
         info.thumbnail = str_at(&coub, &["picture"]).and_then(|t| url_or_none(&t));

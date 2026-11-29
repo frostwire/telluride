@@ -50,6 +50,8 @@ fn test_coub_suitable_matrix() {
 fn test_coub_extracts_video_and_audio_formats() {
     let f = MockFetcher::new().page(API, &fixture("sites/coub/5u5n1.json"));
     let i = video(&f, "https://coub.com/view/5u5n1").unwrap();
+    // FrostWire shows "Cloud:" + `extractor`: it must be yt-dlp's IE_NAME exactly.
+    assert_eq!(i.extractor, "Coub");
     assert_eq!(i.id, "5u5n1");
     assert_eq!(i.title, "The Matrix Moonwalk");
     assert_eq!(i.uploader.as_deref(), Some("Artem Loskutnikov"));

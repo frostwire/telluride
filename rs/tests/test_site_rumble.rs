@@ -57,6 +57,8 @@ fn test_rumble_suitable_matrix() {
 fn test_rumble_embed_formats_from_api_fixture() {
     let f = MockFetcher::new().page(API, &fixture("sites/rumble/v2e7kjc.embedjs.json"));
     let i = video(&f, "https://rumble.com/embed/v2e7kjc/").unwrap();
+    // FrostWire shows "Cloud:" + `extractor`: it must be yt-dlp's IE_NAME exactly.
+    assert_eq!(i.extractor, "Rumble");
     assert_eq!(i.id, "v2e7kjc");
     assert_eq!(
         i.title,

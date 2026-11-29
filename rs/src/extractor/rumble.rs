@@ -142,7 +142,7 @@ impl Extractor for Rumble {
         let title = str_at(&video, &["title"])
             .map(|t| html_unescape(&t).into_owned())
             .ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
-        let mut info = new_info("rumble", KEY, &embed_id, &title, &url.to_string());
+        let mut info = new_info("Rumble", KEY, &embed_id, &title, &url.to_string());
         info.formats = formats_of(ctx.fetcher, &video);
         info.thumbnail = json_get(&video, &["t", "0"])
             .and_then(|t| str_at(t, &["i"]))

@@ -1,0 +1,222 @@
+//! HTTP access behind a trait, so extractors are tested against recorded
+//! fixtures (`rs/tests/common`) and never touch the network in CI.
+
+use crate::error::{Error, Result};
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+/// The User-Agent used for page and API requests.
+pub const USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
+     Chrome/133.0.0.0 Safari/537.36";
+
+/// HTTP method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    /// GET
+    Get,
+    /// POST
+    Post,
+    /// HEAD
+    Head,
+}
+
+/// A request description.
+#[derive(Debug, Clone)]
+pub struct Request {
+    /// Method.
+    pub method: Method,
+    /// Absolute URL.
+    pub url: String,
+    /// Extra headers (case-insensitive names are the caller's business).
+    pub headers: BTreeMap<String, String>,
+    /// Request body for POST.
+    pub body: Vec<u8>,
+}
+
+impl Request {
+    /// A plain GET.
+    pub fn get(url: impl Into<String>) -> Self {
+        Request {
+            method: Method::Get,
+            url: url.into(),
+            headers: BTreeMap::new(),
+            body: Vec::new(),
+        }
+    }
+
+    /// A POST with a JSON body.
+    pub fn post_json(url: impl Into<String>, json: &str) -> Self {
+        let mut r = Request::get(url);
+        r.method = Method::Post;
+        r.body = json.as_bytes().to_vec();
+        r.headers
+            .insert("Content-Type".into(), "application/json".into());
+        r
+    }
+
+    /// Adds a header.
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.insert(name.to_string(), value.to_string());
+        self
+    }
+}
+
+/// A response, fully read into memory (pages and manifests only; media goes
+/// through [`Fetcher::open`]).
+#[derive(Debug, Clone)]
+pub struct Response {
+    /// Status code.
+    pub status: u16,
+    /// URL after redirects.
+    pub final_url: String,
+    /// Lower-cased header names.
+    pub headers: BTreeMap<String, String>,
+    /// Body bytes.
+    pub body: Vec<u8>,
+}
+
+impl Response {
+    /// The body as text (lossy UTF-8).
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+
+    /// A header by lower-case name.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).map(String::as_str)
+    }
+}
+
+/// Anything that can perform requests.
+pub trait Fetcher: Sync {
+    /// Performs `req` and reads the whole body.
+    ///
+    /// # Errors
+    /// [`Error::Network`] for transport failures. Non-2xx statuses are **not**
+    /// errors here; use [`Response::status`] or [`get_ok`].
+    fn fetch(&self, req: &Request) -> Result<Response>;
+
+    /// Opens `req` for streaming (media downloads).
+    ///
+    /// # Errors
+    /// [`Error::Network`] / [`Error::Http`].
+    fn open(&self, req: &Request) -> Result<Stream>;
+}
+
+/// A streaming response body.
+pub struct Stream {
+    /// Status code.
+    pub status: u16,
+    /// Lower-cased header names.
+    pub headers: BTreeMap<String, String>,
+    /// The body.
+    pub reader: Box<dyn std::io::Read + Send>,
+}
+
+/// GET `url` and require a 2xx answer.
+pub fn get_ok(fetcher: &dyn Fetcher, req: &Request) -> Result<Response> {
+    let resp = fetcher.fetch(req)?;
+    if (200..300).contains(&resp.status) {
+        Ok(resp)
+    } else {
+        Err(Error::Http {
+            status: resp.status,
+            url: crate::util::truncate_for_log(&req.url, 200),
+        })
+    }
+}
+
+/// The real network, through one shared `ureq` agent (connection reuse).
+pub struct UreqFetcher {
+    agent: ureq::Agent,
+}
+
+impl UreqFetcher {
+    /// Builds an agent with sane timeouts. `insecure` disables certificate
+    /// verification (`--no-check-certificate`); it is off by default.
+    pub fn new(insecure: bool) -> Self {
+        let tls = ureq::tls::TlsConfig::builder()
+            .disable_verification(insecure)
+            .build();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(60)))
+            .timeout_connect(Some(Duration::from_secs(15)))
+            .user_agent(USER_AGENT)
+            .tls_config(tls)
+            .build()
+            .into();
+        UreqFetcher { agent }
+    }
+
+    fn send(&self, req: &Request) -> Result<ureq::http::Response<ureq::Body>> {
+        let net =
+            |e: ureq::Error| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300));
+        match req.method {
+            Method::Get | Method::Head => {
+                let mut b = if req.method == Method::Get {
+                    self.agent.get(&req.url)
+                } else {
+                    self.agent.head(&req.url)
+                };
+                for (k, v) in &req.headers {
+                    b = b.header(k, v);
+                }
+                b.call().map_err(net)
+            }
+            Method::Post => {
+                let mut b = self.agent.post(&req.url);
+                for (k, v) in &req.headers {
+                    b = b.header(k, v);
+                }
+                b.send(&req.body[..]).map_err(net)
+            }
+        }
+    }
+}
+
+fn header_map(resp: &ureq::http::Response<ureq::Body>) -> BTreeMap<String, String> {
+    resp.headers()
+        .iter()
+        .filter_map(|(k, v)| {
+            v.to_str()
+                .ok()
+                .map(|v| (k.as_str().to_ascii_lowercase(), v.to_string()))
+        })
+        .collect()
+}
+
+impl Fetcher for UreqFetcher {
+    fn fetch(&self, req: &Request) -> Result<Response> {
+        use ureq::ResponseExt;
+        let mut resp = self.send(req)?;
+        let status = resp.status().as_u16();
+        let final_url = resp.get_uri().to_string();
+        let headers = header_map(&resp);
+        let body = resp
+            .body_mut()
+            .with_config()
+            .limit(64 * 1024 * 1024)
+            .read_to_vec()
+            .map_err(|e| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300)))?;
+        Ok(Response {
+            status,
+            final_url,
+            headers,
+            body,
+        })
+    }
+
+    fn open(&self, req: &Request) -> Result<Stream> {
+        let resp = self.send(req)?;
+        let status = resp.status().as_u16();
+        let headers = header_map(&resp);
+        let (_, body) = resp.into_parts();
+        Ok(Stream {
+            status,
+            headers,
+            reader: Box::new(body.into_reader()),
+        })
+    }
+}

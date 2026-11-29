@@ -89,7 +89,11 @@ fn test_ted_embed_url_is_rewritten_to_the_talk_page() {
     )
     .unwrap();
     assert_eq!(i.id, "66");
-    assert_eq!(f.requested(), [TALK.to_string()]);
+    assert_eq!(
+        f.requested()[0],
+        TALK,
+        "the embed host is rewritten to the talk page"
+    );
 }
 
 #[test]
@@ -215,4 +219,33 @@ fn test_ted_self_referencing_external_page_stops_after_three_hops() {
     // The counter is restored: the next extraction starts from zero again.
     let f = MockFetcher::new().page(TALK, &fixture("sites/ted/sir_ken.html"));
     assert_eq!(video(&f, TALK).unwrap().id, "66");
+}
+
+#[test]
+fn test_ted_hls_renditions_get_progressive_twins() {
+    let page = page_with(
+        r#"{"id":5,"title":"T","videoPlayerData":{"resources":{"hls":{"stream":"https://h.example/m.m3u8"},"h264":[{"file":"https://v.example/talk-1200k.mp4","bitrate":1200}]}}}"#,
+    );
+    let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=450000,RESOLUTION=640x360,CODECS=\"avc1.42001e\"\nhttps://h.example/450k.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=950000,RESOLUTION=1280x720,CODECS=\"avc1.64001f\"\nhttps://h.example/950k.m3u8\n";
+    let f = MockFetcher::new()
+        .page(TALK, &page)
+        .page("https://h.example/m.m3u8", master)
+        .page("https://v.example/talk-450k.mp4", "");
+    let i = video(&f, TALK).unwrap();
+    let twin = i
+        .formats
+        .iter()
+        .find(|f| f.format_id.starts_with("http-"))
+        .expect("a progressive twin");
+    assert_eq!(twin.url, "https://v.example/talk-450k.mp4");
+    assert_eq!(twin.height, Some(360));
+    assert_eq!(twin.protocol.as_deref(), Some("https"));
+    assert_eq!(
+        i.formats
+            .iter()
+            .filter(|f| f.format_id.starts_with("http-"))
+            .count(),
+        1,
+        "950k does not exist"
+    );
 }

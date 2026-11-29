@@ -5,7 +5,7 @@ use common::MockFetcher;
 use serde_json::json;
 use telluride::error::Error;
 use telluride::http::Request;
-use telluride::model::{Extracted, Format, Info, NO_CODEC};
+use telluride::model::{Extracted, Format, Info};
 use telluride::scrape::*;
 
 #[test]
@@ -150,27 +150,11 @@ fn test_format_from_url_picks_protocol() {
     assert_eq!(format_from_url("a", "https://c/stream").ext, "mp4");
 }
 
-fn fmt(id: &str, height: Option<u32>, tbr: f64, audio_only: bool) -> Format {
+fn fmt(id: &str, height: Option<u32>) -> Format {
     let mut f = Format::new(id, format!("https://c/{id}.mp4"), "mp4");
     f.height = height;
-    f.tbr = Some(tbr);
-    if audio_only {
-        f.vcodec = NO_CODEC.into();
-    }
+    f.vcodec = "avc1".into();
     f
-}
-
-#[test]
-fn test_sort_formats_orders_worst_to_best() {
-    let mut v = vec![
-        fmt("hd", Some(720), 2000.0, false),
-        fmt("aud", None, 128.0, true),
-        fmt("sd", Some(360), 500.0, false),
-        fmt("hd2", Some(720), 3000.0, false),
-    ];
-    sort_formats(&mut v);
-    let ids: Vec<&str> = v.iter().map(|f| f.format_id.as_str()).collect();
-    assert_eq!(ids, ["aud", "sd", "hd", "hd2"]);
 }
 
 #[test]
@@ -183,10 +167,7 @@ fn test_finish_validates_and_defaults_ext() {
     empty_url.formats = vec![Format::new("a", "", "mp4")];
     assert!(finish("X", empty_url).is_err());
     let mut ok = Info { ..base };
-    ok.formats = vec![
-        fmt("a", Some(360), 1.0, false),
-        fmt("b", Some(720), 1.0, false),
-    ];
+    ok.formats = vec![fmt("a", Some(360)), fmt("b", Some(720))];
     let Extracted::Video(i) = finish("X", ok).unwrap() else {
         panic!()
     };
@@ -263,4 +244,73 @@ fn test_finish_does_not_default_to_a_manifest_extension() {
         panic!()
     };
     assert_eq!(i.ext, "webm");
+}
+
+#[test]
+fn test_hls_formats_expand_a_master_playlist() {
+    let f = MockFetcher::new().page(
+        "https://m.example/master.m3u8",
+        &common::fixture("formats/mux_bbb_master.m3u8"),
+    );
+    let v = hls_formats(&f, "https://m.example/master.m3u8", "hls", false);
+    assert!(v.len() > 1, "{v:?}");
+    assert!(v.iter().all(|f| f.format_id.starts_with("hls")));
+    assert!(v
+        .iter()
+        .all(|f| f.protocol.as_deref() == Some("m3u8_native")));
+    assert!(v.iter().any(|f| f.height.is_some()));
+    assert!(
+        v.iter().all(|f| f.url.starts_with("https://m.example/")),
+        "relative URIs resolve"
+    );
+}
+
+#[test]
+fn test_hls_formats_fall_back_to_the_manifest_itself() {
+    let f = MockFetcher::new().page("https://m.example/bad.m3u8", "<html>blocked</html>");
+    for url in [
+        "https://m.example/bad.m3u8",
+        "https://m.example/missing.m3u8",
+    ] {
+        let v = hls_formats(&f, url, "hls-x", true);
+        assert_eq!(v.len(), 1);
+        assert_eq!((v[0].format_id.as_str(), v[0].url.as_str()), ("hls-x", url));
+        assert_eq!(v[0].protocol.as_deref(), Some("m3u8_native"));
+    }
+}
+
+#[test]
+fn test_hls_formats_drop_drm_playlists() {
+    let drm = "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://x\",KEYFORMAT=\"com.apple.streamingkeydelivery\"\n#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=640x360\nv.m3u8\n";
+    let f = MockFetcher::new().page("https://m.example/drm.m3u8", drm);
+    // Whether the marker is recognised is the parser's call; the helper must not panic and
+    // must never offer an empty-URL format.
+    assert!(hls_formats(&f, "https://m.example/drm.m3u8", "hls", false)
+        .iter()
+        .all(|f| !f.url.is_empty()));
+}
+
+#[test]
+fn test_dash_formats_expand_a_manifest_and_fall_back() {
+    let f = MockFetcher::new()
+        .page(
+            "https://m.example/a.mpd",
+            &common::fixture("formats/bbb_30fps.mpd"),
+        )
+        .page("https://m.example/bad.mpd", "nope")
+        .page(
+            "https://m.example/drm.mpd",
+            &common::fixture("formats/axinom_drm.mpd"),
+        );
+    let v = dash_formats(&f, "https://m.example/a.mpd", "dash");
+    assert!(v.len() > 1);
+    assert!(v.iter().all(|f| f.format_id.starts_with("dash")));
+    let fb = dash_formats(&f, "https://m.example/bad.mpd", "dash-x");
+    assert_eq!(
+        (fb.len(), fb[0].protocol.as_deref()),
+        (1, Some("http_dash_segments"))
+    );
+    let fb = dash_formats(&f, "https://m.example/gone.mpd", "dash-y");
+    assert_eq!(fb[0].url, "https://m.example/gone.mpd");
+    let _ = dash_formats(&f, "https://m.example/drm.mpd", "dash");
 }

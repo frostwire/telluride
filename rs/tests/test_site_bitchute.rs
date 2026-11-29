@@ -177,3 +177,22 @@ fn test_bitchute_live() {
     assert_eq!(i.formats[0].filesize, Some(1_170_388));
     eprintln!("{:?}", i.formats[0]);
 }
+
+#[test]
+fn test_bitchute_hls_master_is_expanded_as_live() {
+    let f = MockFetcher::new()
+        .post_json(
+            MEDIA,
+            r#"{"media_url":"https://cdn.example/live/index.m3u8"}"#,
+        )
+        .page(
+            "https://cdn.example/live/index.m3u8",
+            &fixture("formats/mux_bbb_master.m3u8"),
+        );
+    let i = video(&f, "https://www.bitchute.com/video/x/").unwrap();
+    assert!(i.formats.len() > 1);
+    assert!(
+        i.formats.iter().all(|f| f.format_id == "hls"),
+        "live playlists keep the bare id"
+    );
+}

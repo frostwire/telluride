@@ -292,6 +292,61 @@ pub fn format_from_url(format_id: &str, url: &str) -> Format {
     f
 }
 
+/// Fetches the HLS master playlist at `url` and expands it into renditions
+/// named `{id}-...` (yt-dlp's `_extract_m3u8_formats` with `m3u8_id=id`).
+/// DRM-protected playlists yield nothing. When the playlist cannot be
+/// fetched or parsed (some CDNs refuse non-browser clients) the manifest
+/// itself is offered as one `m3u8_native` format, so the downloader can still
+/// try it; yt-dlp would drop it with a warning.
+pub fn hls_formats(fetcher: &dyn Fetcher, url: &str, id: &str, live: bool) -> Vec<Format> {
+    use crate::formats::m3u8::{parse_master, M3u8Options};
+    let parsed = get_ok(fetcher, &Request::get(url)).ok().and_then(|resp| {
+        let base = crate::url::Url::parse(&resp.final_url)
+            .or_else(|_| crate::url::Url::parse(url))
+            .ok()?;
+        let opts = M3u8Options {
+            m3u8_id: Some(id.to_string()),
+            live,
+        };
+        parse_master(&resp.text(), &base, &opts).ok()
+    });
+    match parsed {
+        Some(m) if m.has_drm => Vec::new(),
+        Some(m) if !m.formats.is_empty() => m.formats.into_iter().map(|f| f.format).collect(),
+        _ => {
+            let mut f = format_from_url(id, url);
+            f.protocol = Some("m3u8_native".into());
+            vec![f]
+        }
+    }
+}
+
+/// Fetches the DASH manifest at `url` and expands it into representations
+/// named `{id}-...` (yt-dlp's `_extract_mpd_formats`). Falls back to one
+/// `http_dash_segments` format holding the manifest URL when it cannot be
+/// fetched or parsed; DRM representations are dropped.
+pub fn dash_formats(fetcher: &dyn Fetcher, url: &str, id: &str) -> Vec<Format> {
+    use crate::formats::mpd::{parse_mpd, MpdOptions};
+    let parsed = get_ok(fetcher, &Request::get(url)).ok().and_then(|resp| {
+        let base = crate::url::Url::parse(&resp.final_url)
+            .or_else(|_| crate::url::Url::parse(url))
+            .ok()?;
+        let opts = MpdOptions {
+            mpd_id: Some(id.to_string()),
+        };
+        parse_mpd(&resp.text(), &base, &opts).ok()
+    });
+    match parsed {
+        Some(m) if m.usable().next().is_some() => m.usable().map(|f| f.format.clone()).collect(),
+        Some(m) if !m.formats.is_empty() => Vec::new(),
+        _ => {
+            let mut f = format_from_url(id, url);
+            f.protocol = Some("http_dash_segments".into());
+            vec![f]
+        }
+    }
+}
+
 /// A fresh [`Info`] with the identity fields every extractor sets.
 pub fn new_info(extractor: &str, key: &str, id: &str, title: &str, webpage_url: &str) -> Info {
     Info {
@@ -304,29 +359,13 @@ pub fn new_info(extractor: &str, key: &str, id: &str, title: &str, webpage_url: 
     }
 }
 
-/// Orders formats worst to best, like yt-dlp's default sort for the fields we
-/// carry: streams with video above audio-only, then height, bitrate, size.
-pub fn sort_formats(formats: &mut [Format]) {
-    formats.sort_by(|a, b| {
-        let key = |f: &Format| {
-            (
-                u8::from(f.has_video()),
-                f.height.unwrap_or(0),
-                f.tbr.unwrap_or(0.0).max(f.abr.unwrap_or(0.0)) as u64,
-                f.filesize.or(f.filesize_approx).unwrap_or(0),
-            )
-        };
-        key(a).cmp(&key(b))
-    });
-}
-
 /// Final step of every extractor: drops unusable formats, orders them, picks
 /// the default container and refuses an empty result with yt-dlp's wording.
 ///
 /// # Errors
 /// [`Error::Extractor`] when no format has a URL.
 pub fn finish(key: &'static str, mut info: Info) -> Result<Extracted> {
-    sort_formats(&mut info.formats);
+    crate::formats::sort::sort_formats(&mut info.formats);
     finish_ordered(key, info)
 }
 
@@ -399,4 +438,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://vimeo.com/76979871",
     "https://medal.tv/games/valorant/clips/jTBFnLKdLy15K",
     "https://www.vidlii.com/watch?v=tJluaH4BJ3v",
+    "https://soundcloud.com/forss/flickermood",
 ];

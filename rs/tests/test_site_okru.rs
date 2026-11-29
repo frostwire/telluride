@@ -231,3 +231,30 @@ fn test_okru_live() {
         .iter()
         .any(|f| f.ext == "mp4" && f.protocol.as_deref() == Some("https")));
 }
+
+#[test]
+fn test_okru_hls_and_dash_manifests_are_expanded() {
+    let meta = r#"{"movie":{"title":"M"},"ondemandHls":"https://h.example/x.m3u8","ondemandDash":"https://h.example/x.mpd"}"#;
+    let f = MockFetcher::new()
+        .page("https://ok.ru/video/9", &page_for("9", meta))
+        .page(
+            "https://h.example/x.m3u8",
+            &fixture("formats/mux_bbb_master.m3u8"),
+        )
+        .page("https://h.example/x.mpd", &fixture("formats/bbb_30fps.mpd"));
+    let i = video(&f, "https://ok.ru/video/9").unwrap();
+    assert!(
+        i.formats
+            .iter()
+            .filter(|f| f.format_id.starts_with("hls"))
+            .count()
+            > 1
+    );
+    assert!(
+        i.formats
+            .iter()
+            .filter(|f| f.format_id.starts_with("dash"))
+            .count()
+            > 1
+    );
+}

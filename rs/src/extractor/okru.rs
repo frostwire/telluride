@@ -6,10 +6,10 @@
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
 use crate::html;
-use crate::http::{get_ok, Method, Request};
+use crate::http::{get_ok, Fetcher, Method, Request};
 use crate::model::{Extracted, Format};
 use crate::scrape::{
-    finish_ordered, format_from_url, get_json, json_get, new_info, parse_json, str_at, u64_at,
+    finish, format_from_url, get_json, json_get, new_info, parse_json, str_at, u64_at,
     url_or_none,
 };
 use crate::url::{percent_decode, Url};
@@ -87,22 +87,19 @@ fn mp4_formats(metadata: &Value) -> Vec<Format> {
     formats
 }
 
-fn manifest_formats(metadata: &Value) -> Vec<Format> {
+fn manifest_formats(fetcher: &dyn Fetcher, metadata: &Value) -> Vec<Format> {
     let mut out = Vec::new();
-    let mut add = |id: &str, key: &str| {
-        if let Some(u) = str_at(metadata, &[key]).and_then(|u| url_or_none(&u)) {
-            let mut f = format_from_url(id, &u);
-            let hls = key.contains("Hls") || key == "hlsManifestUrl";
-            f.protocol = Some(if hls { "m3u8_native" } else { "http_dash_segments" }.into());
-            f.ext = if hls { "mp4" } else { id }.replace("dash", "mp4");
-            out.push(f);
+    let url_of = |key: &str| str_at(metadata, &[key]).and_then(|u| url_or_none(&u));
+    for (id, key) in [("dash", "ondemandDash"), ("webm", "metadataWebmUrl")] {
+        if let Some(u) = url_of(key) {
+            out.extend(crate::scrape::dash_formats(fetcher, &u, id));
         }
-    };
-    add("webm", "metadataWebmUrl");
-    add("dash", "ondemandDash");
-    add("hls", "ondemandHls");
-    add("hls", "hlsManifestUrl");
-    add("hls", "hlsMasterPlaylistUrl");
+    }
+    for key in ["ondemandHls", "hlsManifestUrl", "hlsMasterPlaylistUrl"] {
+        if let Some(u) = url_of(key) {
+            out.extend(crate::scrape::hls_formats(fetcher, &u, "hls", false));
+        }
+    }
     out
 }
 
@@ -170,7 +167,7 @@ impl Extractor for OkRu {
         info.duration = u64_at(&movie, &["duration"]);
         info.uploader = json_get(&metadata, &["author", "name"]).and_then(Value::as_str).map(str::to_string);
         info.upload_date = html::meta_content(&page, &["ya:ovs:upload_date"]).and_then(|d| unified_date(&d));
-        let mut formats = manifest_formats(&metadata);
+        let mut formats = manifest_formats(ctx.fetcher, &metadata);
         formats.extend(mp4_formats(&metadata));
         if let Some(rtmp) = str_at(&metadata, &["rtmpUrl"]) {
             let mut f = format_from_url("rtmp", &rtmp);
@@ -181,6 +178,6 @@ impl Extractor for OkRu {
             return Err(Error::extractor(KEY, "This video is paid, subscribe to download it"));
         }
         info.formats = formats;
-        finish_ordered(KEY, info)
+        finish(KEY, info)
     }
 }

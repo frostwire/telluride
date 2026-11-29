@@ -150,3 +150,21 @@ fn test_medal_live() {
     );
     assert!(i.formats.iter().any(|f| f.format_id == "http-source"));
 }
+
+#[test]
+fn test_medal_hls_master_is_expanded() {
+    let body = r#"{"contentTitle":"T","contentUrlHls":"https://m.example/master.m3u8","contentUrl":"https://cdn.medal.tv/a.mp4"}"#;
+    let f = MockFetcher::new().page(API, body).page(
+        "https://m.example/master.m3u8",
+        &fixture("formats/mux_bbb_master.m3u8"),
+    );
+    let i = video(&f, PAGE).unwrap();
+    assert!(
+        i.formats
+            .iter()
+            .filter(|f| f.format_id.starts_with("hls"))
+            .count()
+            > 1
+    );
+    assert!(i.formats.iter().any(|f| f.format_id == "http-source"));
+}

@@ -50,6 +50,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://vimeo.com/76979871",
         "https://medal.tv/games/valorant/clips/jTBFnLKdLy15K",
         "https://www.vidlii.com/watch?v=tJluaH4BJ3v",
+        "https://soundcloud.com/forss/flickermood",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

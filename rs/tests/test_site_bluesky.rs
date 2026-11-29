@@ -218,3 +218,20 @@ fn test_bluesky_live() {
         .iter()
         .any(|f| f.format_id == "blob" && f.filesize == Some(6_688_967)));
 }
+
+#[test]
+fn test_bluesky_playlist_is_expanded_into_renditions() {
+    let body = r#"{"thread":{"post":{"uri":"at://h/app.bsky.feed.post/x","embed":{"playlist":"https://v.example/p.m3u8"}}}}"#;
+    let f = MockFetcher::new().page(&thread_url("h", "x"), body).page(
+        "https://v.example/p.m3u8",
+        &fixture("formats/mux_bbb_master.m3u8"),
+    );
+    let i = video(&f, "https://bsky.app/profile/h/post/x").unwrap();
+    assert!(
+        i.formats
+            .iter()
+            .filter(|f| f.format_id.starts_with("hls"))
+            .count()
+            > 1
+    );
+}

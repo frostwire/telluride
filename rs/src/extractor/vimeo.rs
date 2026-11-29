@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::http::{Fetcher, Request};
 use crate::model::Extracted;
 use crate::scrape::{
-    f64_at, finish_ordered, format_from_url, get_json, json_get, json_with_status, new_info,
+    f64_at, finish, format_from_url, get_json, json_get, json_with_status, new_info,
     str_at, u32_at, u64_at, url_or_none,
 };
 use crate::url::Url;
@@ -67,8 +67,12 @@ fn config_formats(fetcher: &dyn Fetcher, files: &Value) -> Vec<crate::model::For
             let Some(manifest) = str_at(data, &["url"]) else { continue };
             for (suffix, m) in separated_manifests(&manifest) {
                 let id = format!("{kind}-{cdn}{suffix}");
-                let m = if kind == "dash" { resolve_dash(fetcher, &m) } else { m };
-                out.push(format_from_url(&id, &m.replace("/master.json", "/master.mpd")));
+                if kind == "hls" {
+                    out.extend(crate::scrape::hls_formats(fetcher, &m, &id, false));
+                } else {
+                    let m = resolve_dash(fetcher, &m).replace("/master.json", "/master.mpd");
+                    out.extend(crate::scrape::dash_formats(fetcher, &m, &id));
+                }
             }
         }
     }
@@ -156,13 +160,6 @@ impl Extractor for Vimeo {
                 t.iter().max_by_key(|(k, _)| k.parse::<u32>().unwrap_or(0)).and_then(|(_, v)| v.as_str().map(str::to_string))
             }))
             .and_then(|t| url_or_none(&t));
-        // Progressive files first (worst to best by height), manifests last
-        // are not comparable, so keep progressive in order and manifests after.
-        let (mut prog, manifests): (Vec<_>, Vec<_>) =
-            info.formats.drain(..).partition(|f| f.format_id.starts_with("http-"));
-        prog.sort_by_key(|f| (f.height.unwrap_or(0), f.tbr.unwrap_or(0.0) as u64));
-        info.formats = manifests;
-        info.formats.extend(prog);
-        finish_ordered(KEY, info)
+        finish(KEY, info)
     }
 }

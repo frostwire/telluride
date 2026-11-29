@@ -95,14 +95,21 @@ fn test_mixcloud_cloudcast_from_fixture() {
     assert_eq!(i.upload_date.as_deref(), Some("20111115"));
     assert_eq!(i.uploader.as_deref(), Some("dholbach"));
     assert_eq!(i.view_count, Some(534));
-    let ids: Vec<&str> = i.formats.iter().map(|f| f.format_id.as_str()).collect();
-    assert_eq!(ids, ["dash", "hls", "http"]);
-    let http = i.formats.last().unwrap();
+    let mut ids: Vec<&str> = i.formats.iter().map(|f| f.format_id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(
+        ids,
+        ["dash", "hls", "http"],
+        "manifests that cannot be fetched stay single formats"
+    );
+    let http = i.formats.iter().find(|f| f.format_id == "http").unwrap();
     assert!(http.url.starts_with("https://dl.mixcloud.com/secure/c/m4a/64/6/f/c/d/d610-b93d-40e5-9086-d731038019d9.m4a?sig="), "{}", http.url);
     assert_eq!((http.ext.as_str(), http.vcodec.as_str()), ("m4a", "none"));
-    assert_eq!(i.formats[1].protocol.as_deref(), Some("m3u8_native"));
-    assert!(i.formats[0].url.ends_with("/manifest.mpd"));
-    assert_eq!(i.formats[0].protocol.as_deref(), Some("http_dash_segments"));
+    let hls = i.formats.iter().find(|f| f.format_id == "hls").unwrap();
+    assert_eq!(hls.protocol.as_deref(), Some("m3u8_native"));
+    let dash = i.formats.iter().find(|f| f.format_id == "dash").unwrap();
+    assert!(dash.url.ends_with("/manifest.mpd"));
+    assert_eq!(dash.protocol.as_deref(), Some("http_dash_segments"));
 }
 
 #[test]
@@ -194,4 +201,26 @@ fn test_mixcloud_live() {
             .collect::<Vec<_>>()
     );
     assert!(i.formats.iter().any(|f| f.format_id == "http"));
+}
+
+#[test]
+fn test_mixcloud_manifests_are_expanded_when_reachable() {
+    let hls = "https://aod.mixcloud.com/secure/hls/6/f/c/d/d610-b93d-40e5-9086-d731038019d9.m4a/index.m3u8";
+    let f = MockFetcher::new()
+        .page(
+            &api("dholbach", "cryptkeeper"),
+            &fixture("sites/mixcloud/cryptkeeper.json"),
+        )
+        .page(
+            hls,
+            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=68000,CODECS=\"mp4a.40.2\"\naudio.m3u8\n",
+        );
+    let i = video(&f, PAGE).unwrap();
+    let h = i
+        .formats
+        .iter()
+        .find(|f| f.format_id.starts_with("hls"))
+        .unwrap();
+    assert!(h.url.ends_with("/audio.m3u8"), "{}", h.url);
+    assert_eq!(h.acodec, "mp4a.40.2");
 }

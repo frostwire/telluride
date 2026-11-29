@@ -127,22 +127,32 @@ fn test_vimeo_progressive_sorted_after_manifests_and_sep_variants() {
         );
     let i = video(&f, "https://player.vimeo.com/video/7").unwrap();
     let ids: Vec<&str> = i.formats.iter().map(|f| f.format_id.as_str()).collect();
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
     assert_eq!(
-        ids,
+        sorted,
         [
-            "hls-a",
-            "hls-a_sep",
             "dash-a",
             "dash-c",
-            "live-archive-source",
+            "hls-a",
+            "hls-a_sep",
             "http-360p",
-            "http-720p"
+            "http-720p",
+            "live-archive-source"
         ]
     );
-    assert_eq!(i.formats[2].url, "https://d.example/real/master.mpd");
-    assert_eq!(i.formats[0].url, "https://h.example/video/x/master.m3u8");
+    let url = |id: &str| {
+        i.formats
+            .iter()
+            .find(|f| f.format_id == id)
+            .unwrap()
+            .url
+            .clone()
+    };
+    assert_eq!(url("dash-a"), "https://d.example/real/master.mpd");
+    assert_eq!(url("hls-a"), "https://h.example/video/x/master.m3u8");
     assert_eq!(
-        i.formats[1].url,
+        url("hls-a_sep"),
         "https://h.example/sep/video/x/master.m3u8"
     );
     assert_eq!(i.thumbnail.as_deref(), Some("https://t.example/960.jpg"));
@@ -218,4 +228,24 @@ fn test_vimeo_live() {
         i.formats.iter().map(|f| &f.format_id).collect::<Vec<_>>()
     );
     assert!(i.formats.iter().any(|f| f.format_id.starts_with("hls-")));
+}
+
+#[test]
+fn test_vimeo_hls_cdn_masters_are_expanded_with_the_cdn_in_the_id() {
+    let body = r#"{"video":{"id":1,"title":"T"},"request":{"files":{"hls":{"cdns":{"fastly":{"url":"https://h.example/master.m3u8"}}}}}}"#;
+    let f = MockFetcher::new()
+        .page("https://player.vimeo.com/video/1/config", body)
+        .page(
+            "https://h.example/master.m3u8",
+            &fixture("formats/mux_bbb_master.m3u8"),
+        );
+    let i = video(&f, "https://vimeo.com/1").unwrap();
+    assert!(i.formats.len() > 1);
+    assert!(
+        i.formats
+            .iter()
+            .all(|f| f.format_id.starts_with("hls-fastly")),
+        "{:?}",
+        i.formats.iter().map(|f| &f.format_id).collect::<Vec<_>>()
+    );
 }

@@ -61,6 +61,13 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
+  tools:
+    name: tooling tests (extractor_sync.py)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s rs/tests/tools -v
+
   without-js:
     name: builds without the JavaScript engine
     runs-on: ubuntu-24.04

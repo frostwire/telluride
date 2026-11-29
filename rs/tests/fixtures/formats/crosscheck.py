@@ -47,7 +47,38 @@ def codecs():
     (OUT / 'codecs.json').write_text(json.dumps(rows, indent=1) + '\n')
 
 
-WHAT = {'codecs': codecs}
+M3U8_MASTERS = {
+    'apple_adv_master.m3u8': 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8',
+    'apple_hevc_master.m3u8': 'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_adv_example_hevc/master.m3u8',
+    'apple_bipbop_16x9_master.m3u8': 'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8',
+    'apple_bipbop_4x3_master.m3u8': 'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8',
+    'oceans_aes_master.m3u8': 'https://playertest.longtailvideo.com/adaptive/oceans_aes/oceans_aes.m3u8',
+    'mux_bbb_master.m3u8': 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+}
+
+FORMAT_KEYS = ('format_id', 'url', 'tbr', 'width', 'height', 'fps', 'vcodec', 'acodec', 'abr', 'vbr',
+               'ext', 'protocol', 'format_note', 'source_preference', 'language', 'has_drm',
+               'dynamic_range')
+
+
+def ie():
+    return InfoExtractor(YoutubeDL({'quiet': True}))
+
+
+def m3u8():
+    out = {}
+    for name, url in M3U8_MASTERS.items():
+        doc = (HERE / name).read_text()
+        formats, subs = ie()._parse_m3u8_formats_and_subtitles(doc, url, m3u8_id='hls')
+        out[name] = {
+            'url': url,
+            'formats': [{k: f.get(k) for k in FORMAT_KEYS} for f in formats],
+            'subtitles': {lang: [{'url': s['url'], 'ext': s['ext']} for s in v] for lang, v in subs.items()},
+        }
+    (OUT / 'm3u8_master.json').write_text(json.dumps(out, indent=1) + '\n')
+
+
+WHAT = {'codecs': codecs, 'm3u8': m3u8}
 
 if __name__ == '__main__':
     for name in sys.argv[1:] or WHAT:

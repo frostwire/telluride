@@ -79,3 +79,9 @@ name = "sort_formats"
 path = "fuzz_targets/sort_formats.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fragment_logic"
+path = "fuzz_targets/fragment_logic.rs"
+test = false
+doc = false

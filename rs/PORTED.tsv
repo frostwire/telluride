@@ -1,3 +1,4 @@
 rust_module	yt_dlp_file	yt_dlp_commit	ported_on	notes
 streamable	yt_dlp/extractor/streamable.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	ajax API; formats from files{}
 coub	yt_dlp/extractor/coub.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	video/audio-only html5 versions; coub: scheme not supported
+bitchute	yt_dlp/extractor/bitchute.py	1d0f6539c47e5d5c68c3c47cdb7075339e2885ac	2026-11-29	single videos via beta API + HEAD seed probe; channel/playlist not ported

@@ -37,6 +37,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://vimeo.com/1",
         "https://streamable.com/dnd1",
         "https://coub.com/view/5u5n1",
+        "https://www.bitchute.com/video/UGlrF9o9b-Q/",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

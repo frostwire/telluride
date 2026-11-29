@@ -46,6 +46,7 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://ok.ru/video/20079905452",
         "https://clips.twitch.tv/FaintLightGullWholeWheat",
         "https://www.mixcloud.com/dholbach/cryptkeeper/",
+        "https://bsky.app/profile/bsky.app/post/3l3vgf77uco2g",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

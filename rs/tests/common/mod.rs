@@ -1,6 +1,8 @@
 //! Shared test helpers: a fixture-backed `Fetcher` so no test touches the network.
 #![allow(dead_code)]
 
+pub mod loopback;
+
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::path::PathBuf;

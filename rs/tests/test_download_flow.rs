@@ -29,6 +29,7 @@ fn config(dir: &Path, ffmpeg: Option<PathBuf>) -> Config {
             backoff: std::time::Duration::ZERO,
             progress_interval: std::time::Duration::ZERO,
         },
+        skip_unavailable_fragments: true,
     }
 }
 
@@ -338,8 +339,8 @@ fn test_ffmpeg_that_cannot_run_is_a_postprocessing_error() {
 #[test]
 fn test_no_downloadable_format_is_reported_like_yt_dlp() {
     let dir = scratch("noformat");
-    let mut hls = fmt("hls", "mp4", "avc1", "mp4a");
-    hls.protocol = Some("m3u8_native".into());
+    let mut hls = fmt("rtmp", "mp4", "avc1", "mp4a");
+    hls.protocol = Some("rtmp".into());
     for audio_only in [false, true] {
         let (r, _) = run(
             &MockFetcher::new(),

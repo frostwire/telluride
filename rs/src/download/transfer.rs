@@ -114,7 +114,7 @@ pub fn reason(status: u16) -> &'static str {
     }
 }
 
-fn http_failure(status: u16) -> Error {
+pub(crate) fn http_failure(status: u16) -> Error {
     let hint = if status == 429 {
         " (rate limited, try again later)"
     } else {
@@ -126,7 +126,7 @@ fn http_failure(status: u16) -> Error {
     ))
 }
 
-fn len_of(path: &Path) -> u64 {
+pub(crate) fn len_of(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |m| m.len())
 }
 
@@ -313,9 +313,23 @@ fn range_not_satisfiable(
     Err(Fail::Retry("stale partial file, restarting".into()))
 }
 
-fn backoff_for(cfg: &TransferConfig, failures: u32) -> Duration {
+pub fn backoff_for(cfg: &TransferConfig, failures: u32) -> Duration {
     let factor = 1u32 << failures.saturating_sub(1).min(4);
     cfg.backoff.saturating_mul(factor)
+}
+
+/// yt-dlp's "has already been downloaded": the size of a finished `dest`, with
+/// the notice printed, or `None` when there is nothing there yet.
+pub fn already_downloaded(dest: &Path, rep: &mut Reporter<'_>) -> Option<u64> {
+    let existing = len_of(dest);
+    if existing == 0 {
+        return None;
+    }
+    rep.line(&format!(
+        "[download] {} has already been downloaded",
+        dest.display()
+    ));
+    Some(existing)
 }
 
 /// Downloads `job` to `job.dest`, printing progress through `rep`. Returns the
@@ -330,12 +344,7 @@ pub fn download_file(
     cfg: &TransferConfig,
     rep: &mut Reporter<'_>,
 ) -> Result<u64> {
-    let existing = len_of(job.dest);
-    if existing > 0 {
-        rep.line(&format!(
-            "[download] {} has already been downloaded",
-            job.dest.display()
-        ));
+    if let Some(existing) = already_downloaded(job.dest, rep) {
         return Ok(existing);
     }
     rep.line(&format!("[download] Destination: {}", job.dest.display()));

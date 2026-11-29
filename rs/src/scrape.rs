@@ -380,9 +380,15 @@ pub fn finish(key: &'static str, mut info: Info) -> Result<Extracted> {
     finish_ordered(key, info)
 }
 
-/// yt-dlp's `process_video_result` renames repeated format ids to `id-0`,
+/// yt-dlp's `process_video_result` turns whitespace in format ids into `_`
+/// (`Audio Only` becomes `Audio_Only`) and renames repeated ids to `id-0`,
 /// `id-1`, ... (by position among the repeats).
 pub fn dedupe_format_ids(formats: &mut [Format]) {
+    for f in formats.iter_mut() {
+        if f.format_id.contains(char::is_whitespace) {
+            f.format_id = f.format_id.split_whitespace().collect::<Vec<_>>().join("_");
+        }
+    }
     let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for f in formats.iter() {
         *counts.entry(f.format_id.clone()).or_default() += 1;
@@ -472,4 +478,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://www.flickr.com/photos/forestwander-nature-pictures/5645318632/",
     "https://www.pinterest.com/pin/664281013778109217/",
     "https://rutube.ru/video/3eac3b4561676c17df9132a9a1e62e3e/",
+    "https://www.twitch.tv/videos/2928653119",
 ];

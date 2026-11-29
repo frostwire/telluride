@@ -327,3 +327,11 @@ fn test_dedupe_format_ids_numbers_repeats_like_yt_dlp() {
     let ids: Vec<&str> = v.iter().map(|f| f.format_id.as_str()).collect();
     assert_eq!(ids, ["a-0", "b", "a-1", "a-2"]);
 }
+
+#[test]
+fn test_format_ids_with_spaces_get_underscores() {
+    let mut v = vec![fmt("Audio Only", None), fmt("a  b", None)];
+    dedupe_format_ids(&mut v);
+    assert_eq!(v[0].format_id, "Audio_Only");
+    assert_eq!(v[1].format_id, "a_b");
+}

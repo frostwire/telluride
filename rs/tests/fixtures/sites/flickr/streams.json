@@ -1,0 +1,23 @@
+{
+ "streams": {
+  "stream": [
+   {
+    "type": "appletv",
+    "_content": "https://live.staticflickr.com/video/5645318632/09ff5eef3b/appletv.mp4?s=SIG"
+   },
+   {
+    "type": 700,
+    "_content": "https://live.staticflickr.com/video/5645318632/09ff5eef3b/700.mp4?s=SIG"
+   },
+   {
+    "type": "iphone_wifi",
+    "_content": "https://live.staticflickr.com/video/5645318632/09ff5eef3b/iphone_wifi.mp4?s=SIG"
+   },
+   {
+    "type": "hls",
+    "_content": "https://live.staticflickr.com/stream/5645318632/09ff5eef3b/master.m3u8?s=SIG"
+   }
+  ]
+ },
+ "stat": "ok"
+}

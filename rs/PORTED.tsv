@@ -21,3 +21,4 @@ medal	yt_dlp/extractor/medaltv.py	a4c72acc462668a938827370bd77084a1cd4733b	2026-
 vidlii	yt_dlp/extractor/vidlii.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	watch page scrape + HEAD probe of each src (the src regex also hits hdsrc, as in yt-dlp)
 soundcloud	yt_dlp/extractor/soundcloud.py	8bdfbfd4461a643e5c37a232b0efd7bcd86a3091	2026-11-29	SoundcloudIE + SoundcloudSetIE; client_id scraped per extraction (no cache); user/likes/reposts/stations not ported
 peertube	yt_dlp/extractor/peertube.py	98036ccd4fd9a6b15e025bbc164e27286e342be7	2026-11-29	PeerTubeIE + PeerTubePlaylistIE (accounts, channels, playlists) on the 1290 known instances; peertube:HOST:ID, subtitles, passwords not ported; unnamed HLS ids numbered by list position
+flickr	yt_dlp/extractor/flickr.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	videos only; API key from hermes_error_beacon; formats ordered by yt-dlp's preference list

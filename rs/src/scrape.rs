@@ -451,4 +451,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://www.vidlii.com/watch?v=tJluaH4BJ3v",
     "https://soundcloud.com/forss/flickermood",
     "https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d",
+    "https://www.flickr.com/photos/forestwander-nature-pictures/5645318632/",
 ];

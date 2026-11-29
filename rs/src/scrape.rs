@@ -236,11 +236,20 @@ pub fn sort_formats(formats: &mut [Format]) {
 /// # Errors
 /// [`Error::Extractor`] when no format has a URL.
 pub fn finish(key: &'static str, mut info: Info) -> Result<Extracted> {
+    sort_formats(&mut info.formats);
+    finish_ordered(key, info)
+}
+
+/// Like [`finish`] for extractors that already ordered `formats` worst to best
+/// (sites whose preference is not expressible in the generic sort key).
+///
+/// # Errors
+/// [`Error::Extractor`] when no format has a URL.
+pub fn finish_ordered(key: &'static str, mut info: Info) -> Result<Extracted> {
     info.formats.retain(|f| !f.url.is_empty());
     if info.formats.is_empty() {
         return Err(Error::extractor(key, "No video formats found"));
     }
-    sort_formats(&mut info.formats);
     if info.ext.is_empty() {
         info.ext = info
             .formats

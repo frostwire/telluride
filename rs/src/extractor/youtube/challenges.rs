@@ -28,6 +28,50 @@ impl Cache {
     }
 }
 
+/// Stub methods so the session cache compiles without the solver.
+#[cfg(not(feature = "js"))]
+impl Cache {
+    /// Always a miss without the solver.
+    pub fn load(&self, _ns: &str, _key: &str) -> Option<serde_json::Value> {
+        None
+    }
+    /// Stores nothing without the solver.
+    pub fn store(&self, _ns: &str, _key: &str, _value: &serde_json::Value) {}
+}
+
+/// The `es6` build URL of player `id`: the build that runs in the solver.
+pub fn player_url_for_id(id: &str) -> String {
+    format!("https://www.youtube.com/s/player/{id}/player_es6.vflset/en_US/base.js")
+}
+
+/// The id of the current player according to `iframe_api` (a 1 KB script): the
+/// same lookup yt-dlp falls back to when it has no watch page.
+pub fn fetch_iframe_player_id(fetcher: &dyn crate::http::Fetcher) -> Option<String> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(r"player\\?/([0-9a-fA-F]{8})\\?/").expect("valid regex")
+    });
+    let resp = crate::http::get_ok(
+        fetcher,
+        &super::page::web_request("https://www.youtube.com/iframe_api"),
+    )
+    .ok()?;
+    re.captures(&resp.text()).map(|c| c[1].to_string())
+}
+
+/// True when solving would have to download the player script of `id`.
+pub fn needs_download_for_id(cache: &Cache, id: &str) -> bool {
+    #[cfg(feature = "js")]
+    {
+        !cache.contains("player", &preprocessed_key(id))
+    }
+    #[cfg(not(feature = "js"))]
+    {
+        let _ = (cache, id);
+        false
+    }
+}
+
 /// True when solving would have to download the player script: nothing in the
 /// cache can answer without it. Used to prefetch it in parallel with the API
 /// calls.

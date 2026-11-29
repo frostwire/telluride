@@ -126,26 +126,166 @@ fn fetch_clients(
 /// live streams; [`Error::Network`]/[`Error::Http`] when YouTube is
 /// unreachable; [`Error::Parse`] when no player response could be read.
 pub fn extract_video(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Result<Info> {
+    if let Some(info) = fast_path(fetcher, video_id, cache) {
+        return Ok(info);
+    }
+    full_path(fetcher, video_id, cache)
+}
+
+/// What earlier runs learned: the players seen, newest first (`(id, sts)`),
+/// and the visitor id YouTube issued with the watch page. The visitor id is
+/// what keeps `visionos` out of bot checks, and it stays valid for days.
+struct Session {
+    players: Vec<(String, u64)>,
+    visitor_data: Option<String>,
+}
+
+fn load_session(cache: &Cache) -> Session {
+    let v = cache.load("session", "youtube").unwrap_or(Value::Null);
+    let players = v
+        .get("players")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            Some((
+                p.get("id")?.as_str()?.to_string(),
+                jv::as_u64(p.get("sts")?)?,
+            ))
+        })
+        .collect();
+    Session {
+        players,
+        visitor_data: v
+            .get("visitor_data")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    }
+}
+
+fn store_session(cache: &Cache, page: &page::WatchPage) {
+    let id = page.player_url.as_deref().and_then(ids::player_id);
+    let (Some(id), Some(sts)) = (id, page.sts) else {
+        return;
+    };
+    let old = load_session(cache);
+    let mut players = vec![(id.clone(), sts)];
+    players.extend(old.players.into_iter().filter(|(i, _)| *i != id));
+    players.truncate(4);
+    let list: Vec<Value> = players
+        .iter()
+        .map(|(id, sts)| serde_json::json!({"id": id, "sts": sts}))
+        .collect();
+    let visitor = page.visitor_data.clone().or(old.visitor_data);
+    cache.store(
+        "session",
+        "youtube",
+        &serde_json::json!({ "players": list, "visitor_data": visitor }),
+    );
+}
+
+/// The few-round-trip path for repeat runs: the watch page (1.4 MB, the
+/// slowest request) is replaced by a `web` player call (title, microformat),
+/// in parallel with both stream clients, using the `sts` and player
+/// remembered from the last full run. The `n` challenges are solved with that
+/// same remembered player, which is the one the `sts` we send names.
+///
+/// Returns `None` whenever anything is unusual (a rotated player shows up as
+/// a "page needs to be reloaded" answer to the stale `sts`, a missing or
+/// failed answer, live, no formats) so [`full_path`] decides and words errors.
+fn fast_path(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Option<Info> {
+    let session = load_session(cache);
+    let visitor_data = session.visitor_data?;
+    let (player_id, sts) = session.players.into_iter().next()?;
+    let page = page::WatchPage {
+        sts: Some(sts),
+        visitor_data: Some(visitor_data),
+        player_url: Some(challenges::player_url_for_id(&player_id)),
+        ..page::WatchPage::default()
+    };
+    let wanted = [clients::TV_SAMSUNG, clients::VISIONOS, clients::WEB];
+    let results = fetch_clients(fetcher, &wanted, video_id, &page);
+    let mut responses = Vec::new();
+    let mut web = None;
+    for (client, result) in results {
+        let body = result.ok()?;
+        // A stale `sts` ("The page needs to be reloaded") means the player
+        // rotated: let the full path relearn it. Any other refusal (a bot
+        // check on this video) degrades exactly as the full path would.
+        if client == clients::TV_SAMSUNG
+            && player::reasons(&body).0.to_ascii_lowercase().contains("reload")
+        {
+            return None;
+        }
+        if client == clients::WEB {
+            web = Some(body);
+        } else {
+            responses.push(ClientResponse { client: client.name, body });
+        }
+    }
+    let web = web?;
+    web.pointer("/microformat/playerMicroformatRenderer/uploadDate")?;
+    if player::is_live_now(&web) || responses.iter().any(|r| player::is_live_now(&r.body)) {
+        return None;
+    }
+    let formats = build(fetcher, cache, &page, None, &responses, None);
+    if formats.is_empty() {
+        return None;
+    }
+    let mut sources: Vec<&Value> = vec![&web];
+    sources.extend(responses.iter().map(|r| &r.body));
+    jv::str_at(&web, "/videoDetails/title")?;
+    Some(assemble(video_id, &sources, formats))
+}
+
+/// Everything the first round of requests of [`full_path`] produced.
+struct FirstRound {
+    page: page::WatchPage,
+    results: Vec<(Client, Result<Value>)>,
+    prefetched: Option<String>,
+}
+
+/// The watch page and `iframe_api` go out together; the moment the current
+/// player id is known (0.2 s) its download starts if the solver will need it,
+/// overlapping the page and the API calls instead of following them.
+fn first_round(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Result<FirstRound> {
     let watch_url =
         format!("https://www.youtube.com/watch?v={video_id}&bpctr=9999999999&has_verified=1");
-    let resp = fetcher.fetch(&page::web_request(&watch_url))?;
-    if resp.status >= 400 && resp.status != 429 {
-        return Err(Error::Http { status: resp.status, url: watch_url });
-    }
-    let page = page::parse_watch_page(&resp.text());
-
-    let want_player = page
-        .player_url
-        .as_deref()
-        .filter(|u| challenges::needs_player_download(cache, u))
-        .map(str::to_string);
-    let (results, prefetched) = std::thread::scope(|s| {
-        let prefetch = want_player
-            .as_deref()
-            .map(|u| s.spawn(move || challenges::fetch_player(fetcher, u)));
+    std::thread::scope(|s| {
+        let page_h = s.spawn(|| fetcher.fetch(&page::web_request(&watch_url)));
+        let early = challenges::fetch_iframe_player_id(fetcher)
+            .filter(|id| challenges::needs_download_for_id(cache, id))
+            .map(|id| {
+                let url = challenges::player_url_for_id(&id);
+                (id, s.spawn(move || challenges::fetch_player(fetcher, &url)))
+            });
+        let resp = page_h
+            .join()
+            .unwrap_or_else(|_| Err(Error::Network("page thread panicked".into())))?;
+        if resp.status >= 400 && resp.status != 429 {
+            return Err(Error::Http { status: resp.status, url: watch_url.clone() });
+        }
+        let page = page::parse_watch_page(&resp.text());
+        let page_id = page.player_url.as_deref().and_then(ids::player_id);
+        let early_is_ours = early.as_ref().is_some_and(|(id, _)| Some(id) == page_id.as_ref());
+        let own = (!early_is_ours)
+            .then(|| page.player_url.clone())
+            .flatten()
+            .filter(|u| challenges::needs_player_download(cache, u))
+            .map(|u| s.spawn(move || challenges::fetch_player(fetcher, &u)));
         let results = fetch_clients(fetcher, clients::STREAM_CLIENTS, video_id, &page);
-        (results, prefetch.and_then(|h| h.join().ok().flatten()))
-    });
+        let prefetched = if early_is_ours {
+            early.and_then(|(_, h)| h.join().ok().flatten())
+        } else {
+            own.and_then(|h| h.join().ok().flatten())
+        };
+        Ok(FirstRound { page, results, prefetched })
+    })
+}
+
+/// The yt-dlp flow: watch page, then the player API per client.
+fn full_path(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Result<Info> {
+    let FirstRound { page, results, prefetched } = first_round(fetcher, video_id, cache)?;
     let mut responses: Vec<ClientResponse> = Vec::new();
     let mut first_error = None;
     for (client, result) in results {
@@ -183,6 +323,7 @@ pub fn extract_video(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Re
     if formats.is_empty() {
         return Err(player::playability_error(video_id, &metadata_sources));
     }
+    store_session(cache, &page);
     Ok(assemble(video_id, &metadata_sources, formats))
 }
 

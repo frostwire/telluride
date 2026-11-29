@@ -22,9 +22,9 @@ pub struct TwitchClips;
 pub static EXTRACTOR: TwitchClips = TwitchClips;
 
 const KEY: &str = "TwitchClips";
-const CLIENT_ID: &str = "ue6666qo983tsx6so1t0vnawi233wa";
+pub const CLIENT_ID: &str = "ue6666qo983tsx6so1t0vnawi233wa";
 const SHARE_CLIP_HASH: &str = "2db6a3b20eabf510bd3cf465ae2408834b59eb6b8af89ca73ab1486cacecfb63";
-const GQL: &str = "https://gql.twitch.tv/gql";
+pub const GQL: &str = "https://gql.twitch.tv/gql";
 
 /// The clip slug, per yt-dlp's `_VALID_URL`.
 pub fn clip_slug(url: &Url) -> Option<String> {

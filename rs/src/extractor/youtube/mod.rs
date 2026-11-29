@@ -203,7 +203,11 @@ fn fast_path(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Option<Inf
         player_url: Some(challenges::player_url_for_id(&player_id)),
         ..page::WatchPage::default()
     };
-    let wanted = [clients::TV_SAMSUNG, clients::VISIONOS, clients::WEB];
+    let wanted: Vec<Client> = clients::STREAM_CLIENTS
+        .iter()
+        .copied()
+        .chain([clients::WEB])
+        .collect();
     let results = fetch_clients(fetcher, &wanted, video_id, &page);
     let mut responses = Vec::new();
     let mut web = None;
@@ -357,7 +361,61 @@ fn build(
         (Some(url), false) => challenges::solve(fetcher, cache, url, prefetched, &needs),
         _ => formats::Solved::default(),
     };
-    formats::build_formats(responses, &solved, duration)
+    let built = formats::build_formats(responses, &solved, duration);
+    drop_unreachable_extras(fetcher, built)
+}
+
+/// `tv_samsung` URLs answer 403 for about 2.5 s after the player call that
+/// minted them; `visionos` URLs work at once (measured, with and without the
+/// client headers). Almost every `tv_samsung` format is a duplicate that
+/// `visionos` already supplies and loses the dedupe, so this only matters when
+/// `tv_samsung` offers a *taller* video than `visionos` does: the downloader
+/// would pick it as "best" and fail instantly. In that case wait for it to
+/// come alive, and drop those formats if it never does.
+fn drop_unreachable_extras(
+    fetcher: &dyn Fetcher,
+    formats: Vec<crate::model::Format>,
+) -> Vec<crate::model::Format> {
+    let is_tv = |f: &crate::model::Format| {
+        formats::query_value(&f.url, "c").as_deref() == Some("TVHTML5")
+    };
+    let other_best = formats
+        .iter()
+        .filter(|f| f.has_video() && !is_tv(f))
+        .filter_map(|f| f.height)
+        .max()
+        .unwrap_or(0);
+    let tallest_extra = formats
+        .iter()
+        .filter(|f| is_tv(f) && f.has_video() && f.height.unwrap_or(0) > other_best)
+        .max_by_key(|f| f.height);
+    let Some(probe) = tallest_extra else {
+        return formats;
+    };
+    if wait_until_reachable(fetcher, &probe.url) {
+        return formats;
+    }
+    formats
+        .into_iter()
+        .filter(|f| !(is_tv(f) && f.has_video() && f.height.unwrap_or(0) > other_best))
+        .collect()
+}
+
+/// Polls `url` with a one-byte `Range` request for up to ~3 s while it answers 403.
+fn wait_until_reachable(fetcher: &dyn Fetcher, url: &str) -> bool {
+    for attempt in 0..6 {
+        let req = crate::http::Request::get(url).header("Range", "bytes=0-0");
+        match fetcher.open(&req) {
+            Ok(stream) if matches!(stream.status, 200 | 206) => return true,
+            Ok(stream) if stream.status != 403 => return false,
+            Err(_) => return false,
+            Ok(_) => {}
+        }
+        if attempt < 5 {
+            std::thread::sleep(std::time::Duration::from_millis(600));
+        }
+    }
+    false
 }
 
 fn first_string(sources: &[&Value], ptr: &str) -> Option<String> {

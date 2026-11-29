@@ -873,3 +873,90 @@ mod fast {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+// ---- client ordering and unreachable tv_samsung extras ---------------------------
+
+fn tall_tv_response() -> String {
+    json!({"playabilityStatus": {"status": "OK"}, "streamingData": {"adaptiveFormats": [{
+        "itag": 401, "url": "https://rr9.googlevideo.com/videoplayback?itag=401&c=TVHTML5&sig=x",
+        "mimeType": "video/mp4; codecs=\"av01.0.12M.08\"", "height": 2160, "width": 3840, "contentLength": "1000"}]}})
+    .to_string()
+}
+
+fn with_tall_tv(tv_status: u16) -> RouteFetcher {
+    RouteFetcher::new()
+        .get("/watch?v=", 200, "<html></html>")
+        .post("/youtubei/v1/player", "TVHTML5", 200, tall_tv_response())
+        .post(
+            "/youtubei/v1/player",
+            "VISIONOS",
+            200,
+            fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+        )
+        .get("rr9.googlevideo.com", tv_status, "x")
+}
+
+#[test]
+fn test_visionos_wins_duplicate_streams_because_it_is_listed_first() {
+    let f = full_fetcher();
+    let (cache, dir) = temp_cache("order");
+    let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+    // Both recorded clients offer 133, 134, 140, 251...; the kept URL is visionos'.
+    for id in ["133", "134", "140", "251", "160"] {
+        let fmt = info.formats.iter().find(|f| f.format_id == id).unwrap();
+        assert!(fmt.url.contains("c=VISIONOS"), "{id}: {}", fmt.url);
+    }
+    let tv_only: Vec<&str> = info
+        .formats
+        .iter()
+        .filter(|f| f.url.contains("c=TVHTML5"))
+        .map(|f| f.format_id.as_str())
+        .collect();
+    assert_eq!(
+        tv_only,
+        ["18"],
+        "only the muxed stream is unique to tv_samsung"
+    );
+    assert_eq!(
+        telluride::extractor::youtube::clients::STREAM_CLIENTS[0].name,
+        "visionos"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_a_taller_tv_format_is_kept_once_it_answers() {
+    let info = extract_video(&with_tall_tv(206), VIDEO_ID, &Cache::disabled()).unwrap();
+    assert!(info
+        .formats
+        .iter()
+        .any(|f| f.format_id == "401" && f.height == Some(2160)));
+}
+
+#[test]
+fn test_a_taller_tv_format_that_keeps_answering_403_is_dropped_so_best_is_downloadable() {
+    let f = with_tall_tv(403);
+    let t = std::time::Instant::now();
+    let info = extract_video(&f, VIDEO_ID, &Cache::disabled()).unwrap();
+    assert!(info.formats.iter().all(|f| f.format_id != "401"));
+    assert!(!info.formats.is_empty(), "the visionos formats stay");
+    assert_eq!(
+        f.urls().iter().filter(|u| u.contains("rr9.")).count(),
+        6,
+        "polled for ~3 s"
+    );
+    assert!(t.elapsed() >= std::time::Duration::from_secs(2));
+}
+
+#[test]
+fn test_a_tv_format_that_is_not_taller_costs_no_probe() {
+    let f = full_fetcher();
+    let _ = extract_video(&f, VIDEO_ID, &Cache::disabled()).unwrap();
+    assert!(
+        f.urls()
+            .iter()
+            .all(|u| !u.contains("googlevideo.com/videoplayback")),
+        "no media request: {:?}",
+        f.urls()
+    );
+}

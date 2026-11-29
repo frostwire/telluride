@@ -143,3 +143,44 @@ fn test_live_playlist_and_search_return_entries() {
     .unwrap();
     assert_eq!(p.entries.len(), 50);
 }
+
+/// The first 64 KiB, with `Range` and the format's own headers, of every
+/// stream the default selection (`bestvideo*+bestaudio/best`) would download.
+fn assert_default_selection_downloads(url: &str) {
+    use telluride::download::select::{choose, Plan};
+    let f = UreqFetcher::new(false);
+    let info = extract_video(&ctx(&f), url).unwrap_or_else(|e| panic!("{url}: {e}"));
+    let streams = match choose(&info, true).expect("a plan") {
+        Plan::Single(s) => vec![*s],
+        Plan::Merge { video, audio, .. } => vec![*video, *audio],
+    };
+    for s in streams {
+        let mut req = Request::get(&s.url).header("Range", "bytes=0-65535");
+        for (k, v) in &s.http_headers {
+            req = req.header(k, v);
+        }
+        let resp = f.fetch(&req).expect("media request");
+        assert!(
+            matches!(resp.status, 200 | 206),
+            "{url}: format {} HTTP {}",
+            s.format_id,
+            resp.status
+        );
+        assert_eq!(resp.body.len(), 65536, "{url}: format {}", s.format_id);
+    }
+}
+
+#[test]
+#[ignore = "live network"]
+fn test_live_default_selection_downloads_for_three_videos_cold_and_warm() {
+    let dir = std::env::temp_dir().join(format!("telluride-live-sel-{}", std::process::id()));
+    std::env::set_var("TELLURIDE_CACHE_DIR", &dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    for pass in ["cold", "warm"] {
+        for id in ["jNQXAC9IVRw", "dQw4w9WgXcQ", "9bZkp7q19f0"] {
+            eprintln!("{pass} {id}");
+            assert_default_selection_downloads(&format!("https://www.youtube.com/watch?v={id}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

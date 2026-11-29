@@ -208,3 +208,20 @@ fn test_rumble_live() {
     );
     assert!(i.formats.iter().any(|f| f.height == Some(1080)));
 }
+
+#[test]
+fn test_rumble_hls_master_is_expanded_into_renditions() {
+    let body =
+        r#"{"title":"T","ua":{"hls":{"auto":{"url":"https://c.example/x.m3u8","meta":{}}}}}"#;
+    let f = MockFetcher::new().page(API, body).page(
+        "https://c.example/x.m3u8",
+        &fixture("formats/mux_bbb_master.m3u8"),
+    );
+    let i = video(&f, "https://rumble.com/embed/v2e7kjc/").unwrap();
+    assert!(i.formats.len() > 1);
+    assert!(i.formats.iter().all(|f| f.format_id.starts_with("hls")));
+    assert!(
+        i.formats.last().unwrap().height.is_some(),
+        "the best rendition sorts last"
+    );
+}

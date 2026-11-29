@@ -5,7 +5,7 @@
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
 use crate::html;
-use crate::http::{get_ok, Request};
+use crate::http::{get_ok, Fetcher, Request};
 use crate::model::{Extracted, Format, NO_CODEC};
 use crate::scrape::{
     f64_at, finish, format_from_url, get_json, json_get, new_info, str_at, u32_at, u64_at,
@@ -53,7 +53,15 @@ pub fn embed_id_from_page(page: &str) -> Option<String> {
     play.captures(page).map(|c| c[1].to_string())
 }
 
-fn push_format(out: &mut Vec<Format>, kind: &str, info: &Value, height_hint: Option<&str>, fps: Option<f64>) {
+fn push_format(
+    fetcher: &dyn Fetcher,
+    out: &mut Vec<Format>,
+    kind: &str,
+    info: &Value,
+    height_hint: Option<&str>,
+    fps: Option<f64>,
+    live: bool,
+) {
     let Some(url) = str_at(info, &["url"]).and_then(|u| url_or_none(&u)) else {
         return;
     };
@@ -63,7 +71,7 @@ fn push_format(out: &mut Vec<Format>, kind: &str, info: &Value, height_hint: Opt
     let meta = info.get("meta").cloned().unwrap_or(Value::Null);
     let height = u32_at(&meta, &["h"]).or_else(|| height_hint.and_then(|h| h.parse().ok()));
     if kind == "hls" {
-        out.push(format_from_url("hls", &url));
+        out.extend(crate::scrape::hls_formats(fetcher, &url, "hls", live));
         return;
     }
     let id = match height {
@@ -88,8 +96,9 @@ fn push_format(out: &mut Vec<Format>, kind: &str, info: &Value, height_hint: Opt
     out.push(f);
 }
 
-fn formats_of(video: &Value) -> Vec<Format> {
+fn formats_of(fetcher: &dyn Fetcher, video: &Value) -> Vec<Format> {
     let fps = f64_at(video, &["fps"]);
+    let live = u64_at(video, &["live"]) == Some(2);
     let mut out = Vec::new();
     let Some(ua) = video.get("ua").and_then(Value::as_object) else {
         return out;
@@ -98,10 +107,10 @@ fn formats_of(video: &Value) -> Vec<Format> {
         match group {
             Value::Object(by_height) => by_height
                 .iter()
-                .for_each(|(h, info)| push_format(&mut out, kind, info, Some(h), fps)),
+                .for_each(|(h, info)| push_format(fetcher, &mut out, kind, info, Some(h), fps, live)),
             Value::Array(items) => items
                 .iter()
-                .for_each(|info| push_format(&mut out, kind, info, None, fps)),
+                .for_each(|info| push_format(fetcher, &mut out, kind, info, None, fps, live)),
             _ => {}
         }
     }
@@ -134,7 +143,7 @@ impl Extractor for Rumble {
             .map(|t| html_unescape(&t).into_owned())
             .ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
         let mut info = new_info("rumble", KEY, &embed_id, &title, &url.to_string());
-        info.formats = formats_of(&video);
+        info.formats = formats_of(ctx.fetcher, &video);
         info.thumbnail = json_get(&video, &["t", "0"])
             .and_then(|t| str_at(t, &["i"]))
             .or_else(|| str_at(&video, &["i"]))

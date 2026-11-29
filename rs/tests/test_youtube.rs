@@ -36,6 +36,7 @@ fn message(e: &Error) -> String {
 
 // ---- happy path --------------------------------------------------------------
 
+#[cfg(feature = "js")]
 #[test]
 fn test_watch_extraction_returns_metadata_and_solved_formats() {
     let (cache, dir) = temp_cache("happy");
@@ -88,6 +89,7 @@ fn test_watch_extraction_returns_metadata_and_solved_formats() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[cfg(feature = "js")]
 #[test]
 fn test_second_run_uses_the_cache_and_downloads_no_player() {
     let (cache, dir) = temp_cache("warm");
@@ -103,6 +105,7 @@ fn test_second_run_uses_the_cache_and_downloads_no_player() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[cfg(feature = "js")]
 #[test]
 fn test_cached_answers_alone_need_no_javascript_at_all() {
     let (cache, dir) = temp_cache("answers");
@@ -115,6 +118,7 @@ fn test_cached_answers_alone_need_no_javascript_at_all() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[cfg(feature = "js")]
 #[test]
 fn test_a_new_video_on_the_same_player_reuses_the_preprocessed_player() {
     let (cache, dir) = temp_cache("preprocessed");
@@ -244,6 +248,7 @@ fn test_player_download_failure_is_not_fatal() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[cfg(feature = "js")]
 #[test]
 fn test_player_variants_are_tried_when_the_first_fails() {
     let (cache, dir) = temp_cache("variants");
@@ -621,4 +626,21 @@ fn test_plain_unavailable_videos_do_not_burn_extra_requests() {
     let f = both_clients(fixture("youtube/player_error_unavailable.json"));
     let _ = extract_err(&f);
     assert_eq!(player_posts(&f), 2);
+}
+
+#[cfg(not(feature = "js"))]
+#[test]
+fn test_without_the_js_feature_only_challenge_free_formats_are_returned() {
+    let f = full_fetcher();
+    let info = extract_video(&f, VIDEO_ID, &Cache::disabled()).unwrap();
+    assert!(
+        info.formats.iter().all(|f| f.format_id != "18"),
+        "tv_samsung URLs need the solver"
+    );
+    assert!(info.formats.iter().any(|f| f.format_id == "251"));
+    assert_eq!(
+        player_downloads(&f),
+        0,
+        "nothing downloads a player without a solver"
+    );
 }

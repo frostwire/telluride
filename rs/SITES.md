@@ -11,14 +11,14 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 1 | YouTube (`youtube.com`) | `youtube/*.py` | 10 | C | L | m3u8,mpd | owned by the youtube worker (player JS challenge, PO tokens) |
 | 2 | Vimeo (`vimeo.com`) | `vimeo.py` | 82 | B | M | m3u8,mpd | player config JSON; progressive + HLS; batch 1; **PORTED batch 1: rs/src/extractor/vimeo** |
 | 3 | Dailymotion (`dailymotion.com`) | `dailymotion.py` | 444 | B | M | m3u8 | metadata API + HLS master; batch 1 |
-| 4 | SoundCloud (`soundcloud.com`) | `soundcloud.py` | 190 | B | M | m3u8 | api-v2 + client_id scraped from site JS; batch 1 |
+| 4 | SoundCloud (`soundcloud.com`) | `soundcloud.py` | 190 | B | M | m3u8 | api-v2 + client_id scraped from site JS; batch 1; **PORTED batch 1: rs/src/extractor/soundcloud** |
 | 5 | Bandcamp (`bandcamp.com`) | `bandcamp.py` | 703 | A | M | - | data-tralbum JSON in the page; batch 1; **PORTED batch 1: rs/src/extractor/bandcamp** |
 | 6 | X / Twitter (`x.com`) | `twitter.py` | 45 | E | L | m3u8 | guest token + GraphQL, rotating query ids |
 | 7 | Facebook (`facebook.com`) | `facebook.py` | 4 | E | L | mpd | public videos only; fragile |
 | 8 | Instagram (`instagram.com`) | `instagram.py` | 13 | E | L | mpd | web API needs session for most content |
 | 9 | TikTok (`tiktok.com`) | `tiktok.py` | 64 | E | L | - | anti-bot, signed API |
 | 10 | Reddit (`reddit.com`) | `reddit.py` | 112 | B | M | m3u8,mpd | post JSON + v.redd.it DASH; batch 1 |
-| 11 | Twitch (`twitch.tv`) | `twitch.py` | 233 | B | L | m3u8 | GraphQL access tokens, usher HLS; clips are class B; **PORTED batch 1: rs/src/extractor/twitch_clips (clips only)** |
+| 11 | Twitch (`twitch.tv`) | `twitch.py` | 233 | B | L | m3u8 | GraphQL access tokens, usher HLS; clips are class B; **PORTED batch 1: rs/src/extractor/twitch_clips + twitch_vod** |
 | 12 | Bilibili (`bilibili.com`) | `bilibili.py` | 352 | B | L | - | playurl API with WBI signing |
 | 13 | Streamable (`streamable.com`) | `streamable.py` | 5183 | B | S | - | public JSON API; batch 1; **PORTED batch 1: rs/src/extractor/streamable** |
 | 14 | Imgur (`imgur.com`) | `imgur.py` | 806 | A | S | m3u8 | page meta + JSON; batch 1; **PORTED batch 1: rs/src/extractor/imgur** |
@@ -27,7 +27,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 17 | Rumble (`rumble.com`) | `rumble.py` | 2623 | B | M | - | embedJS API; batch 1; **PORTED batch 1: rs/src/extractor/rumble** |
 | 18 | Odysee / LBRY (`odysee.com`) | `lbry.py` | 9614 | B | M | m3u8 | JSON-RPC resolve + stream urls |
 | 19 | BitChute (`bitchute.com`) | `bitchute.py` | 7485 | A | S | - | page scrape; batch 1; **PORTED batch 1: rs/src/extractor/bitchute** |
-| 20 | PeerTube (`joinpeertube.org`) | `peertube.py` | 28844 | B | M | m3u8 | instance API (many hosts, tail of known hosts) |
+| 20 | PeerTube (`joinpeertube.org`) | `peertube.py` | 28844 | B | M | m3u8 | instance API (many hosts, tail of known hosts); **PORTED batch 1: rs/src/extractor/peertube** |
 | 21 | VK (`vk.com`) | `vk.py` | 165 | C | M | m3u8 | needs cookies for most; public videos via al_video |
 | 22 | OK.ru (`ok.ru`) | `odnoklassniki.py` | 353 | A | S | m3u8 | data-options JSON; batch 1; **PORTED batch 1: rs/src/extractor/okru** |
 | 23 | Niconico (`nicovideo.jp`) | `niconico.py` | 3151 | C | L | m3u8 | login for many; domand HLS |
@@ -35,7 +35,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 25 | RedGifs (`redgifs.com`) | `redgifs.py` | 6520 | B | S | m3u8 | public API with temporary token; batch 1 candidate |
 | 26 | Coub (`coub.com`) | `coub.py` | 10221 | B | S | - | coub API; batch 1; **PORTED batch 1: rs/src/extractor/coub** |
 | 27 | Tumblr (`tumblr.com`) | `tumblr.py` | 149 | A | M | - | player iframe/og; some need login |
-| 28 | Flickr (`flickr.com`) | `flickr.py` | 180 | B | S | - | API key from page |
+| 28 | Flickr (`flickr.com`) | `flickr.py` | 180 | B | S | - | API key from page; **PORTED batch 1: rs/src/extractor/flickr** |
 | 29 | Audiomack (`audiomack.com`) | `audiomack.py` | 4723 | B | S | - | OAuth1-signed API; batch 1 candidate |
 | 30 | Kick (`kick.com`) | `kick.py` | 685 | B | M | m3u8 | clip/VOD API behind Cloudflare |
 | 31 | TED (`ted.com`) | `ted.py` | 849 | A | M | m3u8 | page __NEXT_DATA__; batch 1 candidate; **PORTED batch 1: rs/src/extractor/ted** |
@@ -46,7 +46,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 36 | Dumpert (`dumpert.nl`) | `dumpert.py` | 42697 | B | S | m3u8 | api |
 | 37 | Naver (`naver.com`) | `naver.py` | 348 | B | M | m3u8 | public videos |
 | 38 | Loom (`loom.com`) | `loom.py` | 2779 | B | S | m3u8 | GraphQL |
-| 39 | Pinterest (`pinterest.com`) | `pinterest.py` | 54 | B | S | m3u8 | pin API |
+| 39 | Pinterest (`pinterest.com`) | `pinterest.py` | 54 | B | S | m3u8 | pin API; **PORTED batch 1: rs/src/extractor/pinterest** |
 | 40 | LinkedIn (`linkedin.com`) | `linkedin.py` | 16 | E | M | m3u8 | public posts need page scrape; login walls |
 | 41 | Medal.tv (`medal.tv`) | `medaltv.py` | 2043 | A | S | - | page scrape; **PORTED batch 1: rs/src/extractor/medal** |
 | 42 | Newgrounds (`newgrounds.com`) | `newgrounds.py` | 4740 | B | M | - | json api |
@@ -55,7 +55,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 45 | JW Player embeds (`jwplayer.com`) | `jwplatform.py` | 2294 | B | S | m3u8 | embeds on many sites |
 | 46 | Apple Podcasts (`podcasts.apple.com`) | `applepodcasts.py` |  | A | S | - | public rss/page |
 | 47 | Acast (`acast.com`) | `acast.py` | 4701 | B | S | - | api |
-| 48 | Audioboom (`audioboom.com`) | `audioboom.py` | 16279 | A | S | - | page |
+| 48 | Audioboom (`audioboom.com`) | `audioboom.py` | 16279 | A | S | - | page; **PORTED batch 1: rs/src/extractor/audioboom** |
 | 49 | Libsyn (`libsyn.com`) | `libsyn.py` | 3100 | A | S | - | page |
 | 50 | Likee (`likee.video`) | `likee.py` | 6899 | B | S | - | api |
 | 51 | Snapchat (`snapchat.com`) | `snapchat.py` | 171 | A | S | - | spotlight pages |
@@ -75,7 +75,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 65 | theguardian (`theguardian.com`) | `theguardian.py` | 191 | A | S | - |  |
 | 66 | ebay (`ebay.com`) | `ebay.py` | 197 | D | S | m3u8,mpd |  |
 | 67 | unity (`unity3d.com`) | `unity.py` | 199 | A | S | - |  |
-| 68 | wikimedia (`wikimedia.org`) | `wikimedia.py` | 203 | B | S | - |  |
+| 68 | wikimedia (`wikimedia.org`) | `wikimedia.py` | 203 | B | S | - | **PORTED batch 1: rs/src/extractor/wikimedia** |
 | 69 | bbc (`bbc.com`) | `bbc.py` | 214 | B | L | m3u8,mpd |  |
 | 70 | theweatherchannel (`weather.com`) | `theweatherchannel.py` | 224 | B | S | m3u8 |  |
 | 71 | mit (`mit.edu`) | `mit.py` | 235 | A | S | - |  |
@@ -130,7 +130,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 120 | kickstarter (`kickstarter.com`) | `kickstarter.py` | 1154 | A | S | - |  |
 | 121 | tbsjp (`tbs.co.jp`) | `tbsjp.py` | 1157 | A | M | - |  |
 | 122 | spankbang (`spankbang.com`) | `spankbang.py` | 1217 | B | M | m3u8,mpd | adult site, deprioritized |
-| 123 | rutube (`rutube.ru`) | `rutube.py` | 1233 | B | L | m3u8 |  |
+| 123 | rutube (`rutube.ru`) | `rutube.py` | 1233 | B | L | m3u8 | **PORTED batch 1: rs/src/extractor/rutube** |
 | 124 | kakao (`kakao.com`) | `kakao.py` | 1256 | B | M | - |  |
 | 125 | youporn (`youporn.com`) | `youporn.py` | 1279 | B | L | m3u8 | adult site, deprioritized |
 | 126 | ndtv (`ndtv.com`) | `ndtv.py` | 1284 | A | S | - |  |
@@ -203,7 +203,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 193 | radiofrance (`radiofrance.fr`) | `radiofrance.py` | 4061 | B | L | m3u8 |  |
 | 194 | thestar (`thestar.com`) | `thestar.py` | 4095 | D | S | m3u8 |  |
 | 195 | skyit (`sky.it`) | `skyit.py` | 4208 | B | M | m3u8 |  |
-| 196 | spreaker (`spreaker.com`) | `spreaker.py` | 4388 | B | M | - |  |
+| 196 | spreaker (`spreaker.com`) | `spreaker.py` | 4388 | B | M | - | **PORTED batch 1: rs/src/extractor/spreaker** |
 | 197 | huya (`huya.com`) | `huya.py` | 4454 | B | M | m3u8 |  |
 | 198 | kompas (`kompas.com`) | `kompas.py` | 4511 | A | S | - |  |
 | 199 | vrt (`vrt.be`) | `vrt.py` | 4657 | B | L | m3u8,mpd | login paths exist |
@@ -237,7 +237,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 227 | megaphone (`megaphone.fm`) | `megaphone.py` | 5887 | A | S | - |  |
 | 228 | skylinewebcams (`skylinewebcams.com`) | `skylinewebcams.py` | 5895 | D | S | m3u8 |  |
 | 229 | cgtn (`cgtn.com`) | `cgtn.py` | 5899 | D | S | m3u8 |  |
-| 230 | bandlab (`bandlab.com`) | `bandlab.py` | 5941 | B | M | - |  |
+| 230 | bandlab (`bandlab.com`) | `bandlab.py` | 5941 | B | M | - | **PORTED batch 1: rs/src/extractor/bandlab** |
 | 231 | epoch (`theepochtimes.com`) | `epoch.py` | 6032 | D | S | m3u8 |  |
 | 232 | firsttv (`1tv.ru`) | `firsttv.py` | 6111 | B | M | m3u8,mpd |  |
 | 233 | camsoda (`camsoda.com`) | `camsoda.py` | 6176 | B | S | m3u8 |  |
@@ -255,10 +255,10 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 245 | matchtv (`matchtv.ru`) | `matchtv.py` | 6873 | D | S | m3u8 |  |
 | 246 | videa (`videa.hu`) | `videa.py` | 7022 | A | M | - |  |
 | 247 | beatport (`beatport.com`) | `beatport.py` | 7044 | A | S | - |  |
-| 248 | simplecast (`simplecast.com`) | `simplecast.py` | 7216 | B | M | - |  |
+| 248 | simplecast (`simplecast.com`) | `simplecast.py` | 7216 | B | M | - | **PORTED batch 1: rs/src/extractor/simplecast** |
 | 249 | museai (`muse.ai`) | `museai.py` | 7230 | D | S | m3u8,mpd |  |
 | 250 | gopro (`gopro.com`) | `gopro.py` | 7377 | B | S | - |  |
-| 251 | vidyard (`vidyard.com`) | `vidyard.py` | 7413 | B | M | m3u8 |  |
+| 251 | vidyard (`vidyard.com`) | `vidyard.py` | 7413 | B | M | m3u8 | **PORTED batch 1: rs/src/extractor/vidyard** |
 | 252 | twitcasting (`twitcasting.tv`) | `twitcasting.py` | 7414 | B | M | m3u8 | login paths exist |
 | 253 | yandexdisk (`yadi.sk`) | `yandexdisk.py` | 7564 | B | S | m3u8 |  |
 | 254 | tube8 (`tube8.com`) | `tube8.py` | 7625 | C | M | - | adult site, deprioritized |
@@ -349,7 +349,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 339 | thisoldhouse (`thisoldhouse.com`) | `thisoldhouse.py` | 17277 | C | M | - | login paths exist |
 | 340 | polskieradio (`polskieradio.pl`) | `polskieradio.py` | 17668 | B | L | m3u8,mpd |  |
 | 341 | arnes (`arnes.si`) | `arnes.py` | 17719 | B | S | - |  |
-| 342 | jamendo (`jamendo.com`) | `jamendo.py` | 17737 | B | M | - |  |
+| 342 | jamendo (`jamendo.com`) | `jamendo.py` | 17737 | B | M | - | **PORTED batch 1: rs/src/extractor/jamendo** |
 | 343 | iprima (`iprima.cz`) | `iprima.py` | 17787 | B | M | m3u8,mpd | login paths exist |
 | 344 | nick (`nick.com`) | `nick.py` | 17804 | D | S | m3u8 |  |
 | 345 | clipchamp (`clipchamp.com`) | `clipchamp.py` | 17867 | D | S | m3u8,mpd |  |
@@ -403,7 +403,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 393 | hearthisat (`hearthis.at`) | `hearthisat.py` | 26618 | B | S | - |  |
 | 394 | fczenit (`fc-zenit.ru`) | `fczenit.py` | 26758 | B | S | - |  |
 | 395 | internazionale (`internazionale.it`) | `internazionale.py` | 26838 | D | S | m3u8,mpd |  |
-| 396 | vocaroo (`vocaroo.com`) | `vocaroo.py` | 27084 | A | S | - |  |
+| 396 | vocaroo (`vocaroo.com`) | `vocaroo.py` | 27084 | A | S | - | **PORTED batch 1: rs/src/extractor/vocaroo** |
 | 397 | telemundo (`telemundo.com`) | `telemundo.py` | 27738 | D | S | m3u8 |  |
 | 398 | startrek (`startrek.com`) | `startrek.py` | 27874 | A | S | - |  |
 | 399 | vtv (`vtv.vn`) | `vtv.py` | 29135 | D | S | m3u8 |  |
@@ -483,7 +483,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 473 | umg (`universal-music.de`) | `umg.py` | 60559 | D | S | m3u8 |  |
 | 474 | whowatch (`whowatch.tv`) | `whowatch.py` | 60870 | B | S | m3u8 |  |
 | 475 | damtomo (`clubdam.com`) | `damtomo.py` | 61131 | D | S | m3u8 |  |
-| 476 | audius (`audius.co`) | `audius.py` | 62508 | B | M | - |  |
+| 476 | audius (`audius.co`) | `audius.py` | 62508 | B | M | - | **PORTED batch 1: rs/src/extractor/audius** |
 | 477 | goodgame (`goodgame.ru`) | `goodgame.py` | 62961 | B | S | m3u8 |  |
 | 478 | godtube (`godtube.com`) | `godtube.py` | 64373 | A | S | - |  |
 | 479 | nubilesporn (`nubiles-porn.com`) | `nubilesporn.py` | 64416 | A | S | - | adult site, deprioritized |
@@ -626,7 +626,32 @@ Checked and **not** ported in batch 1 because they do not work from a plain clie
 
 APIs that sit behind Cloudflare and reject browser User-Agents without a browser TLS fingerprint (Rumble embedJS, Mixcloud GraphQL) are called with `User-Agent: Telluride/49`, which works where Python yt-dlp currently gets 403.
 
-## Batch 2 queue (in order)
+## Batch 2 status (2026-11-29)
+
+Also landed: soundcloud (tracks, sets), peertube (videos, channels, accounts, playlists; 1290 instances), flickr, pinterest, rutube, twitch_vod (VODs, channel video lists), wikimedia, vidyard, jamendo, audius (tracks, playlists, profiles), bandlab, audioboom, spreaker (episodes, shows), simplecast, vocaroo. HLS/DASH manifests are expanded with `formats::m3u8/mpd` everywhere yt-dlp does.
+
+Checked and not ported in batch 2 (reproduced with Python yt-dlp where noted):
+
+| Site | Why |
+|---|---|
+| Dailymotion | the HLS master answers 403 to plain clients; yt-dlp works around it with randomised browser headers or TLS impersonation, which is bot-detection evasion we do not copy |
+| Bilibili | needs request signing plus synthetic browser-fingerprint parameters (`dm_img_*`) and MD5; skipped for the same reason |
+| Reddit | 403 without a browser session (yt-dlp too) |
+| Odysee / LBRY | the `get` API call times out from this network (yt-dlp too) |
+| Kick, Tumblr, Newgrounds, Gettr, Naver | 403, 404 or changed pages in yt-dlp's own live check |
+| RedGifs | works, but adult-only; deprioritised on policy |
+| Loom, Dropbox, CNN | need session POSTs, protobuf-style page decoding or per-request tokens; queued |
+| Telegram, IMDb, Audiomack, 9GAG, Wistia, Dumpert, Likee | yt-dlp's own live check failed or Cloudflare |
+
+## Batch 3 queue (in order)
+
+1. Loom, Dropbox, CNN, Vevo-like publisher embeds (JW Player, Brightcove, Wistia once Wistia answers again)
+2. Libsyn embeds, Reverbnation, hearthis.at, Acast, Megaphone (audio hosts FrostWire users meet)
+3. Kick and Tumblr once their pages answer plain clients again
+4. YouTube-adjacent aggregators (Invidious/Piped instances) only if the maintainer wants them
+5. TikTok, Instagram, Facebook, X/Twitter stay last (class E)
+
+## Batch 2 queue (kept for the record)
 
 1. Dailymotion, SoundCloud, Reddit (needs cookies) once `formats::m3u8`/`mpd` are in `telluride-rs`; then expand the manifest-only formats of vimeo, ted, bluesky, medal, okru, mixcloud, rumble to real renditions
 2. Twitch VODs and live (GraphQL access token + usher HLS)

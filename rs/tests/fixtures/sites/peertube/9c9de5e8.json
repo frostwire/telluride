@@ -1,0 +1,83 @@
+{
+ "name": "What is PeerTube?",
+ "uuid": "9c9de5e8-0a1e-484a-b099-e80766180a6d",
+ "description": "**[Want to help to translate this video?](https://weblate.framasoft.org/projects/what-is-peertube-video/)**\r\n\r\n**Take back the control of your videos! [#JoinPeertube](https://joinpeertube.org)**\r\n*A decentralized video hosting network, based on free/libre software!*\r\n\r\n**Animation Produced by:** [LILA](https://libreart.info) - [ZeMarmot Team](https://film.zemarmot.net)\r\n*Directed by* Aryeom\r\n*Assistant* Jehan\r\n**Licence**: [CC-By-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)\r\n\r\n**Sponsored by** [Framasoft](https://framasoft.org)\r\n\r\n**Music**: [Red Step Forward](http://play.dogmazic.net/song.php?song_id=52491) - CC-By Ken Bushima\r\n\r\n**Movie Clip**: [Caminades 3: Llamigos](http://www.caminandes.com/) CC-By Blender Institute\r\n\r\n**Video sources**: https://gitlab.gnome.org/Jehan/what-is-peertube/",
+ "duration": 113,
+ "views": 149327,
+ "likes": 35,
+ "dislikes": 0,
+ "thumbnailPath": "/lazy-static/thumbnails/2463a64d-561c-4442-9a76-15337b58a4b2.jpg",
+ "publishedAt": "2018-10-01T10:52:46.396Z",
+ "nsfw": false,
+ "tags": [
+  "framasoft",
+  "peertube"
+ ],
+ "category": {
+  "id": 15,
+  "label": "Science & Technology"
+ },
+ "files": [],
+ "account": {
+  "displayName": "Framasoft",
+  "id": 3,
+  "url": "https://framatube.org/accounts/framasoft"
+ },
+ "channel": {
+  "displayName": "A propos de PeerTube",
+  "id": 2215,
+  "url": "https://framatube.org/video-channels/joinpeertube"
+ },
+ "streamingPlaylists": [
+  {
+   "playlistUrl": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/c28d0633-b88d-44c0-a236-e5f40f7e2d35-master.m3u8",
+   "files": [
+    {
+     "fileUrl": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/9c9de5e8-0a1e-484a-b099-e80766180a6d-1080-fragmented.mp4",
+     "size": 16815344,
+     "resolution": {
+      "id": 1080,
+      "label": "1080p"
+     },
+     "fps": 24
+    },
+    {
+     "fileUrl": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/9c9de5e8-0a1e-484a-b099-e80766180a6d-720-fragmented.mp4",
+     "size": 10017104,
+     "resolution": {
+      "id": 720,
+      "label": "720p"
+     },
+     "fps": 24
+    },
+    {
+     "fileUrl": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/9c9de5e8-0a1e-484a-b099-e80766180a6d-480-fragmented.mp4",
+     "size": 6557911,
+     "resolution": {
+      "id": 480,
+      "label": "480p"
+     },
+     "fps": 24
+    },
+    {
+     "fileUrl": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/9c9de5e8-0a1e-484a-b099-e80766180a6d-360-fragmented.mp4",
+     "size": 5166155,
+     "resolution": {
+      "id": 360,
+      "label": "360p"
+     },
+     "fps": 24
+    },
+    {
+     "fileUrl": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/9c9de5e8-0a1e-484a-b099-e80766180a6d-240-fragmented.mp4",
+     "size": 3792049,
+     "resolution": {
+      "id": 240,
+      "label": "240p"
+     },
+     "fps": 24
+    }
+   ]
+  }
+ ]
+}

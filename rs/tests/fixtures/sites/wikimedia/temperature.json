@@ -1,0 +1,86 @@
+{
+ "query": {
+  "pages": {
+   "83227919": {
+    "pageid": 83227919,
+    "title": "File:Die Temperaturkurve der Erde (ZDF, Terra X) 720p HD 50FPS.webm",
+    "videoinfo": [
+     {
+      "timestamp": "2020-08-19T14:54:06Z",
+      "user": "ZDF Terra X Redaktion",
+      "size": 48727669,
+      "width": 1920,
+      "height": 1080,
+      "duration": 45.327,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/d/d7/Die_Temperaturkurve_der_Erde_%28ZDF%2C_Terra_X%29_720p_HD_50FPS.webm?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Die_Temperaturkurve_der_Erde_(ZDF,_Terra_X)_720p_HD_50FPS.webm",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/83227919",
+      "extmetadata": {
+       "ObjectName": {
+        "value": "Die Temperaturkurve der Erde (ZDF, Terra X) 720p HD 50FPS",
+        "source": "mediawiki-metadata"
+       },
+       "ImageDescription": {
+        "value": "<a href=\"//commons.wikimedia.org/wiki/Category:Climate_change\" title=\"Category:Climate change\">Climate change</a>, Temperature in history of <a href=\"//commons.wikimedia.org/wiki/Earth\" title=\"Earth\">Earth</a>, Video of <a href=\"//commons.wikimedia.org/wiki/Category:Terra_X\" title=\"Category:Terra X\">Terra X</a>.",
+        "source": "commons-desc-page"
+       },
+       "UsageTerms": {
+        "value": "Creative Commons Attribution 4.0",
+        "source": "commons-desc-page"
+       },
+       "Categories": {
+        "value": "Files from external sources with reviewed licenses|Global warming graphs|Videos by Terra X with German subtitle file|Videos of 2019|Uploaded with video2commons|Videos by Terra X|Videos by Terra X with English subtitle file|Video display resolution 1920 x 1080|Video display resolution 1280 x 720|Videos by Terra X with German subtitle file checked|Files with closed captioning in British English|Videos by Terra X with Dutch subtitle file|Files with closed captioning in German|Files with closed captioning in Dutch|User:PantheraLeo1359531/WLB|Videos by Terra X in German",
+        "source": "commons-categories",
+        "hidden": ""
+       }
+      },
+      "derivatives": [
+       {
+        "src": "https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d7/Die_Temperaturkurve_der_Erde_%28ZDF%2C_Terra_X%29_720p_HD_50FPS.webm/Die_Temperaturkurve_der_Erde_%28ZDF%2C_Terra_X%29_720p_HD_50FPS.webm.240p.vp9.webm",
+        "type": "video/webm; codecs=\"vp9, opus\"",
+        "transcodekey": "240p.vp9.webm",
+        "width": 426,
+        "height": 240,
+        "bandwidth": 264024
+       },
+       {
+        "src": "https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d7/Die_Temperaturkurve_der_Erde_%28ZDF%2C_Terra_X%29_720p_HD_50FPS.webm/Die_Temperaturkurve_der_Erde_%28ZDF%2C_Terra_X%29_720p_HD_50FPS.webm.360p.mpeg4.mov",
+        "type": "video/quicktime; codecs=\"mp4v\"",
+        "transcodekey": "360p.mpeg4.mov",
+        "width": 640,
+        "height": 360,
+        "bandwidth": 962680
+       },
+       {
+        "src": "https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d7/Die_Temperaturkurve_der_Erde_%28ZDF%2C_Terra_X%29_720p_HD_50FPS.webm/Die_Temperaturkurve_der_Erde_%28ZDF%2C_Terra_X%29_720p_HD_50FPS.webm.480p.vp9.webm",
+        "type": "video/webm; codecs=\"vp9, opus\"",
+        "transcodekey": "480p.vp9.webm",
+        "width": 854,
+        "height": 480,
+        "bandwidth": 584472
+       },
+       {
+        "src": "https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d7/Die_Temperaturkurve_der_Erde_%28ZDF%2C_Terra_X%29_720p_HD_50FPS.webm/Die_Temperaturkurve_der_Erde_%28ZDF%2C_Terra_X%29_720p_HD_50FPS.webm.1080p.vp9.webm",
+        "type": "video/webm; codecs=\"vp9, opus\"",
+        "transcodekey": "1080p.vp9.webm",
+        "width": 1920,
+        "height": 1080,
+        "bandwidth": 2006744
+       }
+      ],
+      "timedtext": [
+       {
+        "src": "https://commons.wikimedia.org/w/api.php?action=timedtext&title=File%3ADie_Temperaturkurve_der_Erde_%28ZDF%2C_Terra_X%29_720p_HD_50FPS.webm&lang=de&trackformat=vtt&origin=%2A",
+        "kind": "subtitles",
+        "type": "text/vtt",
+        "srclang": "de",
+        "dir": "ltr",
+        "label": "Deutsch ‪(de)‬"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

@@ -192,7 +192,7 @@ fn test_bitchute_hls_master_is_expanded_as_live() {
     let i = video(&f, "https://www.bitchute.com/video/x/").unwrap();
     assert!(i.formats.len() > 1);
     assert!(
-        i.formats.iter().all(|f| f.format_id == "hls"),
-        "live playlists keep the bare id"
+        i.formats.iter().all(|f| f.format_id.starts_with("hls")),
+        "live playlists keep the bare id (numbered when repeated)"
     );
 }

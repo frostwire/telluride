@@ -1,0 +1,23 @@
+{
+ "response": {
+  "episode": {
+   "episode_id": 12534508,
+   "title": "EP:15 | Music Marketing (Likes) - Part 2",
+   "duration": 1063420,
+   "published_at": "2017-08-09 03:45:36",
+   "image_url": "https://d3wo5wojvuv7l.cloudfront.net/t_square_limited_160/images.spreaker.com/original/777ce4f96b71b0e1b7c09a5e625210e3.jpg",
+   "image_original_url": "https://d3wo5wojvuv7l.cloudfront.net/images.spreaker.com/original/777ce4f96b71b0e1b7c09a5e625210e3.jpg",
+   "download_url": "https://api.spreaker.com/v2/episodes/12534508/download.mp3",
+   "description": "Marketing Your Music: Part 2 (Likability)\r\n\r\n1. Old School Sampling?!\r\n2. Marketing Your Music: Part 2 (Likability)\r\n3. Today\u2019s tip: Make them like your brand",
+   "slug": "ep-15-music-marketing-likes-part-2",
+   "author_id": 9780658,
+   "show": {
+    "title": "Success With Music | SWM"
+   },
+   "author": {
+    "fullname": "SWM"
+   },
+   "site_url": "https://www.spreaker.com/episode/ep-15-music-marketing-likes-part-2--12534508"
+  }
+ }
+}

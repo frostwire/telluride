@@ -1,0 +1,35 @@
+{
+ "caption": "by juanJn/endermilze 11/12/23",
+ "counters": {
+  "comments": 0,
+  "likes": 2,
+  "plays": 60,
+  "reactions": 2
+ },
+ "createdOn": "2023-12-11T11:33:17Z",
+ "id": "04b37e88dba24967b9dac8eb8567ff39_07d7f906fc96ee11b75e000d3a428fff",
+ "revisionId": "02d7f906-fc96-ee11-b75e-000d3a428fff",
+ "type": "Track",
+ "creator": {
+  "name": "ender milze",
+  "username": "ender_milze"
+ },
+ "track": {
+  "name": "sweet black",
+  "picture": {
+   "adjustedColor": "#2E2E2E",
+   "adjustedColorLValue": 0.3,
+   "color": "#1D1D1D",
+   "isDefault": false,
+   "url": "https://bl-prod-images.azureedge.net/v1.3/tracks/fa082beb-b856-4730-9170-a57e4e32cc2c/"
+  },
+  "sample": {
+   "audioFormat": "m4a",
+   "audioUrl": "https://static.bandlab.com/revisions-formatted/65f01642-55f8-4fe7-9f05-adc083f3deb9/65f01642-55f8-4fe7-9f05-adc083f3deb9.m4a",
+   "duration": 54.63,
+   "status": "Ready",
+   "uploadUrl": null,
+   "waveformUrl": "https://static.bandlab.com/revisions-formatted/65f01642-55f8-4fe7-9f05-adc083f3deb9/65f01642-55f8-4fe7-9f05-adc083f3deb9.json"
+  }
+ }
+}

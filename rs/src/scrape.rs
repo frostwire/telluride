@@ -241,6 +241,70 @@ pub fn text_date(s: &str) -> Option<String> {
     (1..=31).contains(&d).then(|| format!("{y}{m:02}{d:02}"))
 }
 
+/// SHA-1 of `data` as lowercase hex. Some site APIs sign requests with it
+/// (Jamendo's `X-Jam-Call`); it is not used for anything security relevant.
+pub fn sha1_hex(data: &[u8]) -> String {
+    let mut h: [u32; 5] = [
+        0x6745_2301,
+        0xEFCD_AB89,
+        0x98BA_DCFE,
+        0x1032_5476,
+        0xC3D2_E1F0,
+    ];
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&((data.len() as u64).wrapping_mul(8)).to_be_bytes());
+    for block in msg.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for (i, word) in block.chunks_exact(4).enumerate() {
+            w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e] = h;
+        for (i, wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | (!b & d), 0x5A82_7999),
+                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
+                _ => (b ^ c ^ d, 0xCA62_C1D6),
+            };
+            let tmp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(*wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = tmp;
+        }
+        for (hv, v) in h.iter_mut().zip([a, b, c, d, e]) {
+            *hv = hv.wrapping_add(v);
+        }
+    }
+    h.iter().map(|v| format!("{v:08x}")).collect()
+}
+
+/// yt-dlp's `clean_podcast_url`: drops the analytics redirect prefixes
+/// (`chtbl.com/track/...`, `dts.podtrac.com/redirect.mp3/...`, ...) that
+/// podcast hosts put in front of the real media URL.
+pub fn clean_podcast_url(url: &str) -> String {
+    let stripped = crate::re!(
+        r"(?:(?:chtbl\.com/track|media\.blubrry\.com|play\.podtrac\.com|chrt\.fm/track|mgln\.ai/e)(?:/[^/.]+)?|(?:dts|www)\.podtrac\.com/(?:pts/)?redirect\.[0-9a-z]{3,4}|flex\.acast\.com|pd(?:cn\.co|st\.fm)/e|[0-9]\.gum\.fm|pscrb\.fm/rss/p)/"
+    )
+    .replace(url, "");
+    crate::re!(r"^\w+://(\w+://)")
+        .replace(&stripped, "$1")
+        .into_owned()
+}
+
 /// GETs `url` (2xx required) and returns the body as text.
 ///
 /// # Errors
@@ -299,26 +363,60 @@ pub fn format_from_url(format_id: &str, url: &str) -> Format {
 /// itself is offered as one `m3u8_native` format, so the downloader can still
 /// try it; yt-dlp would drop it with a warning.
 pub fn hls_formats(fetcher: &dyn Fetcher, url: &str, id: &str, live: bool) -> Vec<Format> {
+    hls_formats_with(fetcher, url, Some(id), live)
+}
+
+/// [`hls_formats`] with an optional `m3u8_id` (sites such as PeerTube pass
+/// none, which makes yt-dlp number the renditions).
+pub fn hls_formats_with(
+    fetcher: &dyn Fetcher,
+    url: &str,
+    id: Option<&str>,
+    live: bool,
+) -> Vec<Format> {
+    hls_formats_headers(fetcher, url, id, live, &[])
+}
+
+/// [`hls_formats_with`] for CDNs that insist on request headers (a
+/// `Referer`, typically): they are sent for the playlist and recorded in each
+/// returned format's `http_headers` so the downloader repeats them.
+pub fn hls_formats_headers(
+    fetcher: &dyn Fetcher,
+    url: &str,
+    id: Option<&str>,
+    live: bool,
+    headers: &[(&str, &str)],
+) -> Vec<Format> {
     use crate::formats::m3u8::{parse_master, M3u8Options};
-    let parsed = get_ok(fetcher, &Request::get(url)).ok().and_then(|resp| {
+    let mut req = Request::get(url);
+    for (k, v) in headers {
+        req = req.header(k, v);
+    }
+    let parsed = get_ok(fetcher, &req).ok().and_then(|resp| {
         let base = crate::url::Url::parse(&resp.final_url)
             .or_else(|_| crate::url::Url::parse(url))
             .ok()?;
         let opts = M3u8Options {
-            m3u8_id: Some(id.to_string()),
+            m3u8_id: id.map(str::to_string),
             live,
         };
         parse_master(&resp.text(), &base, &opts).ok()
     });
-    match parsed {
+    let mut formats: Vec<Format> = match parsed {
         Some(m) if m.has_drm => Vec::new(),
         Some(m) if !m.formats.is_empty() => m.formats.into_iter().map(|f| f.format).collect(),
         _ => {
-            let mut f = format_from_url(id, url);
+            let mut f = format_from_url(id.unwrap_or("hls"), url);
             f.protocol = Some("m3u8_native".into());
             vec![f]
         }
+    };
+    for f in &mut formats {
+        for (k, v) in headers {
+            f.http_headers.insert((*k).to_string(), (*v).to_string());
+        }
     }
+    formats
 }
 
 /// Fetches the DASH manifest at `url` and expands it into representations
@@ -369,6 +467,29 @@ pub fn finish(key: &'static str, mut info: Info) -> Result<Extracted> {
     finish_ordered(key, info)
 }
 
+/// yt-dlp's `process_video_result` turns whitespace in format ids into `_`
+/// (`Audio Only` becomes `Audio_Only`) and renames repeated ids to `id-0`,
+/// `id-1`, ... (by position among the repeats).
+pub fn dedupe_format_ids(formats: &mut [Format]) {
+    for f in formats.iter_mut() {
+        if f.format_id.contains(char::is_whitespace) {
+            f.format_id = f.format_id.split_whitespace().collect::<Vec<_>>().join("_");
+        }
+    }
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for f in formats.iter() {
+        *counts.entry(f.format_id.clone()).or_default() += 1;
+    }
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for f in formats.iter_mut() {
+        if counts.get(&f.format_id).copied().unwrap_or(0) > 1 {
+            let n = seen.entry(f.format_id.clone()).or_default();
+            f.format_id = format!("{}-{n}", f.format_id);
+            *n += 1;
+        }
+    }
+}
+
 /// Like [`finish`] for extractors that already ordered `formats` worst to best
 /// (sites whose preference is not expressible in the generic sort key).
 ///
@@ -379,6 +500,7 @@ pub fn finish_ordered(key: &'static str, mut info: Info) -> Result<Extracted> {
     if info.formats.is_empty() {
         return Err(Error::extractor(key, "No video formats found"));
     }
+    dedupe_format_ids(&mut info.formats);
     if info.ext.is_empty() {
         // Manifest extensions are not containers: prefer the last real one.
         info.ext = info
@@ -439,4 +561,27 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://medal.tv/games/valorant/clips/jTBFnLKdLy15K",
     "https://www.vidlii.com/watch?v=tJluaH4BJ3v",
     "https://soundcloud.com/forss/flickermood",
+    "https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d",
+    "https://www.flickr.com/photos/forestwander-nature-pictures/5645318632/",
+    "https://www.pinterest.com/pin/664281013778109217/",
+    "https://rutube.ru/video/3eac3b4561676c17df9132a9a1e62e3e/",
+    "https://www.twitch.tv/videos/2928653119",
+    "https://commons.wikimedia.org/wiki/File:Die_Temperaturkurve_der_Erde_(ZDF,_Terra_X)_720p_HD_50FPS.webm",
+    "https://share.vidyard.com/watch/PaQzDAT1h8JqB8ivEu2j6Y",
+    "https://www.jamendo.com/track/196219/stories-from-emona-i",
+    "https://audius.co/ZEVY/sweater-weather-zevy-remix",
+    "https://www.bandlab.com/track/04b37e88dba24967b9dac8eb8567ff39_07d7f906fc96ee11b75e000d3a428fff",
+    "https://audioboom.com/posts/7398103",
+    "https://api.spreaker.com/episode/12534508",
+    "https://api.simplecast.com/episodes/b6dc49a2-9404-4853-9aa9-9cfc097be876",
+    "https://vocaroo.com/1de8yA3LNe77",
+    "https://api.spreaker.com/show/4652058",
+    "https://framatube.org/c/framasoft_channel/videos",
+    "https://www.twitch.tv/riotgames/videos",
+    "https://audius.co/ZEVY/playlist/some-list-1",
+    "https://soundcloud.com/the-concept-band/sets/the-royal-concept-ep",
+    "https://blazo.bandcamp.com/album/jazz-format-mixtape-vol-1",
+    "https://www.jamendo.com/album/29279/between-two-worlds",
+    "https://www.bitchute.com/embed/UGlrF9o9b-Q/",
+    "https://rumble.com/v2gszuq-augustine-college-faith-seeking-understanding-interview-with-todd-anderson.html",
 ];

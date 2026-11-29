@@ -1,0 +1,28 @@
+{
+ "response": {
+  "pager": {
+   "current_page": 1,
+   "last_page": 2,
+   "results": [
+    {
+     "episode_id": 76395825,
+     "title": "Issue #302: That Ain't No Damn Puppy!",
+     "length": 7915895,
+     "published_at": "2026-11-16 11:30:02",
+     "download_url": "https://api.spreaker.com/download/episode/76395825/3np_302mp3.mp3",
+     "permalink": 76395825,
+     "user_id": 13414919
+    },
+    {
+     "episode_id": 75739368,
+     "title": "Issue #301 1/2: Hesh, We Care.",
+     "length": 5900251,
+     "published_at": "2026-10-14 10:00:03",
+     "download_url": "https://api.spreaker.com/download/episode/75739368/301_v12.mp3",
+     "permalink": 75739368,
+     "user_id": 13414919
+    }
+   ]
+  }
+ }
+}

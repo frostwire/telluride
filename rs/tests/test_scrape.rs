@@ -314,3 +314,71 @@ fn test_dash_formats_expand_a_manifest_and_fall_back() {
     assert_eq!(fb[0].url, "https://m.example/gone.mpd");
     let _ = dash_formats(&f, "https://m.example/drm.mpd", "dash");
 }
+
+#[test]
+fn test_dedupe_format_ids_numbers_repeats_like_yt_dlp() {
+    let mut v = vec![
+        fmt("a", None),
+        fmt("b", None),
+        fmt("a", None),
+        fmt("a", None),
+    ];
+    dedupe_format_ids(&mut v);
+    let ids: Vec<&str> = v.iter().map(|f| f.format_id.as_str()).collect();
+    assert_eq!(ids, ["a-0", "b", "a-1", "a-2"]);
+}
+
+#[test]
+fn test_format_ids_with_spaces_get_underscores() {
+    let mut v = vec![fmt("Audio Only", None), fmt("a  b", None)];
+    dedupe_format_ids(&mut v);
+    assert_eq!(v[0].format_id, "Audio_Only");
+    assert_eq!(v[1].format_id, "a_b");
+}
+
+#[test]
+fn test_sha1_hex_known_vectors() {
+    assert_eq!(sha1_hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+    assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    assert_eq!(
+        sha1_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+        "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+    );
+    let million_a = vec![b'a'; 1_000_000];
+    assert_eq!(
+        sha1_hex(&million_a),
+        "34aa973cd4c4daa4f61eeb2bdbad27316534016f"
+    );
+}
+
+#[test]
+fn test_clean_podcast_url_drops_analytics_prefixes() {
+    assert_eq!(
+        clean_podcast_url("https://chtbl.com/track/ABC123/traffic.example.com/a.mp3"),
+        "https://traffic.example.com/a.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://dts.podtrac.com/redirect.mp3/audioboom.com/posts/1.mp3"),
+        "https://audioboom.com/posts/1.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://www.podtrac.com/pts/redirect.mp3/x.example/a.mp3"),
+        "https://x.example/a.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://flex.acast.com/media.example/a.mp3"),
+        "https://media.example/a.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://pdst.fm/e/cdn.example/a.mp3"),
+        "https://cdn.example/a.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://cdn.example/plain.mp3"),
+        "https://cdn.example/plain.mp3"
+    );
+    assert_eq!(
+        clean_podcast_url("https://pdst.fm/e/https://cdn.example/a.mp3"),
+        "https://cdn.example/a.mp3"
+    );
+}

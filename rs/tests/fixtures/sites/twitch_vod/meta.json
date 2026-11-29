@@ -1,0 +1,35 @@
+[
+ {
+  "data": {
+   "video": {
+    "id": "2928653119",
+    "title": "GEN vs BLG | WORLDS 2026 | Finals",
+    "description": null,
+    "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2nvs31859zcd8/f91a327d954cd983575b_riotgames_318618173656_1794670205//thumb/thumb0-90x60.jpg",
+    "publishedAt": "2026-11-14T15:30:14Z",
+    "viewCount": 3066695,
+    "lengthSeconds": 33077,
+    "broadcastType": "ARCHIVE",
+    "owner": {
+     "displayName": "Riot Games",
+     "login": "riotgames"
+    }
+   }
+  }
+ },
+ {
+  "data": {
+   "video": {
+    "id": "2928653119",
+    "moments": null
+   }
+  }
+ },
+ {
+  "data": {
+   "video": {
+    "id": "2928653119"
+   }
+  }
+ }
+]

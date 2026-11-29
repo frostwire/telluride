@@ -1,0 +1,80 @@
+[
+ {
+  "id": 196219,
+  "albumId": 29279,
+  "artistId": 340652,
+  "name": "Stories from Emona I",
+  "duration": 210,
+  "licenseCC": [
+   "by",
+   "nc",
+   "nd"
+  ],
+  "dateCreated": 1217438117,
+  "description": null,
+  "cover": {
+   "small": {
+    "size50": "https://usercontent.jamendo.com?type=album&id=29279&width=50&trackid=196219",
+    "size75": "https://usercontent.jamendo.com?type=album&id=29279&width=50&trackid=196219",
+    "size100": "https://usercontent.jamendo.com?type=album&id=29279&width=300&trackid=196219",
+    "size130": "https://usercontent.jamendo.com?type=album&id=29279&width=300&trackid=196219",
+    "size150": "https://usercontent.jamendo.com?type=album&id=29279&width=300&trackid=196219",
+    "size175": "https://usercontent.jamendo.com?type=album&id=29279&width=300&trackid=196219",
+    "size200": "https://usercontent.jamendo.com?type=album&id=29279&width=300&trackid=196219",
+    "size300": "https://usercontent.jamendo.com?type=album&id=29279&width=300&trackid=196219",
+    "size600": "https://usercontent.jamendo.com?type=album&id=29279&width=300&trackid=196219"
+   },
+   "big": {
+    "size200": "https://usercontent.jamendo.com?type=album&id=29279&width=300&trackid=196219",
+    "size300": "https://usercontent.jamendo.com?type=album&id=29279&width=300&trackid=196219",
+    "size400": "https://usercontent.jamendo.com?type=album&id=29279&width=300&trackid=196219",
+    "size600": "https://usercontent.jamendo.com?type=album&id=29279&width=300&trackid=196219"
+   }
+  },
+  "tags": [
+   {
+    "id": 35,
+    "name": "piano",
+    "category": "instrument",
+    "weight": 0.683871,
+    "isOfficial": 0
+   },
+   {
+    "id": 1276,
+    "name": "peaceful",
+    "category": "mood",
+    "weight": 0.683871,
+    "isOfficial": 0
+   },
+   {
+    "id": 114,
+    "name": "newage",
+    "category": "genre",
+    "weight": 0.63871,
+    "isOfficial": 0
+   },
+   {
+    "id": 1613,
+    "name": "strings",
+    "category": "instrument",
+    "weight": 0.342581,
+    "isOfficial": 0
+   },
+   {
+    "id": 1944454,
+    "name": "upbeat",
+    "category": "mood",
+    "weight": 0.245161,
+    "isOfficial": 1
+   }
+  ],
+  "stats": {
+   "downloadedAll": 729852,
+   "favorited": 3121,
+   "listenedAll": 2702401,
+   "averageNote": 4,
+   "popularityHotness": 867.406,
+   "notesCount": 8
+  }
+ }
+]

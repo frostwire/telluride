@@ -81,8 +81,8 @@ fn test_rumble_embed_formats_from_api_fixture() {
     assert_eq!(
         mp4,
         [
-            ("mp4-360p", Some(360)),
-            ("mp4-360p", Some(360)),
+            ("mp4-360p-0", Some(360)),
+            ("mp4-360p-1", Some(360)),
             ("mp4-480p", Some(480)),
             ("mp4-720p", Some(720)),
             ("mp4-1080p", Some(1080))

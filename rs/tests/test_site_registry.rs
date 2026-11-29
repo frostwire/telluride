@@ -11,6 +11,21 @@ use telluride::url::Url;
 
 /// The extractor keys that ship with a sample URL in `SAMPLE_URLS`.
 const SITE_KEYS: &[&str] = &[
+    "Soundcloud",
+    "Vocaroo",
+    "simplecast",
+    "Spreaker",
+    "AudioBoom",
+    "Bandlab",
+    "Audius",
+    "Jamendo",
+    "Vidyard",
+    "wikimedia.org",
+    "TwitchVod",
+    "Rutube",
+    "Pinterest",
+    "Flickr",
+    "PeerTube",
     "ArchiveOrg",
     "Bandcamp",
     "BitChute",
@@ -38,7 +53,7 @@ fn test_every_sample_url_is_claimed_by_a_specific_extractor() {
 }
 
 #[test]
-fn test_every_ported_site_has_exactly_one_sample_url() {
+fn test_every_ported_site_has_a_sample_url() {
     let mut per_key: BTreeMap<&str, usize> = BTreeMap::new();
     for s in SAMPLE_URLS {
         let u = Url::parse(s).unwrap();
@@ -46,7 +61,10 @@ fn test_every_ported_site_has_exactly_one_sample_url() {
         eprintln!("{s} -> {}", find(&u).unwrap().key());
     }
     for key in SITE_KEYS {
-        assert_eq!(per_key.get(key), Some(&1), "{key} needs one sample URL");
+        assert!(
+            per_key.get(key).is_some_and(|n| *n >= 1),
+            "{key} needs a sample URL"
+        );
         assert!(
             REGISTRY.iter().any(|e| e.key() == *key),
             "{key} is not registered"

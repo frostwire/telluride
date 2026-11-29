@@ -1,4 +1,9 @@
-//! Downloading. Implemented in a later commit of this branch.
+//! Downloading. File names, progress lines and format selection so far; the
+//! transfer and ffmpeg steps land in the next commit of this branch.
+
+pub mod filename;
+pub mod progress;
+pub mod select;
 
 use crate::error::{Error, Result};
 use crate::extractor::Context;

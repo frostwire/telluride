@@ -28,6 +28,7 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 quick-xml = "0.42"
 ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }
 rquickjs = { version = "0.15", optional = true, default-features = false }
+unicode-normalization = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }

@@ -127,7 +127,7 @@ pub const WEB: Client = Client {
 };
 
 /// The clients that produce downloadable formats, in priority order.
-pub const STREAM_CLIENTS: &[Client] = &[TV_SAMSUNG, VISIONOS];
+pub const STREAM_CLIENTS: &[Client] = &[VISIONOS, TV_SAMSUNG];
 
 /// Tried for age-gated videos.
 pub const AGE_GATE_CLIENTS: &[Client] = &[WEB_EMBEDDED];

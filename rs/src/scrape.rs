@@ -1,0 +1,402 @@
+//! Helpers shared by the site extractors, ported from the corners of
+//! yt-dlp's `extractor/common.py` and `utils/` that more than one site needs:
+//! JSON path lookup, balanced-JSON extraction from scripts, extension and URL
+//! sanity checks, JSON fetching, format ordering and the final validation.
+//!
+//! Everything here treats its input as hostile: no panics, no recursion on
+//! attacker-controlled depth, no unbounded allocation beyond the input size.
+
+use crate::error::{Error, Result};
+use crate::http::{get_ok, Fetcher, Request};
+use crate::model::{Extracted, Format, Info};
+use regex::Regex;
+use serde_json::Value;
+
+/// A lazily compiled, process-wide regex: `re!(r"...")` yields `&'static Regex`.
+#[macro_export]
+macro_rules! re {
+    ($pattern:expr) => {{
+        static CELL: ::std::sync::OnceLock<::regex::Regex> = ::std::sync::OnceLock::new();
+        CELL.get_or_init(|| ::regex::Regex::new($pattern).expect("static regex is valid"))
+    }};
+}
+
+/// Walks `path` through objects (by key) and arrays (by decimal index), like
+/// yt-dlp's `traverse_obj(data, ('a', 'b', 0))`.
+pub fn json_get<'a>(v: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    path.iter().try_fold(v, |cur, key| match cur {
+        Value::Object(m) => m.get(*key),
+        Value::Array(a) => key.parse::<usize>().ok().and_then(|i| a.get(i)),
+        _ => None,
+    })
+}
+
+/// A non-empty string at `path`; numbers and booleans are not coerced.
+pub fn str_at(v: &Value, path: &[&str]) -> Option<String> {
+    json_get(v, path)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+/// A non-negative integer at `path`: JSON integers, whole floats and numeric
+/// strings are accepted (sites are inconsistent about it).
+pub fn u64_at(v: &Value, path: &[&str]) -> Option<u64> {
+    match json_get(v, path)? {
+        Value::Number(n) => n.as_u64().or_else(|| {
+            n.as_f64()
+                .filter(|f| f.is_finite() && *f >= 0.0)
+                .map(|f| f as u64)
+        }),
+        Value::String(s) => s.trim().parse::<u64>().ok(),
+        _ => None,
+    }
+}
+
+/// A finite float at `path`; numeric strings are accepted.
+pub fn f64_at(v: &Value, path: &[&str]) -> Option<f64> {
+    match json_get(v, path)? {
+        Value::Number(n) => n.as_f64().filter(|f| f.is_finite()),
+        Value::String(s) => s.trim().parse::<f64>().ok().filter(|f| f.is_finite()),
+        _ => None,
+    }
+}
+
+/// `u64_at` narrowed to `u32` (heights, widths).
+pub fn u32_at(v: &Value, path: &[&str]) -> Option<u32> {
+    u64_at(v, path).and_then(|n| u32::try_from(n).ok())
+}
+
+/// Returns the text of the balanced JSON object or array that starts at the
+/// first `{` or `[` of `text`, respecting string literals and escapes.
+pub fn balanced_json(text: &str) -> Option<&str> {
+    let start = text.find(['{', '['])?;
+    let bytes = text.as_bytes();
+    let (mut depth, mut in_str, mut esc) = (0usize, false, false);
+    for (i, &b) in bytes.iter().enumerate().skip(start) {
+        if in_str {
+            match (esc, b) {
+                (true, _) => esc = false,
+                (false, b'\\') => esc = true,
+                (false, b'"') => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(&text[start..=i]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// yt-dlp's `_search_json`: finds `start` in `text` and parses the balanced
+/// JSON value that follows it.
+pub fn search_json(text: &str, start: &Regex) -> Option<Value> {
+    let m = start.find(text)?;
+    let tail = &text[m.end()..];
+    let json = balanced_json(tail)?;
+    serde_json::from_str(json).ok()
+}
+
+/// The extension of a URL path (`.mp4`), lower-cased, like yt-dlp's
+/// `determine_ext`: query and fragment are ignored, and only short
+/// alphanumeric suffixes count.
+pub fn determine_ext(url: &str) -> Option<String> {
+    let path = url.split(['?', '#']).next()?;
+    let last = path.rsplit('/').next()?;
+    let (_, ext) = last.rsplit_once('.')?;
+    (!ext.is_empty() && ext.len() <= 5 && ext.chars().all(|c| c.is_ascii_alphanumeric()))
+        .then(|| ext.to_ascii_lowercase())
+}
+
+/// yt-dlp's `url_or_none`: an `http(s)`, `rtmp*`, `mms`, `ftp` or
+/// scheme-relative URL; the latter is returned with `https:`.
+pub fn url_or_none(s: &str) -> Option<String> {
+    let t = s.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if let Some(rest) = t.strip_prefix("//") {
+        return (!rest.is_empty()).then(|| format!("https://{rest}"));
+    }
+    let (scheme, rest) = t.split_once("://")?;
+    let ok = !rest.is_empty()
+        && matches!(
+            scheme.to_ascii_lowercase().as_str(),
+            "http" | "https" | "rtmp" | "rtmps" | "rtmpt" | "rtmpe" | "mms" | "ftp" | "ftps"
+        );
+    ok.then(|| t.to_string())
+}
+
+/// Seconds since the epoch to `YYYYMMDD` (UTC), like `upload_date`.
+pub fn date_from_timestamp(ts: i64) -> String {
+    let z = ts.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}{m:02}{d:02}")
+}
+
+/// yt-dlp's `clean_html`: `<br>` and paragraph ends become newlines, other
+/// tags vanish, entities are decoded, whitespace around lines is trimmed.
+pub fn clean_html(s: &str) -> String {
+    let breaks = crate::re!(r"(?i)<br\s*/?>|</p>\s*<p[^>]*>");
+    let tags = crate::re!(r"<[^>]*>");
+    let with_breaks = breaks.replace_all(s, "\n");
+    let stripped = tags.replace_all(&with_breaks, "");
+    crate::util::html_unescape(&stripped)
+        .lines()
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
+/// Decodes standard (or URL-safe) base64, ignoring padding and whitespace.
+/// Returns `None` on any other character.
+pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in s.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' | b' ' | b'\n' | b'\r' | b'\t' => continue,
+            _ => return None,
+        };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// XORs `data` with `key` repeated (an empty key returns `data` unchanged).
+pub fn xor_cipher(key: &[u8], data: &[u8]) -> Vec<u8> {
+    if key.is_empty() {
+        return data.to_vec();
+    }
+    data.iter()
+        .zip(key.iter().cycle())
+        .map(|(d, k)| d ^ k)
+        .collect()
+}
+
+/// Dates written with a month name (`Nov 07, 2017`, `7 November 2017`,
+/// `Monday, 29 Nov 2012`) or numerically (`2017-11-07`) to `YYYYMMDD`; the
+/// month-name subset of yt-dlp's `unified_strdate`.
+pub fn text_date(s: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let month_of = |name: &str| {
+        let lower = name.to_ascii_lowercase();
+        MONTHS
+            .iter()
+            .position(|m| lower.starts_with(m))
+            .map(|i| i + 1)
+    };
+    let day_first = crate::re!(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b");
+    let month_first = crate::re!(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b");
+    let (y, m, d) = if let Some(c) = day_first.captures(s).filter(|c| month_of(&c[2]).is_some()) {
+        (
+            c[3].to_string(),
+            month_of(&c[2])?,
+            c[1].parse::<u32>().ok()?,
+        )
+    } else if let Some(c) = month_first
+        .captures(s)
+        .filter(|c| month_of(&c[1]).is_some())
+    {
+        (
+            c[3].to_string(),
+            month_of(&c[1])?,
+            c[2].parse::<u32>().ok()?,
+        )
+    } else {
+        return crate::util::unified_date(s);
+    };
+    (1..=31).contains(&d).then(|| format!("{y}{m:02}{d:02}"))
+}
+
+/// GETs `url` (2xx required) and returns the body as text.
+///
+/// # Errors
+/// [`Error::Network`] / [`Error::Http`].
+pub fn get_text(fetcher: &dyn Fetcher, url: &str) -> Result<String> {
+    Ok(get_ok(fetcher, &Request::get(url))?.text())
+}
+
+/// Sends `req` and parses a 2xx body as JSON.
+///
+/// # Errors
+/// [`Error::Network`], [`Error::Http`], or [`Error::Parse`] for bad JSON.
+pub fn get_json(fetcher: &dyn Fetcher, req: &Request) -> Result<Value> {
+    let resp = get_ok(fetcher, req)?;
+    parse_json(&resp.text())
+}
+
+/// Parses `text` as JSON without echoing it in the error.
+///
+/// # Errors
+/// [`Error::Parse`].
+pub fn parse_json(text: &str) -> Result<Value> {
+    serde_json::from_str(text)
+        .map_err(|e| Error::Parse(format!("Unable to parse JSON response: {e}")))
+}
+
+/// Sends `req` and returns the status plus the body as JSON when it is one.
+/// Used by sites whose error answers (404, 403) carry the reason in JSON.
+///
+/// # Errors
+/// [`Error::Network`] only.
+pub fn json_with_status(fetcher: &dyn Fetcher, req: &Request) -> Result<(u16, Option<Value>)> {
+    let resp = fetcher.fetch(req)?;
+    Ok((resp.status, serde_json::from_slice(&resp.body).ok()))
+}
+
+/// A format from a bare media URL: extension from the URL, protocol from
+/// scheme and extension (`m3u8_native` for `.m3u8`, `http_dash_segments` for
+/// `.mpd`). Codecs stay `unknown` until the caller says otherwise.
+pub fn format_from_url(format_id: &str, url: &str) -> Format {
+    let ext = determine_ext(url).unwrap_or_else(|| "mp4".to_string());
+    let protocol = match ext.as_str() {
+        "m3u8" => "m3u8_native".to_string(),
+        "mpd" => "http_dash_segments".to_string(),
+        _ => url.split("://").next().unwrap_or("https").to_string(),
+    };
+    let mut f = Format::new(format_id, url, ext);
+    f.protocol = Some(protocol);
+    f
+}
+
+/// A fresh [`Info`] with the identity fields every extractor sets.
+pub fn new_info(extractor: &str, key: &str, id: &str, title: &str, webpage_url: &str) -> Info {
+    Info {
+        id: id.to_string(),
+        title: crate::util::clean_text(title),
+        extractor: extractor.to_string(),
+        extractor_key: key.to_string(),
+        webpage_url: webpage_url.to_string(),
+        ..Info::default()
+    }
+}
+
+/// Orders formats worst to best, like yt-dlp's default sort for the fields we
+/// carry: streams with video above audio-only, then height, bitrate, size.
+pub fn sort_formats(formats: &mut [Format]) {
+    formats.sort_by(|a, b| {
+        let key = |f: &Format| {
+            (
+                u8::from(f.has_video()),
+                f.height.unwrap_or(0),
+                f.tbr.unwrap_or(0.0).max(f.abr.unwrap_or(0.0)) as u64,
+                f.filesize.or(f.filesize_approx).unwrap_or(0),
+            )
+        };
+        key(a).cmp(&key(b))
+    });
+}
+
+/// Final step of every extractor: drops unusable formats, orders them, picks
+/// the default container and refuses an empty result with yt-dlp's wording.
+///
+/// # Errors
+/// [`Error::Extractor`] when no format has a URL.
+pub fn finish(key: &'static str, mut info: Info) -> Result<Extracted> {
+    sort_formats(&mut info.formats);
+    finish_ordered(key, info)
+}
+
+/// Like [`finish`] for extractors that already ordered `formats` worst to best
+/// (sites whose preference is not expressible in the generic sort key).
+///
+/// # Errors
+/// [`Error::Extractor`] when no format has a URL.
+pub fn finish_ordered(key: &'static str, mut info: Info) -> Result<Extracted> {
+    info.formats.retain(|f| !f.url.is_empty());
+    if info.formats.is_empty() {
+        return Err(Error::extractor(key, "No video formats found"));
+    }
+    if info.ext.is_empty() {
+        // Manifest extensions are not containers: prefer the last real one.
+        info.ext = info
+            .formats
+            .iter()
+            .rfind(|f| !matches!(f.ext.as_str(), "m3u8" | "mpd"))
+            .map_or_else(|| "mp4".to_string(), |f| f.ext.clone());
+    }
+    Ok(Extracted::Video(Box::new(info)))
+}
+
+thread_local! {
+    static DELEGATION_DEPTH: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Hands `target` (a URL found in a page: an external player, a quoted
+/// post, ...) back to the extractor registry, like yt-dlp's `url_result`.
+/// Chains are cut after three hops so a page that points at itself cannot
+/// recurse forever.
+///
+/// # Errors
+/// [`Error::Extractor`] when the chain is too deep, else whatever the
+/// delegated extraction returns.
+pub fn delegate(
+    ctx: &crate::extractor::Context<'_>,
+    key: &'static str,
+    target: &str,
+) -> Result<Extracted> {
+    const MAX_HOPS: u8 = 3;
+    let depth = DELEGATION_DEPTH.with(std::cell::Cell::get);
+    if depth >= MAX_HOPS {
+        return Err(Error::extractor(key, "Too many embedded-page redirections"));
+    }
+    DELEGATION_DEPTH.with(|d| d.set(depth + 1));
+    let result = crate::extractor::extract(ctx, target);
+    DELEGATION_DEPTH.with(|d| d.set(depth));
+    result
+}
+
+/// One URL per extractor that FrostWire users paste, used by the site fuzz
+/// target to reach every extractor with arbitrary bodies. Each sample must be
+/// claimed by exactly the extractor it is listed for. Extend it with every
+/// new extractor.
+pub const SAMPLE_URLS: &[&str] = &[
+    "https://streamable.com/dnd1",
+    "https://coub.com/view/5u5n1",
+    "https://www.bitchute.com/video/UGlrF9o9b-Q/",
+    "https://imgur.com/A61SaA1",
+    "https://rumble.com/embed/v2e7kjc/",
+    "https://archive.org/details/Cops1922",
+    "https://youtube-dl.bandcamp.com/track/youtube-dl-test-song",
+    "https://www.ted.com/talks/sir_ken_robinson_do_schools_kill_creativity",
+    "https://ok.ru/video/20079905452",
+    "https://clips.twitch.tv/FaintLightGullWholeWheat",
+    "https://www.mixcloud.com/dholbach/cryptkeeper/",
+    "https://bsky.app/profile/bsky.app/post/3l3vgf77uco2g",
+    "https://vimeo.com/76979871",
+    "https://medal.tv/games/valorant/clips/jTBFnLKdLy15K",
+    "https://www.vidlii.com/watch?v=tJluaH4BJ3v",
+];

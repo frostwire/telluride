@@ -4,3 +4,18 @@ src/download/progress.rs	yt_dlp/downloader/common.py (report_progress, format_*)
 src/download/transfer.rs	yt_dlp/downloader/http.py	c91f8de0bfb3577894abad716eaaa01659e6bd14	2026-11-29	.part + Range resume, 416/206 handling, retries, http_chunk_size; no throttle/ratelimit options
 src/download/select.rs	yt_dlp/YoutubeDL.py (default format spec, merge) + utils get_compatible_ext	c91f8de0bfb3577894abad716eaaa01659e6bd14	2026-11-29	bestvideo*+bestaudio/best over http formats only; merge ext table checked against Python
 src/download/ffmpeg.rs	yt_dlp/postprocessor/ffmpeg.py (FFmpegMergerPP, FFmpegExtractAudio)	c91f8de0bfb3577894abad716eaaa01659e6bd14	2026-11-29	-c copy merge via .temp.ext; mp3 192k; no ffprobe needed
+streamable	yt_dlp/extractor/streamable.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	ajax API; formats from files{}
+coub	yt_dlp/extractor/coub.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	video/audio-only html5 versions; coub: scheme not supported
+bitchute	yt_dlp/extractor/bitchute.py	1d0f6539c47e5d5c68c3c47cdb7075339e2885ac	2026-11-29	single videos via beta API + HEAD seed probe; channel/playlist not ported
+imgur	yt_dlp/extractor/imgur.py	87408ccfd772ddf31a8323d8151c24f9577cbc9f	2026-11-29	single posts; galleries/albums not ported; videoItem gifUrl via regex instead of js_to_json
+rumble	yt_dlp/extractor/rumble.py	0dec80c02a0c9edcc52d33d3ac83435dd8bcaa08	2026-11-29	embed + page URLs; hls as single manifest format; API called with non-browser UA (403 otherwise); channels not ported
+archiveorg	yt_dlp/extractor/archiveorg.py	5f37f67d37b54bf9bd6fe7fa3083492d42f7a20a	2026-11-29	ArchiveOrgIE only; comments/subtitles/wayback not ported; audio exts get vcodec none; upload_date from publicdate
+bandcamp	yt_dlp/extractor/bandcamp.py	1d1351f40f0cbccd113e5b1ad1a37621008361ff	2026-11-29	tracks + albums; weekly/user pages not ported; .rand is a URL hash; free-download size_mb not parsed (yt-dlp yields None too)
+ted	yt_dlp/extractor/ted.py	9fb5969797e79d5138605ae6c2ae59e2a6e3be55	2026-11-29	TedTalkIE + TedEmbedIE only; hls kept as one manifest format (no http bitrate expansion until formats::m3u8 lands); rtmp skipped
+okru	yt_dlp/extractor/odnoklassniki.py	fa9886678eb65103303c627b8e013f13f8999b41	2026-11-29	videos via data-options JSON; manifests kept as single formats; heights inferred from quality names; subtitles skipped
+twitch_clips	yt_dlp/extractor/twitch.py	28d35b7762ee4fb8c1214b2d26e7a28630d03992	2026-11-29	TwitchClipsIE only (ShareClipRenderStatus persisted query); VOD/live/channel not ported
+mixcloud	yt_dlp/extractor/mixcloud.py	1d1358d09fedcdc6b3e83538a29b0b539cb9be3f	2026-11-29	MixcloudIE only; API called with non-browser UA (Cloudflare); hls/dash single manifest formats; comments skipped
+bluesky	yt_dlp/extractor/bluesky.py	f36e4b6e65cb8403791aae2f520697115cb88dec	2026-11-29	BlueskyIE; one video per post (first), link cards delegated; hls manifest single format; blob is the direct mp4; captions skipped; lists not ported
+vimeo	yt_dlp/extractor/vimeo.py	370f7820ea187646cadc0985bc1ea45beac5be4a	2026-11-29	player config path of VimeoIE._parse_config only (yt-dlp's vimeo.com/ID route needs login now); hls/dash CDN manifests as single formats until formats::m3u8/mpd; passwords, rentals, live events, channels/albums not ported
+medal	yt_dlp/extractor/medaltv.py	a4c72acc462668a938827370bd77084a1cd4733b	2026-11-29	content API; hls as single manifest format; social-video HEAD fallback
+vidlii	yt_dlp/extractor/vidlii.py	add96eb9f84cfffe85682bf2fb85135746994ee8	2026-11-29	watch page scrape + HEAD probe of each src (the src regex also hits hdsrc, as in yt-dlp)

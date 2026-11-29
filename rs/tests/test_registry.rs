@@ -35,6 +35,21 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://example.com/",
         "https://www.youtube.com/watch?v=abc",
         "https://vimeo.com/1",
+        "https://streamable.com/dnd1",
+        "https://coub.com/view/5u5n1",
+        "https://www.bitchute.com/video/UGlrF9o9b-Q/",
+        "https://imgur.com/A61SaA1",
+        "https://rumble.com/embed/v2e7kjc/",
+        "https://archive.org/details/Cops1922",
+        "https://youtube-dl.bandcamp.com/track/youtube-dl-test-song",
+        "https://www.ted.com/talks/sir_ken_robinson_do_schools_kill_creativity",
+        "https://ok.ru/video/20079905452",
+        "https://clips.twitch.tv/FaintLightGullWholeWheat",
+        "https://www.mixcloud.com/dholbach/cryptkeeper/",
+        "https://bsky.app/profile/bsky.app/post/3l3vgf77uco2g",
+        "https://vimeo.com/76979871",
+        "https://medal.tv/games/valorant/clips/jTBFnLKdLy15K",
+        "https://www.vidlii.com/watch?v=tJluaH4BJ3v",
     ];
     for s in SAMPLES {
         let u = Url::parse(s).unwrap();

@@ -200,3 +200,62 @@ mod formats_replay {
         replay_all("sort_formats", replay_sort_formats);
     }
 }
+
+/// Answers every request with the fuzz input, as `fuzz/fuzz_targets/site_pages.rs` does.
+struct EverywhereStub(Vec<u8>);
+
+impl telluride::http::Fetcher for EverywhereStub {
+    fn fetch(
+        &self,
+        req: &telluride::http::Request,
+    ) -> telluride::error::Result<telluride::http::Response> {
+        Ok(telluride::http::Response {
+            status: 200,
+            final_url: req.url.clone(),
+            headers: std::collections::BTreeMap::new(),
+            body: self.0.clone(),
+        })
+    }
+
+    fn open(
+        &self,
+        req: &telluride::http::Request,
+    ) -> telluride::error::Result<telluride::http::Stream> {
+        let r = self.fetch(req)?;
+        Ok(telluride::http::Stream {
+            status: r.status,
+            headers: r.headers,
+            reader: Box::new(std::io::Cursor::new(r.body)),
+        })
+    }
+}
+
+/// Same loop as the `site_pages` fuzz target: every sample URL against one body.
+fn replay_site_pages(data: &[u8]) {
+    let stub = EverywhereStub(data.to_vec());
+    let ctx = telluride::extractor::Context {
+        fetcher: &stub,
+        max_entries: 50,
+    };
+    for sample in telluride::scrape::SAMPLE_URLS {
+        let Ok(url) = Url::parse(sample) else {
+            continue;
+        };
+        if let Some(extractor) = telluride::extractor::find(&url) {
+            let _ = extractor.extract(&ctx, &url);
+        }
+    }
+}
+
+/// Pages that point at themselves (an external player or a quoted post that is
+/// the page itself) used to recurse through `url_result`-style delegation
+/// until the stack ran out; `scrape::delegate` now cuts chains after 3 hops.
+#[test]
+fn test_site_pages_regressions() {
+    let all = inputs("site_pages");
+    assert!(all.len() >= 3);
+    for (name, data) in all {
+        replay_site_pages(&data);
+        eprintln!("replayed {name}");
+    }
+}

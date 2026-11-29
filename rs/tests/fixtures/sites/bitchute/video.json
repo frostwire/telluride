@@ -1,0 +1,33 @@
+{
+    "video_id": "UGlrF9o9b-Q",
+    "video_name": "This is the first video on #BitChute !",
+    "description": "This is a sample video we are using for testing as we don't have any of our own (yet)Making sure editing video descriptions",
+    "hashtags": [],
+    "date_published": "2017-01-03T06:37:23Z",
+    "duration": "0:16",
+    "thumbnail_url": "https://static-3.bitchute.com/live/cover_images/1VBwRfyNcKdX/UGlrF9o9b-Q_640x360.jpg",
+    "channel": {
+        "channel_id": "1VBwRfyNcKdX",
+        "channel_name": "BitChute",
+        "date_created": "2017-01-03T06:40:35Z",
+        "last_video_published": "2025-06-24T20:06:23.393396Z",
+        "subscriber_count": 15625,
+        "channel_url": "/channel/1VBwRfyNcKdX/",
+        "thumbnail_url": "https://static-3.bitchute.com/live/channel_images/1VBwRfyNcKdX/71RTQndat5ej61dmZgc6v9zc_large.jpg"
+    },
+    "profile_id": "I5NgtHZn9vPj",
+    "category_id": "none",
+    "rumble_id": "",
+    "sensitivity_id": "normal",
+    "state_id": "published",
+    "view_count": 59746,
+    "is_liked": false,
+    "is_disliked": false,
+    "is_discussable": true,
+    "show_comments": true,
+    "show_rantrave": true,
+    "show_adverts": true,
+    "show_promo": true,
+    "is_founder": false,
+    "is_builder": false
+}

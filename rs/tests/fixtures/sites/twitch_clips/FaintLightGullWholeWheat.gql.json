@@ -1,0 +1,69 @@
+[
+ {
+  "data": {
+   "clip": {
+    "id": "396245304",
+    "slug": "FaintLightGullWholeWheat",
+    "title": "EA Play 2016 Live from the Novo Theatre",
+    "viewCount": 30536,
+    "assets": [
+     {
+      "id": "fecef0d5-0773-41f2-a44d-5522061e0a1f/LANDSCAPE",
+      "aspectRatio": 1.7777777777777777,
+      "createdAt": "2016-06-12T21:36:33.913036288Z",
+      "creationState": "CREATED",
+      "curator": {
+       "id": "43566419",
+       "login": "stereotype_",
+       "displayName": "stereotype_",
+       "profileImageURL": "https://static-cdn.jtvnw.net/jtv_user_pictures/stereotype_-profile_image-758fb9d69f7642c0-50x50.jpeg",
+       "__typename": "User"
+      },
+      "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/fecef0d5-0773-41f2-a44d-5522061e0a1f/landscape/thumb/thumb-0000000000-1920x1080.jpg",
+      "videoQualities": [
+       {
+        "bitrate": 0,
+        "codecs": "",
+        "duration": null,
+        "height": 1080,
+        "width": 1920,
+        "videoCodec": "AVC",
+        "frameRate": 0,
+        "quality": "1080",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/fecef0d5-0773-41f2-a44d-5522061e0a1f/landscape/avc/1080/index.mp4",
+        "__typename": "ClipVideoQuality"
+       }
+      ],
+      "__typename": "ClipAsset"
+     }
+    ],
+    "curator": {
+     "id": "43566419",
+     "login": "stereotype_",
+     "displayName": "stereotype_",
+     "profileImageURL": "https://static-cdn.jtvnw.net/jtv_user_pictures/stereotype_-profile_image-758fb9d69f7642c0-70x70.jpeg",
+     "__typename": "User"
+    },
+    "game": null,
+    "broadcaster": {
+     "id": "25163635",
+     "login": "ea",
+     "displayName": "EA",
+     "isPartner": false,
+     "followers": {
+      "totalCount": 443298,
+      "__typename": "FollowerConnection"
+     }
+    },
+    "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/fecef0d5-0773-41f2-a44d-5522061e0a1f/landscape/thumb/thumb-0000000000-1920x1080.jpg",
+    "createdAt": "2016-06-12T21:36:33Z",
+    "durationSeconds": 32,
+    "playbackAccessToken": {
+     "signature": "01a5b4e941ad1d8623efb6629e0a855f02c43b03",
+     "value": "{\"authorization\":{\"forbidden\":false,\"reason\":\"\"},\"clip_uri\":\"https://d1ndex63qxojbr.cloudfront.net/nauth/fecef0d5-0773-41f2-a44d-5522061e0a1f/landscape/avc/1080/index.mp4\",\"clip_slug\":\"FaintLightGullWholeWheat\",\"device_id\":null,\"expires\":1796053714,\"user_id\":\"\",\"version\":3}",
+     "__typename": "PlaybackAccessToken"
+    }
+   }
+  }
+ }
+]

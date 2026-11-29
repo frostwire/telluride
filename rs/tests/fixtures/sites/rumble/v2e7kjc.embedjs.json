@@ -1,0 +1,118 @@
+{
+ "fps": 23.98,
+ "w": 1920,
+ "h": 1080,
+ "u": {
+  "mp4": {
+   "url": "https://hugh.cdn.rumble.cloud/video/s8/2/c/Y/_/4/cY_4i.caa.mp4",
+   "meta": {
+    "bitrate": 812,
+    "size": 64644808,
+    "w": 854,
+    "h": 480
+   }
+  },
+  "timeline": {
+   "url": "https://hugh.cdn.rumble.cloud/video/s8/2/c/Y/_/4/cY_4i.Faa.mp4",
+   "meta": {
+    "bitrate": 11,
+    "size": 937394,
+    "w": 320,
+    "h": 180
+   }
+  }
+ },
+ "ua": {
+  "mp4": {
+   "360": {
+    "url": "https://hugh.cdn.rumble.cloud/video/s8/2/c/Y/_/4/cY_4i.baa.mp4",
+    "meta": {
+     "bitrate": 632,
+     "size": 50302321,
+     "w": 640,
+     "h": 360
+    }
+   },
+   "480": {
+    "url": "https://hugh.cdn.rumble.cloud/video/s8/2/c/Y/_/4/cY_4i.caa.mp4",
+    "meta": {
+     "bitrate": 812,
+     "size": 64644808,
+     "w": 854,
+     "h": 480
+    }
+   },
+   "720": {
+    "url": "https://hugh.cdn.rumble.cloud/video/s8/2/c/Y/_/4/cY_4i.gaa.mp4",
+    "meta": {
+     "bitrate": 1963,
+     "size": 156204969,
+     "w": 1280,
+     "h": 720
+    }
+   },
+   "1080": {
+    "url": "https://hugh.cdn.rumble.cloud/video/s8/2/c/Y/_/4/cY_4i.haa.mp4",
+    "meta": {
+     "bitrate": 2693,
+     "size": 214255033,
+     "w": 1920,
+     "h": 1080
+    }
+   },
+   "240": {
+    "url": "https://hugh.cdn.rumble.cloud/video/s8/2/c/Y/_/4/cY_4i.oaa.mp4",
+    "meta": {
+     "bitrate": 203,
+     "size": 16178568,
+     "w": 640,
+     "h": 360
+    }
+   }
+  },
+  "timeline": {
+   "180": {
+    "url": "https://hugh.cdn.rumble.cloud/video/s8/2/c/Y/_/4/cY_4i.Faa.mp4",
+    "meta": {
+     "bitrate": 11,
+     "size": 937394,
+     "w": 320,
+     "h": 180
+    }
+   }
+  }
+ },
+ "i": "https://hugh.cdn.rumble.cloud/video/s8/1/c/Y/_/4/cY_4i.qR4e-small-Augustine-College-Faith-See.jpg",
+ "t": [
+  {
+   "i": "https://hugh.cdn.rumble.cloud/video/s8/1/c/Y/_/4/cY_4i.qR4e-small-Augustine-College-Faith-See.jpg",
+   "w": 1280,
+   "h": 720
+  },
+  {
+   "i": "https://hugh.cdn.rumble.cloud/video/s8/1/c/Y/_/4/cY_4i.aiEB-small-Augustine-College-Faith-See.jpg",
+   "w": 720,
+   "h": 1280
+  }
+ ],
+ "cc": [],
+ "r": 1,
+ "title": "Augustine College: Faith Seeking Understanding - Interview With Todd Anderson",
+ "author": {
+  "name": "Freedom Feature",
+  "url": "https://rumble.com/c/c-1285113"
+ },
+ "player": false,
+ "duration": 636,
+ "pubDate": "2023-04-07T14:37:52+00:00",
+ "loaded": 1,
+ "vid": 144800184,
+ "own": false,
+ "autoplay": 1,
+ "track": 0,
+ "live": 0,
+ "live_placeholder": false,
+ "livestream_has_dvr": null,
+ "num_moments": 0,
+ "viewer_id": "TptZCHo512U"
+}

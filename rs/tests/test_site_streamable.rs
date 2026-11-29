@@ -50,6 +50,8 @@ fn test_streamable_suitable_matrix() {
 fn test_streamable_extracts_formats_from_ajax_fixture() {
     let f = MockFetcher::new().page(API, &fixture("sites/streamable/dnd1.json"));
     let i = video(&f, "https://streamable.com/e/dnd1").unwrap();
+    // FrostWire shows "Cloud:" + `extractor`: it must be yt-dlp's IE_NAME exactly.
+    assert_eq!(i.extractor, "Streamable");
     assert_eq!(i.id, "dnd1");
     assert_eq!(
         i.title,

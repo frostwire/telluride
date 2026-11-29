@@ -82,11 +82,23 @@ fn run_args<W: Write>(args: &Args, fetcher: &dyn Fetcher, out: &mut W) -> Result
         let playlist = extract_playlist(&ctx, page_url)?;
         return emit_json(out, &playlist);
     }
-    let info = extract_video(&ctx, page_url)?;
+    let info = with_format_headers(extract_video(&ctx, page_url)?);
     if args.meta_only {
         return emit_json(out, &info);
     }
     crate::download::download(&ctx, &info, args.audio_only, out)
+}
+
+/// yt-dlp puts `std_headers`, the page's headers and the format's own in the
+/// `http_headers` of **every** format; FrostWire reads them per format.
+pub fn with_format_headers(mut info: Info) -> Info {
+    let base =
+        crate::download::transfer::merge_headers(&crate::http::std_headers(), &info.http_headers);
+    for f in &mut info.formats {
+        f.http_headers = crate::download::transfer::merge_headers(&base, &f.http_headers);
+    }
+    info.http_headers = base;
+    info
 }
 
 fn emit_json<W: Write, T: serde::Serialize>(out: &mut W, value: &T) -> Result<()> {

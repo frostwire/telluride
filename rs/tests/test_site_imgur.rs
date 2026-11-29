@@ -61,6 +61,8 @@ fn test_imgur_gifv_page_gives_gif_mp4_and_dedups_twitter_stream() {
         .page(API, &fixture("sites/imgur/A61SaA1.api.json"))
         .page(GIFV, &fixture("sites/imgur/A61SaA1.gifv.html"));
     let i = video(&f, "https://imgur.com/A61SaA1").unwrap();
+    // FrostWire shows "Cloud:" + `extractor`: it must be yt-dlp's IE_NAME exactly.
+    assert_eq!(i.extractor, "Imgur");
     assert_eq!(i.id, "A61SaA1");
     assert_eq!(i.title, "MRW gifv is up and running without any bugs");
     assert_eq!(i.upload_date.as_deref(), Some("20141120"));

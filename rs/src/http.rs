@@ -10,6 +10,22 @@ pub const USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
      Chrome/133.0.0.0 Safari/537.36";
 
+/// yt-dlp's `std_headers`: what it sends with every request, and puts in the
+/// `http_headers` of every format. FrostWire copies the allow-listed ones
+/// (`User-Agent`, `Accept`, `Accept-Language`, `Sec-Fetch-Mode`, `Referer`,
+/// ...) onto its own media requests.
+pub fn std_headers() -> BTreeMap<String, String> {
+    BTreeMap::from([
+        ("User-Agent".to_string(), USER_AGENT.to_string()),
+        (
+            "Accept".to_string(),
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".to_string(),
+        ),
+        ("Accept-Language".to_string(), "en-us,en;q=0.5".to_string()),
+        ("Sec-Fetch-Mode".to_string(), "navigate".to_string()),
+    ])
+}
+
 /// HTTP method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {

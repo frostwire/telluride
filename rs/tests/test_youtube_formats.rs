@@ -461,3 +461,27 @@ fn test_http_chunk_size_is_set_only_on_throttled_googlevideo_formats() {
         .iter()
         .any(|f| f.format_id == "251" && f.http_chunk_size.is_some()));
 }
+
+/// Regression: with the Samsung TV client first, the downloaded URLs were the
+/// TV ones, which googlevideo answered with 403 on most requests (found by
+/// running FrostWire's TellurideTests.testDownload against the Rust binary;
+/// the Python Telluride only ever gets visionos URLs, which download
+/// reliably). The visionos client must win duplicate streams.
+#[test]
+fn test_visionos_urls_take_priority_over_the_tv_clients() {
+    use telluride::extractor::youtube::clients::STREAM_CLIENTS;
+    assert_eq!(STREAM_CLIENTS[0].name, "visionos");
+    let in_priority_order: Vec<ClientResponse> = STREAM_CLIENTS
+        .iter()
+        .map(|c| {
+            let file = match c.name {
+                "visionos" => "youtube/player_visionos_jNQXAC9IVRw.json",
+                _ => "youtube/player_tv_samsung_jNQXAC9IVRw.json",
+            };
+            recorded(c.name, file)
+        })
+        .collect();
+    let fmts = build_formats(&in_priority_order, &solved_for_recording(), Some(19.0));
+    let f133 = fmts.iter().find(|f| f.format_id == "133").unwrap();
+    assert!(f133.url.contains("c=VISIONOS"), "{}", f133.url);
+}

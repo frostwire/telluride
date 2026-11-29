@@ -63,6 +63,8 @@ fn test_okru_suitable_matrix() {
 fn test_okru_extracts_qualities_from_fixture() {
     let f = MockFetcher::new().page(PAGE, &fixture("sites/okru/20079905452.html"));
     let i = video(&f, "https://ok.ru/video/20079905452").unwrap();
+    // FrostWire shows "Cloud:" + `extractor`: it must be yt-dlp's IE_NAME exactly.
+    assert_eq!(i.extractor, "Odnoklassniki");
     assert_eq!(i.id, "20079905452");
     assert_eq!(i.title, "Культура меняет нас (прекрасный ролик!))");
     assert_eq!(i.duration, Some(100));

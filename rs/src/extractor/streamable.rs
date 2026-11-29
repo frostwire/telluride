@@ -70,7 +70,7 @@ impl Extractor for Streamable {
         let title = str_at(&video, &["reddit_title"])
             .or_else(|| str_at(&video, &["title"]))
             .ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
-        let mut info = new_info("streamable", KEY, &id, &title, &format!("https://streamable.com/{id}"));
+        let mut info = new_info("Streamable", KEY, &id, &title, &format!("https://streamable.com/{id}"));
         if let Some(files) = video.get("files").and_then(|f| f.as_object()) {
             info.formats = files.iter().filter_map(|(k, f)| file_format(k, f)).collect();
         }

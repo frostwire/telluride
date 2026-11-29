@@ -179,7 +179,7 @@ impl Extractor for Imgur {
         let title = meta("title")
             .or_else(|| og("og:title"))
             .unwrap_or_else(|| id.clone());
-        let mut info = new_info("imgur", KEY, &id, &title, &format!("https://imgur.com/{id}"));
+        let mut info = new_info("Imgur", KEY, &id, &title, &format!("https://imgur.com/{id}"));
         info.description = meta("description")
             .or_else(|| og("og:description"))
             .filter(|d| !d.contains(DEFAULT_DESCRIPTION));

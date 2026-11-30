@@ -1,0 +1,1 @@
+[{"format":"hls","videoUrl":"https://cdn.example.com/hls/1080/master.m3u8?t=1","quality":"1080","defaultQuality":1080},{"format":"hls","videoUrl":"https://cdn.example.com/hls/720/master.m3u8?t=1","quality":"720","defaultQuality":720},{"format":"hls","videoUrl":"https://cdn.example.com/hls/single/master.m3u8?t=1","quality":"480","defaultQuality":true}]

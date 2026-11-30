@@ -1,0 +1,1 @@
+[{"format":"mp4","videoUrl":"https://cdn.example.com/videos/201012/17/505835/720P_1500K_505835.mp4?x=1","quality":"720","videoSize":"123456"},{"format":"mp4","videoUrl":"https://cdn.example.com/videos/201012/17/505835/vl_240p_240k_505835/Name.mp4","quality":""},{"format":"hls","videoUrl":"https://cdn.example.com/ignored.m3u8","quality":"1"}]

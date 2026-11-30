@@ -53,6 +53,13 @@ pub struct Job<'a> {
     pub dest: &'a Path,
 }
 
+/// The answer to a link that serves a web page instead of a video.
+pub const WEB_PAGE_MESSAGE: &str = "the server answered with a web page, not a video";
+
+/// The answer to a link that serves an HLS playlist or a DASH manifest instead of a file. The
+/// caller downloads a playlist as HLS (see `download::fetch_format`).
+pub const PLAYLIST_MESSAGE: &str = "the server answered with a playlist, not a video file";
+
 /// Why one attempt ended without a finished file.
 enum Fail {
     /// Worth another try (network error, truncated body, 5xx).
@@ -268,6 +275,27 @@ fn attempt(
         return range_not_satisfiable(&stream, resume, part);
     }
     let plan = plan_of(&stream, resume, part)?;
+    // What the link serves is judged by its first bytes, before anything is written: a web page
+    // or a playlist saved as a media file would look like a finished download. A resumed part
+    // already passed this check.
+    if resume == 0 {
+        use std::io::BufRead;
+        let mut reader = std::io::BufReader::with_capacity(1024, stream.reader);
+        let served = {
+            let head = reader.fill_buf().map_err(|e| Fail::Retry(e.to_string()))?;
+            crate::probe::classify(stream.headers.get("content-type").map(String::as_str), head)
+        };
+        stream.reader = Box::new(reader);
+        match served {
+            crate::probe::Served::Page => {
+                return Err(Fail::Fatal(Error::Download(WEB_PAGE_MESSAGE.into())))
+            }
+            crate::probe::Served::Playlist | crate::probe::Served::Dash => {
+                return Err(Fail::Fatal(Error::Download(PLAYLIST_MESSAGE.into())))
+            }
+            crate::probe::Served::Media => {}
+        }
+    }
     let mut file = open_part(part, plan.start > 0)?;
     let got = pump(&mut *stream.reader, &mut file, plan.start, plan.total, rep)?;
     file.flush()?;

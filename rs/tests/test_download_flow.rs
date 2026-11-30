@@ -398,3 +398,61 @@ fn test_ffmpeg_lookup_prefers_the_executable_dir_then_path() {
         Some(beside.join(&name))
     );
 }
+
+/// A direct link that answers 200 with a web page is an error, not a finished download.
+#[test]
+fn test_a_web_page_is_not_saved_as_a_video() {
+    let dir = scratch("sniff-page");
+    let i = info(vec![fmt("18", "mp4", "avc1", "mp4a")]);
+    let f = MockFetcher::new().route(
+        "https://cdn.example.com/18.mp4",
+        200,
+        "text/html; charset=utf-8",
+        b"<!DOCTYPE html><html><body>Please log in</body></html>".to_vec(),
+    );
+    let (r, _) = run(&f, &i, false, &config(&dir, None));
+    let message = r.unwrap_err().to_string();
+    assert!(message.contains("web page, not a video"), "{message}");
+    let saved: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+    assert!(
+        saved.iter().all(|e| e.metadata().unwrap().len() == 0
+            || !e.file_name().to_string_lossy().contains(".mp4")),
+        "{saved:?}"
+    );
+}
+
+/// A direct link that serves an HLS playlist (KVS sites redirect `get_file/...mp4/` to one) is
+/// downloaded as HLS: the file holds the segments, never the 982-byte playlist.
+#[test]
+fn test_a_playlist_served_as_a_file_is_downloaded_as_hls() {
+    let dir = scratch("sniff-playlist");
+    let i = info(vec![fmt("18", "mp4", "avc1", "mp4a")]);
+    let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nseg0.ts\n#EXTINF:1,\nseg1.ts\n#EXT-X-ENDLIST\n";
+    let f = MockFetcher::new()
+        .route(
+            "https://cdn.example.com/18.mp4",
+            200,
+            "application/vnd.apple.mpegurl",
+            playlist.as_bytes().to_vec(),
+        )
+        .route(
+            "https://cdn.example.com/seg0.ts",
+            200,
+            "video/mp2t",
+            b"AAAA".to_vec(),
+        )
+        .route(
+            "https://cdn.example.com/seg1.ts",
+            200,
+            "video/mp2t",
+            b"BBBB".to_vec(),
+        );
+    let (r, _) = run(&f, &i, false, &config(&dir, None));
+    r.unwrap();
+    let file = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().ends_with(".mp4"))
+        .expect("an .mp4 was written");
+    assert_eq!(std::fs::read(file.path()).unwrap(), b"AAAABBBB");
+}

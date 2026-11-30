@@ -240,6 +240,30 @@ fn saved_ext(fmt: &Format) -> &str {
     }
 }
 
+/// Downloads the HLS stream of `fmt` to `dest` and fixes up the container.
+fn fetch_hls(
+    fetcher: &dyn Fetcher,
+    fmt: &Format,
+    headers: &std::collections::BTreeMap<String, String>,
+    dest: &Path,
+    cfg: &Config,
+    on_missing: fragments::OnMissing,
+    rep: &mut Reporter<'_>,
+) -> Result<u64> {
+    let jobs = hls::plan(fetcher, &fmt.url, headers)?;
+    let n = fragments::download_fragments(
+        fetcher,
+        &jobs,
+        headers,
+        dest,
+        &cfg.transfer,
+        on_missing,
+        rep,
+    )?;
+    fixup_m3u8(cfg, dest, rep);
+    Ok(n)
+}
+
 /// Downloads one format to `dest` with the downloader for its protocol.
 fn fetch_format(
     fetcher: &dyn Fetcher,
@@ -263,25 +287,18 @@ fn fetch_format(
                 chunk_size: fmt.http_chunk_size,
                 dest,
             };
-            transfer::download_file(fetcher, &job, &cfg.transfer, rep)
+            match transfer::download_file(fetcher, &job, &cfg.transfer, rep) {
+                // the link is a stream behind a .mp4 name: download it as one
+                Err(Error::Download(m)) if m == transfer::PLAYLIST_MESSAGE => {
+                    fetch_hls(fetcher, fmt, &headers, dest, cfg, on_missing, rep)
+                }
+                other => other,
+            }
         }
         Protocol::Hls | Protocol::Dash if transfer::already_downloaded(dest, rep).is_some() => {
             Ok(transfer::len_of(dest))
         }
-        Protocol::Hls => {
-            let jobs = hls::plan(fetcher, &fmt.url, &headers)?;
-            let n = fragments::download_fragments(
-                fetcher,
-                &jobs,
-                &headers,
-                dest,
-                &cfg.transfer,
-                on_missing,
-                rep,
-            )?;
-            fixup_m3u8(cfg, dest, rep);
-            Ok(n)
-        }
+        Protocol::Hls => fetch_hls(fetcher, fmt, &headers, dest, cfg, on_missing, rep),
         Protocol::Dash => {
             let jobs = dash::plan(fetcher, fmt, &headers)?;
             fragments::download_fragments(

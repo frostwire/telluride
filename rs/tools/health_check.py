@@ -33,7 +33,8 @@ UNEXPECTED_PASS for a row marked as failing that works now. Exit status 1 if any
 
 Stdlib only. Usage:
   python3 tools/health_check.py [--binary PATH] [--urls health/urls.tsv] [--json out.json]
-                                [--md out.md] [--only Key,Key] [--jobs 6] [--timeout 90] [--ci]
+                                [--md out.md] [--fail-md issue.md] [--only Key,Key] [--jobs 6]
+                                [--timeout 90] [--ci]
 """
 import argparse
 import concurrent.futures
@@ -486,12 +487,30 @@ def markdown(reports):
     return "\n".join(lines) + "\n"
 
 
+def failures_markdown(reports, date=""):
+    """The body of the GitHub issue: only the rows that FAIL, each with what is wrong."""
+    bad = [r for r in reports if r["verdict"] == "FAIL"]
+    lines = [f"Extractor health check {date}: **{len(bad)}** of {len(reports)} rows fail.", ""]
+    for r in bad:
+        lines.append(f"- **{r['extractor_key']}** ({r['kind']}) {r['url']}")
+        for problem in r["problems"][:4]:
+            lines.append(f"  - {problem}")
+    lines += [
+        "",
+        "Run locally: `cd rs && cargo build --release && python3 tools/health_check.py --only <Key>`.",
+        "Fix the FAIL rows first (see the telluride-extractor-sync skill); a row that fails for a",
+        "good reason (login, geo, a block) is marked in `rs/health/urls.tsv` instead.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--binary", default=os.path.join(RS, "target", "release", "telluride"))
     ap.add_argument("--urls", default=os.path.join(RS, "health", "urls.tsv"))
     ap.add_argument("--json")
     ap.add_argument("--md")
+    ap.add_argument("--fail-md", help="write only the failing rows, as a GitHub issue body")
     ap.add_argument("--only", help="comma separated extractor keys")
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--timeout", type=int, default=90)
@@ -516,6 +535,9 @@ def main(argv=None):
     if args.md:
         with open(args.md, "w", encoding="utf-8") as f:
             f.write(table)
+    if args.fail_md:
+        with open(args.fail_md, "w", encoding="utf-8") as f:
+            f.write(failures_markdown(reports, time.strftime("%Y-%m-%d")))
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(reports, f, indent=2)

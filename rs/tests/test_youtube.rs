@@ -912,9 +912,11 @@ fn test_visionos_wins_duplicate_streams_because_it_is_listed_first() {
         .filter(|f| f.url.contains("c=TVHTML5"))
         .map(|f| f.format_id.as_str())
         .collect();
+    // tv_samsung URLs need the `n` challenge solved, which takes the JS engine;
+    // without it they are dropped.
+    let expected: &[&str] = if cfg!(feature = "js") { &["18"] } else { &[] };
     assert_eq!(
-        tv_only,
-        ["18"],
+        tv_only, expected,
         "only the muxed stream is unique to tv_samsung"
     );
     assert_eq!(

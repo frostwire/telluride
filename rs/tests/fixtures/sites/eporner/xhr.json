@@ -1,0 +1,61 @@
+{
+ "vid": "YNSm41ldw8s",
+ "videoFID": 19040372,
+ "duration": 1950,
+ "watchId": "jNKN8m2Q1Z57ZF8GH93OYBw77q4o5Xg8",
+ "available": true,
+ "fallback": false,
+ "code": 0,
+ "message": "",
+ "sources": {
+  "mp4": {
+   "1080p HD": {
+    "labelShort": "1080p",
+    "src": "https://vid-s1-c50-ca-cdn.eporner.com/v4/J2giuGRcwS_NtNJJQx_BEQ/1796028415_203.0.113.7_1254/19040372-1080p.mp4",
+    "type": "video/mp4",
+    "default": false
+   },
+   "720p HD": {
+    "labelShort": "720p",
+    "src": "https://vid-s1-c50-ca-cdn.eporner.com/v4/J2giuGRcwS_NtNJJQx_BEQ/1796028415_203.0.113.7_1254/19040372-720p.mp4",
+    "type": "video/mp4",
+    "default": true
+   },
+   "480p": {
+    "labelShort": "480p",
+    "src": "https://vid-s1-c50-ca-cdn.eporner.com/v4/J2giuGRcwS_NtNJJQx_BEQ/1796028415_203.0.113.7_1254/19040372-480p.mp4",
+    "type": "video/mp4",
+    "default": false
+   },
+   "360p": {
+    "labelShort": "360p",
+    "src": "https://vid-s1-c50-ca-cdn.eporner.com/v4/J2giuGRcwS_NtNJJQx_BEQ/1796028415_203.0.113.7_1254/19040372-360p.mp4",
+    "type": "video/mp4",
+    "default": false
+   },
+   "240p": {
+    "labelShort": "240p",
+    "src": "https://vid-s1-c50-ca-cdn.eporner.com/v4/J2giuGRcwS_NtNJJQx_BEQ/1796028415_203.0.113.7_1254/19040372-240p.mp4",
+    "type": "video/mp4",
+    "default": false
+   }
+  }
+ },
+ "backupServers": [
+  null
+ ],
+ "backupServersHls": [
+  null
+ ],
+ "volPrefixes": [],
+ "volPrefixesHls": [],
+ "lastSpeed": 1200000,
+ "vtt": "https://static-ca-cdn.eporner.com/thumbs/static4/1/19/190/19040372/tiles.vtt",
+ "activeLimits": 0,
+ "dashReport": "minimal",
+ "hlsReport": "minimal",
+ "heatmap": {
+  "collect": false
+ },
+ "volume": 1
+}

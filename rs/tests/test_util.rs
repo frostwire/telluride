@@ -73,6 +73,12 @@ fn test_parse_duration() {
     assert_eq!(parse_duration("PT1H2M3S"), Some(3723));
     assert_eq!(parse_duration("PT45S"), Some(45));
     assert_eq!(parse_duration("1h2m3s"), Some(3723));
+    assert_eq!(parse_duration("28 min"), Some(1680));
+    assert_eq!(parse_duration("12 min"), Some(720));
+    assert_eq!(parse_duration("1 hour 2 minutes and 3 seconds"), Some(3723));
+    assert_eq!(parse_duration("2 days, 1 hr"), Some(176_400));
+    assert_eq!(parse_duration("45 sec"), Some(45));
+    assert_eq!(parse_duration("5 minutes of fun"), None);
     assert_eq!(parse_duration("nonsense"), None);
     assert_eq!(parse_duration("PT1X"), None);
     assert_eq!(parse_duration(""), None);

@@ -400,7 +400,8 @@ pub fn str_to_int(s: &str) -> Option<u64> {
     Some((v * mult) as u64)
 }
 
-/// Parses `90`, `1:30`, `01:02:03`, `PT1H2M3S`, `1h2m3s` into seconds.
+/// Parses `90`, `1:30`, `01:02:03`, `PT1H2M3S`, `1h2m3s` and spelled-out
+/// `28 min`, `1 hour 2 minutes` into seconds.
 pub fn parse_duration(s: &str) -> Option<u64> {
     let t = s.trim();
     if t.is_empty() {
@@ -422,6 +423,11 @@ pub fn parse_duration(s: &str) -> Option<u64> {
         .strip_prefix("PT")
         .or_else(|| t.strip_prefix("pt"))
         .unwrap_or(t);
+    parse_compact(body).or_else(|| parse_words(t))
+}
+
+/// `1h2m3s`: digits immediately followed by one unit letter.
+fn parse_compact(body: &str) -> Option<u64> {
     let (mut total, mut num) = (0u64, String::new());
     for c in body.chars() {
         if c.is_ascii_digit() || c == '.' {
@@ -439,6 +445,32 @@ pub fn parse_duration(s: &str) -> Option<u64> {
         total = total.checked_add((v * unit) as u64)?;
     }
     num.is_empty().then_some(total)
+}
+
+/// `1 hour 2 minutes`, `28 min`, `45 sec`, `2 days`: numbers with spelled-out
+/// units, separated by spaces, commas or `and`. Anything else is rejected.
+fn parse_words(t: &str) -> Option<u64> {
+    let lower = t.to_ascii_lowercase();
+    let unit = crate::re!(
+        r"(\d+(?:\.\d+)?)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b"
+    );
+    let mut total = 0f64;
+    let mut found = false;
+    for c in unit.captures_iter(&lower) {
+        let v: f64 = c[1].parse().ok()?;
+        total += v * match c[2].chars().next()? {
+            'd' => 86_400.0,
+            'h' => 3_600.0,
+            'm' => 60.0,
+            _ => 1.0,
+        };
+        found = true;
+    }
+    let rest = unit.replace_all(&lower, "");
+    let clean = rest
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .all(|w| w.is_empty() || w == "and");
+    (found && clean && total.is_finite()).then_some(total as u64)
 }
 
 /// Normalizes `2024-03-09`, `20240309`, `2024/03/09`, `2024-03-09T10:00:00Z`

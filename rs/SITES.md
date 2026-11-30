@@ -117,7 +117,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 107 | nintendo (`nintendo.com`) | `nintendo.py` | 832 | B | S | m3u8 |  |
 | 108 | seznamzpravy (`seznam.cz`) | `seznamzpravy.py` | 845 | B | M | m3u8,mpd |  |
 | 109 | discogs (`discogs.com`) | `discogs.py` | 847 | B | S | - |  |
-| 110 | xvideos (`xvideos.com`) | `xvideos.py` | 859 | D | M | m3u8 | adult site, deprioritized |
+| 110 | xvideos (`xvideos.com`) | `xvideos.py` | 859 | D | M | m3u8 | requested by the maintainer; **PORTED batch 3: rs/src/extractor/xvideos** |
 | 111 | myspace (`myspace.com`) | `myspace.py` | 875 | D | M | m3u8 |  |
 | 112 | rcs (`corriere.it`) | `rcs.py` | 923 | B | M | m3u8 |  |
 | 113 | genius (`genius.com`) | `genius.py` | 935 | A | S | - |  |

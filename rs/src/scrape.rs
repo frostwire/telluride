@@ -419,6 +419,21 @@ pub fn hls_formats_headers(
     formats
 }
 
+/// yt-dlp's `_check_formats`: keeps only the formats whose URL answers. Meant
+/// for manifest formats (small playlists), because the whole body is read.
+pub fn check_formats(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
+    formats.retain(|f| {
+        if !f.url.starts_with("http") {
+            return true;
+        }
+        let mut req = Request::get(&f.url);
+        for (k, v) in &f.http_headers {
+            req = req.header(k, v);
+        }
+        get_ok(fetcher, &req).is_ok()
+    });
+}
+
 /// Fetches the DASH manifest at `url` and expands it into representations
 /// named `{id}-...` (yt-dlp's `_extract_mpd_formats`). Falls back to one
 /// `http_dash_segments` format holding the manifest URL when it cannot be
@@ -584,4 +599,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://www.jamendo.com/album/29279/between-two-worlds",
     "https://www.bitchute.com/embed/UGlrF9o9b-Q/",
     "https://rumble.com/v2gszuq-augustine-college-faith-seeking-understanding-interview-with-todd-anderson.html",
+    "https://www.xvideos.com/video.olutcti3fd3/is_she_hot_or_what_carwash_milf",
 ];

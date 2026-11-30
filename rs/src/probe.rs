@@ -36,7 +36,7 @@ pub const MAX_PROBED: usize = 12;
 
 /// The longest any one probe may take; the probes run at the same time, so
 /// this is also the longest the whole check waits.
-pub const PROBE_TIMEOUT: Duration = Duration::from_secs(6);
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Extractors whose links are never probed. YouTube validates its own links
 /// (the TV-client probe in `extractor::youtube`) and has dozens of formats per

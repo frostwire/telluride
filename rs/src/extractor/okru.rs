@@ -88,19 +88,29 @@ fn mp4_formats(metadata: &Value) -> Vec<Format> {
 }
 
 fn manifest_formats(fetcher: &dyn Fetcher, metadata: &Value) -> Vec<Format> {
-    let mut out = Vec::new();
     let url_of = |key: &str| str_at(metadata, &[key]).and_then(|u| url_or_none(&u));
+    // Every manifest the page names is fetched at the same time, the answers kept in this order.
+    let mut manifests: Vec<(&str, String, bool)> = Vec::new();
     for (id, key) in [("dash", "ondemandDash"), ("webm", "metadataWebmUrl")] {
         if let Some(u) = url_of(key) {
-            out.extend(crate::scrape::dash_formats(fetcher, &u, id));
+            manifests.push((id, u, true));
         }
     }
     for key in ["ondemandHls", "hlsManifestUrl", "hlsMasterPlaylistUrl"] {
         if let Some(u) = url_of(key) {
-            out.extend(crate::scrape::hls_formats(fetcher, &u, "hls", false));
+            manifests.push(("hls", u, false));
         }
     }
-    out
+    crate::util::par_map(&manifests, |(id, u, dash)| {
+        if *dash {
+            crate::scrape::dash_formats(fetcher, u, id)
+        } else {
+            crate::scrape::hls_formats(fetcher, u, id, false)
+        }
+    })
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 fn page_error(page: &str) -> Option<String> {

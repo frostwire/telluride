@@ -136,6 +136,13 @@ pub trait Fetcher: Sync {
     /// # Errors
     /// [`Error::Network`] / [`Error::Http`].
     fn open(&self, req: &Request) -> Result<Stream>;
+
+    /// Whether answers worth keeping between runs (a site's public API key) may be stored on disk.
+    /// Only the real network says yes: a test double must never write to the user's cache nor
+    /// read what another test left there.
+    fn persist_cache(&self) -> bool {
+        false
+    }
 }
 
 /// A streaming response body.
@@ -231,6 +238,10 @@ fn header_map(resp: &ureq::http::Response<ureq::Body>) -> BTreeMap<String, Strin
 }
 
 impl Fetcher for UreqFetcher {
+    fn persist_cache(&self) -> bool {
+        true
+    }
+
     fn fetch(&self, req: &Request) -> Result<Response> {
         use ureq::ResponseExt;
         let mut resp = self.send(req)?;

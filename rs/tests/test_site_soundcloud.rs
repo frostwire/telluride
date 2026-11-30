@@ -386,3 +386,66 @@ fn test_soundcloud_user_page_failures_and_endpoints() {
     let f = site().page(&resolve, r#"{"id":5}"#);
     assert!(run(&f, "https://soundcloud.com/u/likes").is_err());
 }
+
+/// A fetcher that, like the real network, lets answers be kept on disk between runs.
+struct Persisting<'a>(&'a MockFetcher);
+
+impl telluride::http::Fetcher for Persisting<'_> {
+    fn fetch(
+        &self,
+        req: &telluride::http::Request,
+    ) -> telluride::error::Result<telluride::http::Response> {
+        self.0.fetch(req)
+    }
+
+    fn open(
+        &self,
+        req: &telluride::http::Request,
+    ) -> telluride::error::Result<telluride::http::Stream> {
+        self.0.open(req)
+    }
+
+    fn persist_cache(&self) -> bool {
+        true
+    }
+}
+
+fn scrapes(f: &MockFetcher) -> usize {
+    f.requested()
+        .iter()
+        .filter(|u| u.as_str() == "https://soundcloud.com/")
+        .count()
+}
+
+#[test]
+fn test_soundcloud_keeps_the_client_id_between_runs_and_replaces_a_refused_one() {
+    let dir = std::env::temp_dir().join(format!("telluride-sc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    telluride::js::set_cache_dir(&dir);
+    let run = |f: &MockFetcher| {
+        let ctx = Context {
+            fetcher: &Persisting(f),
+            max_entries: 50,
+        };
+        extract(&ctx, "https://soundcloud.com/forss/flickermood")
+    };
+    // first run: no kept id, the home page and its script are read
+    let first = track_site();
+    assert!(run(&first).is_ok());
+    assert_eq!(scrapes(&first), 1);
+    // second run: the id comes from disk, no scrape at all
+    let second = track_site();
+    assert!(run(&second).is_ok());
+    assert_eq!(scrapes(&second), 0, "{:?}", second.requested());
+    // a kept id the API refuses is replaced once, from a fresh scrape
+    let refused = site().route(
+        &format!("https://api-v2.soundcloud.com/resolve?url=https://soundcloud.com/forss/flickermood&client_id={CID}"),
+        401,
+        "application/json",
+        b"{}".to_vec(),
+    );
+    assert!(run(&refused).is_err());
+    assert_eq!(scrapes(&refused), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+    telluride::js::set_cache_dir("");
+}

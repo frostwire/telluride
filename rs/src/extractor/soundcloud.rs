@@ -102,10 +102,42 @@ pub fn scrape_client_id(fetcher: &dyn Fetcher) -> Result<String> {
     Err(Error::extractor(KEY, "Unable to extract client id"))
 }
 
-/// A cached `client_id` plus retry-once-on-401/403 API access.
+/// The `client_id` kept from an earlier run when the fetcher allows it: finding one costs the
+/// home page and a 700 ms script on every query, and an id lives for weeks. A refused id is
+/// replaced by [`Api::get`].
+fn stored_client_id(fetcher: &dyn Fetcher) -> Result<String> {
+    use crate::extractor::youtube::challenges::Cache;
+    if fetcher.persist_cache() {
+        if let Some(id) = Cache::system()
+            .load("soundcloud", "client_id")
+            .and_then(|v| v.as_str().map(str::to_string))
+        {
+            return Ok(id);
+        }
+    }
+    fresh_client_id(fetcher)
+}
+
+/// Scrapes a new `client_id` and keeps it for the next run.
+fn fresh_client_id(fetcher: &dyn Fetcher) -> Result<String> {
+    use crate::extractor::youtube::challenges::Cache;
+    let id = scrape_client_id(fetcher)?;
+    if fetcher.persist_cache() {
+        Cache::system().store("soundcloud", "client_id", &Value::String(id.clone()));
+    }
+    Ok(id)
+}
+
+/// A kept `client_id` plus retry-once-on-401/403 API access.
 struct Api<'a> {
     fetcher: &'a dyn Fetcher,
-    client_id: std::cell::RefCell<String>,
+    client_id: std::sync::Mutex<String>,
+}
+
+impl Api<'_> {
+    fn client_id(&self) -> String {
+        self.client_id.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 }
 
 impl Api<'_> {
@@ -117,11 +149,14 @@ impl Api<'_> {
                 full.push_str(&format!("{sep}{k}={}", percent_encode(v)));
                 sep = '&';
             }
-            full.push_str(&format!("{sep}client_id={}", self.client_id.borrow()));
+            full.push_str(&format!("{sep}client_id={}", self.client_id()));
             let (status, body) = json_with_status(self.fetcher, &Request::get(&full))?;
             match (status, body) {
                 (200..=299, Some(b)) => return Ok(b),
-                (401 | 403, _) if first => *self.client_id.borrow_mut() = scrape_client_id(self.fetcher)?,
+                (401 | 403, _) if first => {
+                    let fresh = fresh_client_id(self.fetcher)?;
+                    *self.client_id.lock().unwrap_or_else(|e| e.into_inner()) = fresh;
+                }
                 (200..=299, None) => return Err(Error::Parse("Unable to parse JSON response".into())),
                 _ => return Err(Error::Http { status, url: url.to_string() }),
             }
@@ -202,11 +237,20 @@ fn track_info(api: &Api<'_>, info: &Value, secret: Option<&str>) -> Result<Extra
         Some(Value::String(s)) => s.clone(),
         _ => return Err(Error::extractor(KEY, "Unable to extract the track id")),
     };
-    let mut has_drm = false;
-    let mut formats = Vec::new();
-    for t in info.pointer("/media/transcodings").and_then(Value::as_array).into_iter().flatten() {
-        formats.extend(transcoding_format(api, t, secret, &mut has_drm));
-    }
+    let transcodings: Vec<&Value> = info
+        .pointer("/media/transcodings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .collect();
+    // each transcoding is one request to the API: asked at the same time
+    let answers = crate::util::par_map(&transcodings, |t| {
+        let mut drm = false;
+        let format = transcoding_format(api, t, secret, &mut drm);
+        (format, drm)
+    });
+    let has_drm = answers.iter().any(|(_, drm)| *drm);
+    let formats: Vec<Format> = answers.into_iter().filter_map(|(f, _)| f).collect();
     if formats.is_empty() {
         if has_drm {
             return Err(Error::extractor(KEY, "This video is DRM protected"));
@@ -342,7 +386,7 @@ impl Extractor for SoundCloud {
 
     fn extract(&self, ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
         let target = classify(url).ok_or_else(|| Error::Unsupported(url.to_string()))?;
-        let api = Api { fetcher: ctx.fetcher, client_id: std::cell::RefCell::new(scrape_client_id(ctx.fetcher)?) };
+        let api = Api { fetcher: ctx.fetcher, client_id: std::sync::Mutex::new(stored_client_id(ctx.fetcher)?) };
         match target {
             Target::TrackId { id, token } => {
                 let q: Vec<(&str, &str)> = token.as_deref().map(|t| ("secret_token", t)).into_iter().collect();

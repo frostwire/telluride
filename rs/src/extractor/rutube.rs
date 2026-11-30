@@ -50,13 +50,22 @@ impl Extractor for Rutube {
 
     fn extract(&self, ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
         let (id, numeric) = video_id(url).ok_or_else(|| Error::Unsupported(url.to_string()))?;
-        let options = get_json(ctx.fetcher, &Request::get(with_query(&format!("https://rutube.ru/api/play/options/{id}/"), url)))?;
-        let video_id = if numeric {
-            str_at(&options, &["effective_video"]).ok_or_else(|| Error::extractor(KEY, "Unable to resolve the embedded video id"))?
+        let options_request = Request::get(with_query(&format!("https://rutube.ru/api/play/options/{id}/"), url));
+        let (options, video_id, video) = if numeric {
+            // the embedded id must be resolved before the video can be asked for
+            let options = get_json(ctx.fetcher, &options_request)?;
+            let video_id = str_at(&options, &["effective_video"]).ok_or_else(|| Error::extractor(KEY, "Unable to resolve the embedded video id"))?;
+            let video = get_json(ctx.fetcher, &Request::get(with_query(&format!("https://rutube.ru/api/video/{video_id}/"), url)))?;
+            (options, video_id, video)
         } else {
-            id
+            // the id is known: both calls are independent, so they go out together
+            let video_request = Request::get(with_query(&format!("https://rutube.ru/api/video/{id}/"), url));
+            let mut answers = crate::util::par_map(&[options_request, video_request], |r| get_json(ctx.fetcher, r));
+            let video = answers.pop().ok_or_else(|| Error::extractor(KEY, "no answer"))?;
+            let options = answers.pop().ok_or_else(|| Error::extractor(KEY, "no answer"))?;
+            // the options error came first when the calls ran one after the other: it still does
+            (options?, id, video?)
         };
-        let video = get_json(ctx.fetcher, &Request::get(with_query(&format!("https://rutube.ru/api/video/{video_id}/"), url)))?;
         let title = str_at(&video, &["title"]).ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
         let mut formats = Vec::new();
         for (format_id, u) in options.get("video_balancer").and_then(Value::as_object).into_iter().flatten() {

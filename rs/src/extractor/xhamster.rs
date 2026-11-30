@@ -231,6 +231,36 @@ fn formats_of(ctx: &Context<'_>, initials: &serde_json::Value, page_url: &str) -
         }
     }
     let xplayer = json_get(initials, &["xplayerSettings", "sources"]);
+    // Every HLS playlist of the page is fetched at the same time, before the loops below file
+    // them in their order, instead of one round trip after another.
+    let mut playlist_urls: Vec<String> = Vec::new();
+    let mut want = |raw: Option<&str>| {
+        if let Some(url) = raw.filter(|s| !s.is_empty()).and_then(decipher_format_url) {
+            if determine_ext(&url).as_deref() == Some("m3u8") && !playlist_urls.contains(&url) {
+                playlist_urls.push(url);
+            }
+        }
+    };
+    if let Some(hls) = xplayer.and_then(|x| x.get("hls")).filter(|h| h.is_object()) {
+        for key in ["url", "fallback"] {
+            want(hls.get(key).and_then(|v| v.as_str()));
+        }
+    }
+    let standard_sources = xplayer.and_then(|x| x.get("standard")).and_then(|s| s.as_object());
+    for list in standard_sources.into_iter().flat_map(|s| s.values()) {
+        for item in list.as_array().into_iter().flatten().filter(|i| i.is_object()) {
+            for key in ["url", "fallback"] {
+                want(item.get(key).and_then(|v| v.as_str()));
+            }
+        }
+    }
+    let playlists: std::collections::HashMap<String, Vec<Format>> = playlist_urls
+        .iter()
+        .cloned()
+        .zip(crate::util::par_map(&playlist_urls, |u| {
+            hls_formats(ctx.fetcher, u, "hls", false)
+        }))
+        .collect();
     if let Some(hls) = xplayer.and_then(|x| x.get("hls")).filter(|h| h.is_object()) {
         for key in ["url", "fallback"] {
             let Some(raw) = hls.get(key).and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
@@ -238,7 +268,7 @@ fn formats_of(ctx: &Context<'_>, initials: &serde_json::Value, page_url: &str) -
             };
             let Some(url) = decipher_format_url(raw) else { continue };
             if fresh(&url) {
-                formats.extend(hls_formats(ctx.fetcher, &url, "hls", false));
+                formats.extend(playlists.get(&url).cloned().unwrap_or_default());
             }
         }
     }
@@ -265,7 +295,7 @@ fn formats_of(ctx: &Context<'_>, initials: &serde_json::Value, page_url: &str) -
                 }
                 let ext = determine_ext(&url).unwrap_or_else(|| "mp4".into());
                 if ext == "m3u8" {
-                    formats.extend(hls_formats(ctx.fetcher, &url, "hls", false));
+                    formats.extend(playlists.get(&url).cloned().unwrap_or_default());
                     continue;
                 }
                 let mut f = Format::new(&format_id, &url, ext);

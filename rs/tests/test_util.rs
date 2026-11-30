@@ -21,6 +21,34 @@ fn test_html_unescape() {
     assert_eq!(html_unescape("&#x41;&#66;&nbsp;"), "AB ");
     assert_eq!(html_unescape("fish &chips; &amp"), "fish &chips; &amp");
     assert_eq!(html_unescape("no entities"), "no entities");
+}
+
+/// XVideos titles carry `&quest;`: HTML5 punctuation names and the HTML 4 set decode.
+#[test]
+fn test_html_unescape_named_entities() {
+    assert_eq!(
+        html_unescape("IS SHE HOT OR WHAT&quest;&quest;&quest; CARWASH MILF"),
+        "IS SHE HOT OR WHAT??? CARWASH MILF"
+    );
+    assert_eq!(
+        html_unescape("Wow&excl; 50&percnt; off&colon; a&lpar;b&rpar;&comma;c&period;"),
+        "Wow! 50% off: a(b),c."
+    );
+    assert_eq!(
+        html_unescape("caf&eacute; &ndash; na&iuml;ve &hellip; &copy; 2026 &euro;5 &hearts;"),
+        "café – naïve … © 2026 €5 ♥"
+    );
+    assert_eq!(html_unescape("a&nbsp;b&NewLine;c&Tab;d"), "a b\nc\td");
+    // Entities are decoded once; unknown names and missing semicolons are left alone.
+    assert_eq!(
+        html_unescape("&amp;quest; &notanentity; &quest"),
+        "&quest; &notanentity; &quest"
+    );
+    // Invalid numeric references stay as text.
+    assert_eq!(
+        html_unescape("&#xD800; &#99999999;"),
+        "&#xD800; &#99999999;"
+    );
     assert_eq!(html_unescape("&#99999999999;"), "&#99999999999;");
 }
 

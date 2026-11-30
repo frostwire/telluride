@@ -658,3 +658,7 @@ Checked and not ported in batch 2 (reproduced with Python yt-dlp where noted):
 3. Bilibili (WBI signing), Odysee/LBRY (JSON-RPC), PeerTube (instance API), Kick, Loom, Naver, Flickr, Tumblr, Pinterest
 4. Wistia and Brightcove / JW Player embeds (they unlock hundreds of publisher sites)
 5. TikTok, Instagram, Facebook, X/Twitter (class E, last)
+
+## Batch 3 (2026-11-29, maintainer request)
+
+xvideos (+ `#quickies`), xnxx: `rs/src/extractor/xvideos`, `rs/src/extractor/xnxx` (shared player parsing in `scrape::js_call_arg`). xnxx is not in the ranked table: it is a sibling of xvideos in yt-dlp (`xnxx.py`, Tranco top 1000).

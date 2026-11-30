@@ -419,6 +419,32 @@ pub fn hls_formats_headers(
     formats
 }
 
+/// The first quoted argument of the player-script call `name(...)` (either
+/// quote style), as in `html5player.setVideoTitle('...')`. XVideos and XNXX
+/// share this player.
+pub fn js_call_arg(page: &str, name: &str) -> Option<String> {
+    let re = Regex::new(&format!(
+        r#"{}\s*\(\s*(?:"([^"]+)"|'([^']+)')"#,
+        regex::escape(name)
+    ))
+    .ok()?;
+    re.captures(page)
+        .and_then(|c| c.get(1).or_else(|| c.get(2)))
+        .map(|m| m.as_str().to_string())
+}
+
+/// Moves the format `better` after `worse` when the sorter left it before
+/// (yt-dlp ranks them with an explicit `quality`, which [`Format`] does not
+/// carry). Does nothing unless both are present.
+pub fn rank_above(formats: &mut [Format], better: &str, worse: &str) {
+    let pos = |id: &str| formats.iter().position(|f| f.format_id == id);
+    if let (Some(b), Some(w)) = (pos(better), pos(worse)) {
+        if b < w {
+            formats.swap(b, w);
+        }
+    }
+}
+
 /// yt-dlp's `_check_formats`: keeps only the formats whose URL answers. Meant
 /// for manifest formats (small playlists), because the whole body is read.
 pub fn check_formats(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
@@ -600,4 +626,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://www.bitchute.com/embed/UGlrF9o9b-Q/",
     "https://rumble.com/v2gszuq-augustine-college-faith-seeking-understanding-interview-with-todd-anderson.html",
     "https://www.xvideos.com/video.olutcti3fd3/is_she_hot_or_what_carwash_milf",
+    "https://www.xnxx.com/video-55awb78/skyrim_test_video",
 ];

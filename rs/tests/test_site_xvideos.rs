@@ -117,6 +117,9 @@ fn test_xvideos_offers_the_hls_ladder_and_both_mp4_urls() {
     // Best quality comes last, as everywhere in the crate.
     assert_eq!(i.formats.last().unwrap().height, Some(1080));
     assert!(i.formats.iter().any(|f| f.ext == "mp4"));
+    // yt-dlp ranks the low MP4 below the high one.
+    let at = |id: &str| i.formats.iter().position(|f| f.format_id == id).unwrap();
+    assert!(at("mp4-low") < at("mp4-high"));
 }
 
 /// yt-dlp's `_check_formats`: a rendition that does not answer is dropped.

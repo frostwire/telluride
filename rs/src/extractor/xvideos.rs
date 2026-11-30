@@ -8,7 +8,10 @@
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
 use crate::model::{Extracted, Format};
-use crate::scrape::{check_formats, clean_html, finish, format_from_url, get_text, hls_formats, new_info};
+use crate::scrape::{
+    check_formats, clean_html, finish_ordered, format_from_url, get_text, hls_formats, js_call_arg,
+    new_info, rank_above,
+};
 use crate::url::{percent_decode, Url};
 use crate::util::{html_unescape, parse_duration};
 
@@ -54,29 +57,18 @@ fn target(url: &Url) -> Option<Target> {
     })
 }
 
-/// The first quoted argument of `html5player.setName(...)`, either quote style.
-fn js_arg(page: &str, name: &str) -> Option<String> {
-    let re = regex::Regex::new(&format!(
-        r#"{name}\s*\(\s*(?:"([^"]+)"|'([^']+)')"#
-    ))
-    .ok()?;
-    re.captures(page)
-        .and_then(|c| c.get(1).or_else(|| c.get(2)))
-        .map(|m| m.as_str().to_string())
-}
-
 fn title_of(page: &str) -> Option<String> {
     crate::re!(r"<title>(.+?)\s+-\s+XVID")
         .captures(page)
         .map(|c| html_unescape(&c[1]).into_owned())
-        .or_else(|| js_arg(page, "setVideoTitle").map(|t| html_unescape(&t).into_owned()))
+        .or_else(|| js_call_arg(page, "setVideoTitle").map(|t| html_unescape(&t).into_owned()))
         .or_else(|| crate::html::meta_content(page, &["og:title"]))
 }
 
 /// yt-dlp prefers the 16:9 thumbnail; AVIF is skipped because FrostWire's
 /// clients cannot draw it, falling back to `og:image`.
 fn thumbnail_of(page: &str) -> Option<String> {
-    [js_arg(page, "setThumbUrl169"), js_arg(page, "setThumbUrl")]
+    [js_call_arg(page, "setThumbUrl169"), js_call_arg(page, "setThumbUrl")]
         .into_iter()
         .flatten()
         .find(|t| !t.split('?').next().unwrap_or("").ends_with(".avif"))
@@ -163,6 +155,9 @@ impl Extractor for XVideos {
         info.thumbnail = thumbnail_of(&page);
         info.duration = duration_of(&page);
         info.formats = formats_of(ctx, &page);
-        finish(KEY, info)
+        crate::formats::sort::sort_formats(&mut info.formats);
+        // yt-dlp ranks `mp4-low` (quality -2) below `mp4-high`; the better one goes last.
+        rank_above(&mut info.formats, "mp4-high", "mp4-low");
+        finish_ordered(KEY, info)
     }
 }

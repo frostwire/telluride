@@ -1,0 +1,13 @@
+{
+  "source" : {
+    "location" : "https://prod-fastly-a.video.pscp.tv/Transcoding/v1/hls/3co2egwB5kBchmG6teea40qr7e2RQzshb72kSCP1sQz4ZBoHxSDni_wxixhJNNFYjyRbwEz1G98gY1bEkkEmyg/non_transcode/us-east-1/periscope-replay-direct-prod-us-east-1-public/master_dynamic_16662501943512510509.m3u8?type=replay",
+    "noRedirectPlaybackUrl" : "https://prod-fastly-a.video.pscp.tv/Transcoding/v1/hls/3co2egwB5kBchmG6teea40qr7e2RQzshb72kSCP1sQz4ZBoHxSDni_wxixhJNNFYjyRbwEz1G98gY1bEkkEmyg/non_transcode/us-east-1/periscope-replay-direct-prod-us-east-1-public/master_dynamic_16662501943512510509.m3u8?type=replay",
+    "status" : "LIVE_PUBLIC",
+    "streamType" : "HLS"
+  },
+  "sessionId" : "2127270617355546624",
+  "chatToken" : "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhbWJpZ3VvdXNfdXNlcl9pZCI6ImV5SlVkMmwwZEdWeVZYTmxja2xrSWpveE56azJNREUxT0RFeU5qQTRPVGMyTmpWOSIsImJyb2FkY2FzdF9pZCI6IjFNS2dOTlhBWmRteEwiLCJleHAiOjE3OTYxMDIyMTIsImxvd19sYXRlbmN5IjpmYWxzZSwicGFydGljaXBhbnRfaW5kZXgiOjM4OTYwOTI4NywicmVhZF9vbmx5Ijp0cnVlfQ.wdblRH3H8UR_5zAt-hSZ0Fc7CUgKNgkSF7QW6I_Nuns",
+  "lifecycleToken" : "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJicm9hZGNhc3RfaWQiOiIxTUtnTk5YQVpkbXhMIiwiY3JlYXRlZCI6MTc5NjAxNTgxMiwiZXhwIjoxNzk2MTAyMjEyLCJpZ25vcmUiOmZhbHNlLCJpc19oaWdobGlnaHRzIjpmYWxzZSwiaXNfbGl2ZSI6ZmFsc2UsInBhcnRpY2lwYW50X2luZGV4IjozODk2MDkyODcsInNpZCI6Ijc4NTc0Yzk1OTFkMGMwNDliYWRiNjUyMjI1OGUyZWE5IiwidG9rZW5fdmVyc2lvbiI6MX0.WJza50r-Wl2IsbLBWXGsj0eDmP5xxY4uYV7Bp3kNrvY",
+  "shareUrl" : "https://x.com/i/broadcasts/1MKgNNXAZdmxL",
+  "liveChatReadOnly" : true
+}

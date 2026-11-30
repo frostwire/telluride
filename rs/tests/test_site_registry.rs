@@ -41,6 +41,7 @@ const SITE_KEYS: &[&str] = &[
     "TwitchClips",
     "Vimeo",
     "VidLii",
+    "Instagram",
 ];
 
 #[test]

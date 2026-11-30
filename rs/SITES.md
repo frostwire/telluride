@@ -15,7 +15,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 5 | Bandcamp (`bandcamp.com`) | `bandcamp.py` | 703 | A | M | - | data-tralbum JSON in the page; batch 1; **PORTED batch 1: rs/src/extractor/bandcamp** |
 | 6 | X / Twitter (`x.com`) | `twitter.py` | 45 | E | L | m3u8 | guest token + GraphQL, rotating query ids |
 | 7 | Facebook (`facebook.com`) | `facebook.py` | 4 | E | L | mpd | public videos only; fragile |
-| 8 | Instagram (`instagram.com`) | `instagram.py` | 13 | E | L | mpd | web API needs session for most content |
+| 8 | Instagram (`instagram.com`) | `instagram.py` | 13 | E | L | mpd | **PARTIAL (social worker): page route only.** A plain logged-out request gets an empty app shell; yt-dlp's logged-out GraphQL needs a CSRF/LSD session plus Chrome TLS impersonation, which we do not do. Posts whose page carries the media work; everything else fails with yt-dlp's 'empty media response' wording. Fixtures for media pages are synthetic: rs/tests/fixtures/instagram/README.md |
 | 9 | TikTok (`tiktok.com`) | `tiktok.py` | 64 | E | L | - | anti-bot, signed API |
 | 10 | Reddit (`reddit.com`) | `reddit.py` | 112 | B | M | m3u8,mpd | post JSON + v.redd.it DASH; batch 1 |
 | 11 | Twitch (`twitch.tv`) | `twitch.py` | 233 | B | L | m3u8 | GraphQL access tokens, usher HLS; clips are class B; **PORTED batch 1: rs/src/extractor/twitch_clips + twitch_vod** |

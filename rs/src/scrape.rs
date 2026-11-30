@@ -629,4 +629,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://www.xnxx.com/video-55awb78/skyrim_test_video",
     "https://xhamster.com/videos/my-verification-video-scottishmistress23-11937369",
     "https://xhamster.com/xembed.php?video=3328539",
+    "https://www.instagram.com/reel/Chunk8-jurw/",
 ];

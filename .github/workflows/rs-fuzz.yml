@@ -40,7 +40,7 @@ jobs:
           key: fuzz-corpus-${{ github.run_id }}
           restore-keys: fuzz-corpus-
       - name: Every target builds
-        run: cargo +nightly fuzz build
+        run: cargo +nightly fuzz build --target "$(rustc +nightly -vV | sed -n 's/host: //p')"
       - name: Fuzz every target
         # Pushes and PRs get a 30 s smoke run per target; the nightly schedule
         # (or a manual run) gets the full budget.
@@ -52,7 +52,7 @@ jobs:
           status=0
           for target in $(cargo +nightly fuzz list); do
             echo "::group::fuzz $target (${SECONDS_PER_TARGET}s)"
-            cargo +nightly fuzz run "$target" -- -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=2048 || status=1
+            cargo +nightly fuzz run --target "$(rustc +nightly -vV | sed -n 's/host: //p')" "$target" -- -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=2048 || status=1
             echo "::endgroup::"
           done
           exit $status

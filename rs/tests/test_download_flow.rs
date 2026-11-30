@@ -341,7 +341,14 @@ fn test_no_downloadable_format_is_reported_like_yt_dlp() {
     let dir = scratch("noformat");
     let mut hls = fmt("rtmp", "mp4", "avc1", "mp4a");
     hls.protocol = Some("rtmp".into());
-    for audio_only in [false, true] {
+    // Audio extraction needs ffmpeg before any format is considered (as in
+    // yt-dlp), so that half of the check only runs where ffmpeg is installed.
+    let modes: &[bool] = if find_ffmpeg().is_some() {
+        &[false, true]
+    } else {
+        &[false]
+    };
+    for &audio_only in modes {
         let (r, _) = run(
             &MockFetcher::new(),
             &info(vec![hls.clone()]),

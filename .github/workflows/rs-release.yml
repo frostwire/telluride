@@ -82,7 +82,7 @@ jobs:
           # Capture first: `grep -q` closing the pipe early would kill the binary under pipefail.
           help_text="$("$bin" --help)"
           grep -q 'usage: telluride' <<<"$help_text"
-          banner="$("$bin" 2>&1)"
+          banner="$("$bin" 2>&1 || true)"  # no arguments exits 1, like the Python build
           grep -E 'Build [0-9]+' <<<"$banner"
           "$bin" -m https://example.com/clip.mp4 | tee meta.txt
           sed -n '/{/,$p' meta.txt | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["formats"][0]["url"].endswith("clip.mp4")'

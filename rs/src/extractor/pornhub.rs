@@ -386,6 +386,7 @@ fn add_format(
     ctx: &Context<'_>,
     host: &str,
     out: &mut Vec<Format>,
+    unexpanded: &mut Vec<Format>,
     url: &str,
     height: Option<u32>,
 ) {
@@ -394,7 +395,15 @@ fn add_format(
     match determine_ext(url).as_deref() {
         Some("mpd") => out.extend(dash_formats(ctx.fetcher, url, "dash")),
         Some("m3u8") => {
-            out.extend(hls_formats_headers(ctx.fetcher, url, Some("hls"), false, &header_refs));
+            let expanded = hls_formats_headers(ctx.fetcher, url, Some("hls"), false, &header_refs);
+            // A refused master playlist comes back as the bare manifest URL: keep it
+            // apart so it never outranks formats we can really download.
+            match expanded.as_slice() {
+                [only] if only.height.is_none() && only.format_id == "hls" => {
+                    unexpanded.extend(expanded);
+                }
+                _ => out.extend(expanded),
+            }
         }
         _ => {
             let height = height.or_else(|| {
@@ -473,6 +482,7 @@ fn extract_video(ctx: &Context<'_>, url: &Url, host: &str, id: &str) -> Result<E
 
     let mut upload_date = None;
     let mut formats = Vec::new();
+    let mut unexpanded = Vec::new();
     for (video_url, height) in &video_urls {
         if upload_date.is_none() {
             upload_date = crate::re!(r"/(\d{6})/(\d{2})/")
@@ -485,11 +495,11 @@ fn extract_video(ctx: &Context<'_>, url: &Url, host: &str, id: &str) -> Result<E
                 else {
                     continue;
                 };
-                add_format(ctx, host, &mut formats, &u, media.get("quality").and_then(int_of));
+                add_format(ctx, host, &mut formats, &mut unexpanded, &u, media.get("quality").and_then(int_of));
             }
             continue;
         }
-        add_format(ctx, host, &mut formats, video_url, *height);
+        add_format(ctx, host, &mut formats, &mut unexpanded, video_url, *height);
     }
 
     let model = search_json(&page, crate::re!(r"var\s+MODEL_PROFILE\s*=\s*"));
@@ -544,6 +554,9 @@ fn extract_video(ctx: &Context<'_>, url: &Url, host: &str, id: &str) -> Result<E
         &page,
         crate::re!(r#"<span class="count">([\d,\.]+[KkMm]?)</span> [Vv]iews"#),
     );
+    if formats.is_empty() {
+        formats = unexpanded;
+    }
     info.formats = formats;
     for (k, v) in headers_for(host) {
         info.http_headers.insert(k.into(), v);

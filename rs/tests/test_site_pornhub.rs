@@ -185,6 +185,38 @@ fn test_pornhub_get_media_gets_session_and_age_cookies() {
     assert!(hls.contains_key("Accept"), "{hls:?}");
 }
 
+/// A refused master playlist (the CDN answers 410 now and then) must not leave a
+/// bare, height-less manifest format ranked above the MP4 files that work.
+#[test]
+fn test_pornhub_refused_manifests_never_outrank_direct_formats() {
+    // same page and media list, but no manifest is served
+    let f = MockFetcher::new()
+        .page(PAGE, &fixture("sites/pornhub/video.html"))
+        .with_header(PAGE, "set-cookie", "ss=781219520590908845")
+        .route(
+            GET_MEDIA,
+            200,
+            "application/json",
+            fixture("sites/pornhub/get_media.json").into_bytes(),
+        );
+    let i = video(&f, PAGE).unwrap();
+    let ids: Vec<&str> = i.formats.iter().map(|x| x.format_id.as_str()).collect();
+    assert_eq!(ids, ["240p", "720p"], "{ids:?}");
+
+    // with nothing else to offer, the manifests are still returned for the downloader
+    let only_hls = fixture("sites/pornhub/video.html").replace(
+        r#",{"group":1,"height":720,"defaultQuality":false,"format":"mp4","#,
+        r#",{"group":1,"height":720,"defaultQuality":false,"format":"mp5","#,
+    );
+    let f = MockFetcher::new().page(PAGE, &only_hls);
+    let i = video(&f, PAGE).unwrap();
+    assert!(!i.formats.is_empty());
+    assert!(i
+        .formats
+        .iter()
+        .all(|x| x.protocol.as_deref() == Some("m3u8_native")));
+}
+
 #[test]
 fn test_pornhub_other_hosts_and_embed_urls_resolve_to_the_watch_page() {
     let net = "https://www.pornhub.net/view_video.php?viewkey=ph5a1b2c3d4e5f6";

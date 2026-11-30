@@ -1,0 +1,72 @@
+[
+ {
+  "kind": "Listing",
+  "data": {
+   "children": [
+    {
+     "kind": "t3",
+     "data": {
+      "title": "[Finale] Discussion",
+      "selftext": "Episode 50 discussion",
+      "created_utc": 1501941939.0,
+      "author": "Antw87",
+      "subreddit": "videos",
+      "ups": 240123,
+      "downs": 0,
+      "num_comments": 4021,
+      "over_18": false,
+      "preview": {
+       "images": [
+        {
+         "source": {
+          "url": "https://external-preview.redd.it/abc.png?width=640&amp;s=xyz",
+          "width": 640,
+          "height": 1136
+         },
+         "resolutions": [
+          {
+           "url": "https://external-preview.redd.it/abc.png?width=108&amp;s=q",
+           "width": 108,
+           "height": 192
+          }
+         ]
+        }
+       ]
+      },
+      "url": "https://www.reddit.com/r/KamenRider/comments/wzqkxp/finale/",
+      "media_metadata": {
+       "aaa111": {
+        "id": "aaa111",
+        "e": "RedditVideo",
+        "hlsUrl": "https://v.redd.it/zv89llsvexdz/HLSPlaylist.m3u8?a=1&amp;v=1",
+        "dashUrl": "https://v.redd.it/zv89llsvexdz/DASHPlaylist.mpd?a=1&amp;v=1"
+       },
+       "bbb222": {
+        "id": "bbb222",
+        "e": "RedditVideo",
+        "hlsUrl": "https://v.redd.it/zv89llsvexdz/HLSPlaylist.m3u8?a=2"
+       },
+       "ccc333": {
+        "id": "ccc333",
+        "e": "Image",
+        "s": {
+         "u": "https://preview.redd.it/x.png"
+        }
+       },
+       "ddd444": {
+        "id": "ddd444",
+        "e": "RedditVideo"
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "kind": "Listing",
+  "data": {
+   "children": []
+  }
+ }
+]

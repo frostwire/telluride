@@ -1,0 +1,57 @@
+[
+ {
+  "kind": "Listing",
+  "data": {
+   "children": [
+    {
+     "kind": "t3",
+     "data": {
+      "title": "Heat index was 110 degrees so we offered him a cold drink. He went for a full body soak instead",
+      "selftext": "",
+      "created_utc": 1501941939.0,
+      "author": "Antw87",
+      "subreddit": "videos",
+      "ups": 240123,
+      "downs": 0,
+      "num_comments": 4021,
+      "over_18": true,
+      "preview": {
+       "images": [
+        {
+         "source": {
+          "url": "https://external-preview.redd.it/abc.png?width=640&amp;s=xyz",
+          "width": 640,
+          "height": 1136
+         },
+         "resolutions": [
+          {
+           "url": "https://external-preview.redd.it/abc.png?width=108&amp;s=q",
+           "width": 108,
+           "height": 192
+          }
+         ]
+        }
+       ]
+      },
+      "url": "https://v.redd.it/zv89llsvexdz",
+      "secure_media": {
+       "reddit_video": {
+        "fallback_url": "https://v.redd.it/zv89llsvexdz/DASH_480.mp4?source=fallback",
+        "height": 480,
+        "width": 264,
+        "bitrate_kbps": 1200,
+        "duration": 12
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "kind": "Listing",
+  "data": {
+   "children": []
+  }
+ }
+]

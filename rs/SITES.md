@@ -17,7 +17,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 7 | Facebook (`facebook.com`) | `facebook.py` | 4 | E | L | mpd | public videos only; fragile |
 | 8 | Instagram (`instagram.com`) | `instagram.py` | 13 | E | L | mpd | **PARTIAL (social worker): page route only.** A plain logged-out request gets an empty app shell; yt-dlp's logged-out GraphQL needs a CSRF/LSD session plus Chrome TLS impersonation, which we do not do. Posts whose page carries the media work; everything else fails with yt-dlp's 'empty media response' wording. Fixtures for media pages are synthetic: rs/tests/fixtures/instagram/README.md |
 | 9 | TikTok (`tiktok.com`) | `tiktok.py` | 64 | E | L | - | anti-bot, signed API |
-| 10 | Reddit (`reddit.com`) | `reddit.py` | 112 | B | M | m3u8,mpd | post JSON + v.redd.it DASH; batch 1 |
+| 10 | Reddit (`reddit.com`) | `reddit.py` | 112 | B | M | m3u8,mpd | post JSON + v.redd.it DASH; **PORTED batch 3: rs/src/extractor/reddit** (posts need a session on blocked networks; bare v.redd.it links always work) |
 | 11 | Twitch (`twitch.tv`) | `twitch.py` | 233 | B | L | m3u8 | GraphQL access tokens, usher HLS; clips are class B; **PORTED batch 1: rs/src/extractor/twitch_clips + twitch_vod** |
 | 12 | Bilibili (`bilibili.com`) | `bilibili.py` | 352 | B | L | - | playurl API with WBI signing |
 | 13 | Streamable (`streamable.com`) | `streamable.py` | 5183 | B | S | - | public JSON API; batch 1; **PORTED batch 1: rs/src/extractor/streamable** |

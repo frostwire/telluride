@@ -107,3 +107,7 @@ YouTube breaks most often. Two moving parts:
 Both extractors read the post from the page's `data-sjs` JSON; there is no GraphQL document id to refresh. They depend on `Request::page` (yt-dlp's standard headers: `Accept: text/html...`, `Accept-Language`, `Sec-Fetch-Mode`): with a bare `Accept: */*` request Threads answers 200 with the same markup but no post data, which looks like a login wall. If `-m` on a public post says "No video could be found" or "empty media response":
 1. Fetch the page with the standard headers (`curl --compressed -A "$UA" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-us,en;q=0.5' -H 'Sec-Fetch-Mode: navigate' URL`) and count `video_versions`. Present: the structure moved, update `video_post` / `media_formats` test-first with a fresh trimmed fixture (keep the `<meta>` tags and the one `data-sjs` script that carries the post, redact `oh=`/`_nc_ohc=`/`efg=` and tokens).
 2. Absent even with the headers: Meta moved the data behind a login or a GraphQL call. Stop and ask the maintainer; do not add impersonation, rotating headers or fake device parameters.
+
+## KVS tube sites
+
+Hundreds of tube sites run the same player (KVS, `kt_player`). `rs/src/kvs.rs` ports yt-dlp's `GenericIE._extract_kvs`; when a KVS site stops working, diff `_extract_kvs`, `_kvs_get_real_url` and `_kvs_get_license_token` in yt-dlp's `extractor/generic.py` first. Decoder cross-check: `from yt_dlp.extractor.generic import GenericIE` and call the two classmethods on the vectors in `rs/tests/test_kvs.rs`.

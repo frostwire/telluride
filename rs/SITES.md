@@ -662,3 +662,7 @@ Checked and not ported in batch 2 (reproduced with Python yt-dlp where noted):
 
 xvideos (+ `#quickies`), xnxx, xhamster (+ embeds): `rs/src/extractor/xvideos`, `xnxx`, `xhamster` (xvideos and xnxx share the player parsing in `scrape::js_call_arg`; xhamster's URL cipher is cross-checked against yt-dlp by `tools/gen_xhamster_fixture.py`). xnxx is not in the ranked table: it is a sibling of xvideos in yt-dlp (`xnxx.py`, Tranco top 1000).
 PornHub (user request, 2026-11-29): **PORTED: rs/src/extractor/pornhub** (videos, `-p` listings and playlists). The earlier 'geo/login-gated' skip was wrong: public videos extract with a plain client.
+
+## KVS tube sites (2026-11-30, maintainer request)
+
+JustPorn (`justporn.com/video/ID/slug/`, `/embed/ID`) was "Unsupported URL": its page's JSON-LD `contentUrl` has no extension and redirects to `/static/ip-limit.mp4`. The page runs KVS's `kt_player`, and so do hundreds of tube sites. **PORTED: rs/src/kvs.rs**, called first by the generic extractor: any page with `kt_player.js?v=` or the `kt_player.swf?v=` call gets its `flashvars` streams (`video_url`, `video_alt_url*`, `function/0/` links decoded with `license_code`). Verified live on justporn.com; the obfuscated path is verified against yt-dlp on a synthetic page only (no live site with `function/0/` links was at hand).

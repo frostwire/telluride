@@ -5,6 +5,18 @@ description: Keep telluride-rs's site extractors current with yt-dlp. Sites chan
 tags: [telluride, telluride-rs, yt-dlp, extractors, sync, maintenance]
 triggers: [yt-dlp drift, sync extractors, port yt-dlp, extractor broke, add site, update ejs, extractor-sync]
 ---
+## Last read from yt-dlp (update this every sync)
+
+| Field | Value |
+|---|---|
+| yt-dlp release | `2026.11.23` (+1 commit) |
+| yt-dlp commit | `da452a569fb3d04091468d920f9b9e68512e0373` (2026-11-24) |
+| Read on | 2026-11-29 |
+| Ported extractors | listed per module, with the upstream commit each was mirrored from, in `rs/PORTED.tsv` |
+| Machine-readable baseline | `rs/YTDLP_BASELINE` (same commit) |
+
+When an extractor breaks (its recorded-fixture tests still pass, its `live` test fails), diff yt-dlp from the commit above for that site's file to see how they fixed it, port the fix test-first, then advance the ledger. **After every sync, edit the table above, `rs/YTDLP_BASELINE` and the `PORTED.tsv` rows in the same commit.** Every extractor has its own `rs/tests/test_site_<name>.rs`; a new port without one is not done.
+
 
 # telluride-extractor-sync
 

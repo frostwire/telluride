@@ -61,6 +61,15 @@ impl Request {
         }
     }
 
+    /// A GET of a web page with yt-dlp's standard headers, as yt-dlp sends on
+    /// every request. Some sites (Threads, Instagram) only put a post's data in
+    /// the page for a request that carries them.
+    pub fn page(url: impl Into<String>) -> Self {
+        let mut r = Request::get(url);
+        r.headers = std_headers();
+        r
+    }
+
     /// A POST with a JSON body.
     pub fn post_json(url: impl Into<String>, json: &str) -> Self {
         let mut r = Request::get(url);

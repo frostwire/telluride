@@ -232,3 +232,13 @@ fn test_head_of_a_gzip_resource_does_not_try_to_decode_a_body() {
     assert_eq!(r.status, 200);
     assert!(r.body.is_empty());
 }
+
+/// `Request::page` carries yt-dlp's standard headers; `Request::get` stays bare.
+#[test]
+fn test_page_requests_carry_the_standard_headers() {
+    let page = telluride::http::Request::page("https://example.com/p");
+    assert_eq!(page.headers, telluride::http::std_headers());
+    assert!(telluride::http::Request::get("https://example.com/p")
+        .headers
+        .is_empty());
+}

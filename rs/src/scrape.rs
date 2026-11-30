@@ -531,6 +531,26 @@ pub fn check_formats(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
     });
 }
 
+/// yt-dlp's `_check_formats` for plain files: drops the formats whose URL
+/// refuses a one-byte ranged request, so a dead link (a CDN key that does not
+/// match, a removed file) is never offered. Only a definite refusal drops a
+/// format; a dropped connection keeps it, since the file may be fine.
+pub fn probe_formats(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
+    formats.retain(|f| {
+        if !f.url.starts_with("http") {
+            return true;
+        }
+        let mut req = Request::get(&f.url).header("Range", "bytes=0-0");
+        for (k, v) in &f.http_headers {
+            req = req.header(k, v);
+        }
+        match fetcher.fetch(&req) {
+            Ok(resp) => (200..300).contains(&resp.status) || resp.status >= 500,
+            Err(_) => true,
+        }
+    });
+}
+
 /// Fetches the DASH manifest at `url` and expands it into representations
 /// named `{id}-...` (yt-dlp's `_extract_mpd_formats`). Falls back to one
 /// `http_dash_segments` format holding the manifest URL when it cannot be

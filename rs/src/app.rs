@@ -110,8 +110,31 @@ fn emit_json<W: Write, T: serde::Serialize>(out: &mut W, value: &T) -> Result<()
 /// `-m`: one video. A playlist URL yields its first entry's page.
 pub fn extract_video(ctx: &Context<'_>, page_url: &str) -> Result<Info> {
     let mut info = extract_unchecked(ctx, page_url)?;
+    default_referer(&mut info);
     crate::probe::check_info(ctx.fetcher, &mut info)?;
     Ok(info)
+}
+
+/// A browser sends the page it is on as the `Referer` of every media request, and many CDNs refuse
+/// (410, 403) what comes without a Referer from their own site (RedTube's HLS segments, xHamster).
+/// A format that names no Referer gets the page's URL, as in the browser. YouTube's CDN is exempt:
+/// its clients are matched on their own headers.
+pub fn default_referer(info: &mut Info) {
+    if info.extractor_key == "Youtube" || info.webpage_url.is_empty() {
+        return;
+    }
+    let has = |h: &std::collections::BTreeMap<String, String>| {
+        h.keys().any(|k| k.eq_ignore_ascii_case("referer"))
+    };
+    if has(&info.http_headers) {
+        return;
+    }
+    for f in &mut info.formats {
+        if !has(&f.http_headers) {
+            f.http_headers
+                .insert("Referer".to_string(), info.webpage_url.clone());
+        }
+    }
 }
 
 fn extract_unchecked(ctx: &Context<'_>, page_url: &str) -> Result<Info> {

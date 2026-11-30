@@ -107,6 +107,17 @@ pub fn search_json(text: &str, start: &Regex) -> Option<Value> {
     serde_json::from_str(json).ok()
 }
 
+/// yt-dlp's `truncate_string(s, left=n)`: at most `n` characters, the last
+/// three replaced by `...` when `s` is longer.
+pub fn truncate_string(s: &str, left: usize) -> String {
+    if s.chars().count() <= left {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(left.saturating_sub(3)).collect();
+    out.push_str("...");
+    out
+}
+
 /// The extension of a URL path (`.mp4`), lower-cased, like yt-dlp's
 /// `determine_ext`: query and fragment are ignored, and only short
 /// alphanumeric suffixes count.

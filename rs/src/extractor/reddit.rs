@@ -16,7 +16,7 @@ use crate::http::Request;
 use crate::model::{Entry, Extracted, Format, Playlist};
 use crate::scrape::{
     dash_formats, date_from_timestamp, delegate, f64_at, finish, hls_formats, json_get, new_info,
-    parse_json, str_at, u32_at, u64_at,
+    parse_json, str_at, truncate_string, u32_at, u64_at,
 };
 use crate::url::{percent_encode, Url};
 use crate::util::html_unescape;
@@ -75,16 +75,6 @@ pub fn classify(url: &Url) -> Option<Target> {
             slug: c[1].to_string(),
             id: c[2].to_string(),
         })
-}
-
-/// yt-dlp's `truncate_string(left=72)`: 72 characters at most, ending in `...`.
-fn truncate_title(title: &str) -> String {
-    if title.chars().count() <= 72 {
-        return title.to_string();
-    }
-    let mut out: String = title.chars().take(69).collect();
-    out.push_str("...");
-    out
 }
 
 /// `url` with its `f` query parameter replaced (or added), like
@@ -258,7 +248,7 @@ fn thumbnail(data: &Value) -> Option<String> {
 fn extract_post(ctx: &Context<'_>, url: &Url, slug: &str, id: &str) -> Result<Extracted> {
     let data = post_data(ctx, slug)?;
     let post_title = str_at(&data, &["title"]).unwrap_or_default();
-    let title = truncate_title(&post_title);
+    let title = truncate_string(&post_title, 72);
     let video_url = str_at(&data, &["url"])
         .ok_or_else(|| Error::Parse("The post has no url".into()))?;
     let page_url = url.to_string();

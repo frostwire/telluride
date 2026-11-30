@@ -39,6 +39,8 @@ fn test_no_two_specific_extractors_claim_the_same_url() {
         "https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/",
         "https://v.redd.it/zv89llsvexdz",
         "https://redd.it/6rrwyj",
+        "https://www.tiktok.com/@tiktok/video/7106594312292453675",
+        "https://vm.tiktok.com/ZTR45GpSF/",
         "https://coub.com/view/5u5n1",
         "https://www.bitchute.com/video/UGlrF9o9b-Q/",
         "https://imgur.com/A61SaA1",

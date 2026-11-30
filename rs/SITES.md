@@ -124,7 +124,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 114 | ntvde (`n-tv.de`) | `ntvde.py` | 981 | D | S | m3u8,mpd |  |
 | 115 | xiaohongshu (`xiaohongshu.com`) | `xiaohongshu.py` | 999 | A | S | - |  |
 | 116 | nationalgeographic (`nationalgeographic.com`) | `nationalgeographic.py` | 1013 | A | S | - |  |
-| 117 | eporner (`eporner.com`) | `eporner.py` | 1045 | B | S | m3u8 | adult site, deprioritized |
+| 117 | eporner (`eporner.com`) | `eporner.py` | 1045 | B | S | m3u8 | **PORTED: rs/src/extractor/eporner** (page hash + /xhr/video, plain MP4 + AV1 siblings, probed) |
 | 118 | aparat (`aparat.com`) | `aparat.py` | 1099 | D | S | m3u8 |  |
 | 119 | plutotv (`pluto.tv`) | `plutotv.py` | 1148 | B | M | m3u8 |  |
 | 120 | kickstarter (`kickstarter.com`) | `kickstarter.py` | 1154 | A | S | - |  |

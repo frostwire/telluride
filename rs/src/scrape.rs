@@ -718,6 +718,8 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://rumble.com/v2gszuq-augustine-college-faith-seeking-understanding-interview-with-todd-anderson.html",
     "https://www.xvideos.com/video.olutcti3fd3/is_she_hot_or_what_carwash_milf",
     "https://www.xnxx.com/video-55awb78/skyrim_test_video",
+    "https://www.eporner.com/video-YNSm41ldw8s/she-s-worth-the-stretch/",
+    "https://www.eporner.com/embed/3YRUtzMcWn0",
     "https://xhamster.com/videos/my-verification-video-scottishmistress23-11937369",
     "https://xhamster.com/xembed.php?video=3328539",
     "https://www.instagram.com/reel/Chunk8-jurw/",

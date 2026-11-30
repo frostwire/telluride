@@ -1,5 +1,5 @@
 //! The fallback extractor: direct media links and pages that embed a video
-//! in `og:video` tags, `<video>`/`<source>` elements or JSON-LD.
+//! in `og:video` tags, `<video>`/`<source>` elements, JSON-LD or a KVS player (`crate::kvs`).
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -120,6 +120,10 @@ impl Extractor for Generic {
 /// Builds an [`Info`] from the media references in an HTML page, or `None`
 /// when there are none.
 pub fn scrape_page(page_url: &Url, page: &str) -> Option<Info> {
+    // KVS first (as yt-dlp does, before JSON-LD): its plain contentUrl is a trap
+    if let Some(info) = crate::kvs::scrape(page_url, page) {
+        return Some(info);
+    }
     let mut candidates: Vec<(String, Option<String>)> = Vec::new();
     for key in [
         "og:video:secure_url",

@@ -15,6 +15,7 @@ pub mod html;
 pub mod http;
 #[cfg(feature = "js")]
 pub mod js;
+pub mod kvs;
 pub mod model;
 pub mod normalize;
 pub mod probe;

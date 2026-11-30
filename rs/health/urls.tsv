@@ -1,0 +1,64 @@
+# Extractor health check rows (rs/tools/health_check.py). Tab separated.
+# extractor_key: the extractor that must answer (extractor_key in -m output)
+# kind: video | playlist (-p) | audio (the page must give an audio result)
+# expect: ok | login | blocked | geo (a known honest failure) | blocked-ci (ok locally, blocked from CI IPs)
+# ci: run (default) | skip (never run in CI)
+extractor_key	url	kind	expect	notes	ci
+Youtube	https://www.youtube.com/watch?v=dQw4w9WgXcQ	video	blocked-ci	datacenter IPs often get YouTube's bot check; fine from a residential IP	
+YoutubeTab	https://www.youtube.com/@frostwire	playlist	blocked-ci	channel listing (-p)	
+Streamable	https://streamable.com/dnd1	video	ok		
+Coub	https://coub.com/view/5u5n1	video	ok		
+BitChute	https://www.bitchute.com/video/UGlrF9o9b-Q/	video	ok		
+Imgur	https://imgur.com/A61SaA1	video	ok		
+Rumble	https://rumble.com/embed/v2e7kjc/	video	ok		
+ArchiveOrg	https://archive.org/details/Cops1922	video	ok		
+Bandcamp	https://youtube-dl.bandcamp.com/track/youtube-dl-test-song	audio	ok		
+Bandcamp	https://blazo.bandcamp.com/album/jazz-format-mixtape-vol-1	playlist	ok	album	
+TedTalk	https://www.ted.com/talks/sir_ken_robinson_do_schools_kill_creativity	video	ok		
+Odnoklassniki	https://ok.ru/video/20079905452	video	ok	may geo-block outside Russia	
+TwitchClips	https://clips.twitch.tv/FaintLightGullWholeWheat	video	ok	clips can be deleted: replace the sample if it 404s	
+TwitchVod	https://www.twitch.tv/videos/2928653119	video	ok	VODs expire: replace the sample if it 404s	
+TwitchVod	https://www.twitch.tv/riotgames/videos	playlist	ok		
+Mixcloud	https://www.mixcloud.com/dholbach/cryptkeeper/	audio	ok		
+Bluesky	https://bsky.app/profile/bsky.app/post/3l3vgf77uco2g	video	ok		
+Vimeo	https://vimeo.com/76979871	video	ok		
+MedalTV	https://medal.tv/games/valorant/clips/jTBFnLKdLy15K	video	ok		
+VidLii	https://www.vidlii.com/watch?v=tJluaH4BJ3v	video	ok		
+Soundcloud	https://soundcloud.com/forss/flickermood	audio	ok		
+Soundcloud	https://soundcloud.com/forss/tracks	playlist	ok	user page	
+PeerTube	https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d	video	ok		
+PeerTube	https://framatube.org/c/joinpeertube/videos	playlist	ok		
+Flickr	https://www.flickr.com/photos/forestwander-nature-pictures/5645318632/	video	ok		
+Pinterest	https://www.pinterest.com/pin/664281013778109217/	video	ok		
+Rutube	https://rutube.ru/video/3eac3b4561676c17df9132a9a1e62e3e/	video	ok	may geo-block outside Russia	
+wikimedia.org	https://commons.wikimedia.org/wiki/File:Die_Temperaturkurve_der_Erde_(ZDF,_Terra_X)_720p_HD_50FPS.webm	video	ok		
+Vidyard	https://share.vidyard.com/watch/PaQzDAT1h8JqB8ivEu2j6Y	video	ok		
+Jamendo	https://www.jamendo.com/track/196219/stories-from-emona-i	audio	ok		
+Jamendo	https://www.jamendo.com/album/29279/between-two-worlds	playlist	ok	album	
+Audius	https://audius.co/ZEVY/sweater-weather-zevy-remix	audio	ok		
+Bandlab	https://www.bandlab.com/track/04b37e88dba24967b9dac8eb8567ff39_07d7f906fc96ee11b75e000d3a428fff	audio	ok		
+AudioBoom	https://audioboom.com/posts/7398103	audio	ok		
+Spreaker	https://api.spreaker.com/episode/12534508	audio	ok		
+Spreaker	https://api.spreaker.com/show/4652058	playlist	ok	show	
+simplecast	https://api.simplecast.com/episodes/b6dc49a2-9404-4853-9aa9-9cfc097be876	audio	ok		
+Vocaroo	https://vocaroo.com/1de8yA3LNe77	audio	ok		
+Twitter	https://x.com/DavidToons_/status/1578353380363501568	video	ok	guest token + GraphQL; the query id rotates (see the sync skill)	
+TwitterBroadcast	https://x.com/i/broadcasts/1MKgNNXAZdmxL	video	ok		
+Instagram	https://www.instagram.com/reel/Chunk8-jurw/	video	login	logged-out requests get an empty shell	
+Threads	https://www.threads.com/@raphkg/post/DgVaoRyAUa_	video	login	the media loads through a GraphQL call; known gap	
+Threads	https://www.threads.com/@zuck/post/CuVZDmnuDzw	video	login		
+Reddit	https://www.reddit.com/r/videos/comments/1y7orqf/banned_ad_nbc_banned_this_ad_after_pressure_from/	video	blocked	www.reddit.com answers 403 to logged-out clients (yt-dlp too)	
+Reddit	https://v.redd.it/zv89llsvexdz	video	ok	bare v.redd.it links need no login	
+Facebook	https://www.facebook.com/watch/?v=647537299265662	video	ok		
+Facebook	https://www.facebook.com/cnn/videos/10155529876156509/	video	ok		
+TikTok	https://www.tiktok.com/@_/video/7106594312292453675	video	ok		
+XVideos	https://www.xvideos.com/video.olutcti3fd3/is_she_hot_or_what_carwash_milf	video	ok	pasted by the maintainer (empty result list, fixed in FrostWire d30386143)	
+XNXX	https://www.xnxx.com/video-55awb78/skyrim_test_video	video	ok		
+XHamster	https://xhamster.com/videos/she-came-so-hard-her-head-turned-red-xhRHeMK	video	ok	pasted: plain MP4 links 403, HLS only	
+XHamster	https://xhamster.com/videos/a-beautiful-amateur-couple-shares-incredible-sexual-energy-in-their-passionate-morning-sex-best-of-hottiestwo-xhj2XMX	video	ok	pasted	
+YouPorn	https://www.youporn.com/watch/189122931/	video	ok	pasted: plain MP4 links 410, HLS only	
+YouPorn	https://www.youporn.com/watch/234056491/	video	ok	pasted	
+YouPorn	https://www.youporn.com/category/popular-with-women/popular/	playlist	ok	category listing	
+PornHub	https://www.pornhub.com/view_video.php?viewkey=69ff811577a2d	video	ok	pasted: its '(audio)' row once downloaded video	
+RedTube	https://www.redtube.com/38864951	video	ok		
+Eporner	https://www.eporner.com/video-YNSm41ldw8s/she-s-worth-the-stretch/	video	ok	pasted: no extractor yet, Generic returns a placeholder link that 403s	

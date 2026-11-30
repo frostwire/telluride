@@ -602,7 +602,6 @@ Sites yt-dlp supports that do not suit a no-login download tool. Reasons come fr
 | `nebula.py` |  | subscription |
 | `nfb.py` |  | geo-locked broadcaster (_GEO_COUNTRIES) |
 | `nhk.py` |  | geo-locked broadcaster (_GEO_COUNTRIES) |
-| `pornhub.py` |  | geo/login-gated |
 | `tenplay.py` |  | geo-locked broadcaster (_GEO_COUNTRIES) |
 | `zingmp3.py` |  | geo-locked broadcaster (_GEO_COUNTRIES) |
 
@@ -662,3 +661,4 @@ Checked and not ported in batch 2 (reproduced with Python yt-dlp where noted):
 ## Batch 3 (2026-11-29, maintainer request)
 
 xvideos (+ `#quickies`), xnxx, xhamster (+ embeds): `rs/src/extractor/xvideos`, `xnxx`, `xhamster` (xvideos and xnxx share the player parsing in `scrape::js_call_arg`; xhamster's URL cipher is cross-checked against yt-dlp by `tools/gen_xhamster_fixture.py`). xnxx is not in the ranked table: it is a sibling of xvideos in yt-dlp (`xnxx.py`, Tranco top 1000).
+PornHub (user request, 2026-11-29): **PORTED: rs/src/extractor/pornhub** (videos, `-p` listings and playlists). The earlier 'geo/login-gated' skip was wrong: public videos extract with a plain client.

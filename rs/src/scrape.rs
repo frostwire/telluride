@@ -401,7 +401,12 @@ pub fn hls_formats_headers(
     headers: &[(&str, &str)],
 ) -> Vec<Format> {
     use crate::formats::m3u8::{parse_master, M3u8Options};
+    // yt-dlp sends its standard headers (Accept, Accept-Language, ...) on every
+    // request, with the site's own on top; some CDNs refuse a bare request.
     let mut req = Request::get(url);
+    for (k, v) in crate::http::std_headers() {
+        req = req.header(&k, &v);
+    }
     for (k, v) in headers {
         req = req.header(k, v);
     }
@@ -646,4 +651,6 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://x.com/DavidToons_/status/1578353380363501568",
     "https://x.com/i/broadcasts/1MKgNNXAZdmxL",
     "https://www.threads.com/@zuck/post/CuVZDmnuDzw",
+    "https://www.pornhub.com/view_video.php?viewkey=ph5a1b2c3d4e5f6",
+    "https://www.pornhub.com/model/test-model/videos",
 ];

@@ -95,9 +95,13 @@ pub extern "system" fn Java_com_frostwire_android_core_TellurideNative_init<'l>(
     } else {
         read_string(&mut env, &cache_dir)
     };
+    // Preprocessing a raw YouTube player peaks near 140 MiB and fails below that, for every query:
+    // a smaller cap from the host is raised to the least that works (0 keeps the default).
+    const RAW_PLAYER_MIN: usize = 192 * 1024 * 1024;
     let bytes = usize::try_from(js_memory_limit_mb)
         .unwrap_or(0)
         .saturating_mul(1024 * 1024);
+    let bytes = if bytes == 0 { 0 } else { bytes.max(RAW_PLAYER_MIN) };
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if let Some(dir) = dir {
             telluride::js::set_cache_dir(dir);

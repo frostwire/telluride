@@ -52,3 +52,26 @@ pub fn version() -> String {
         crate::app::BUILD
     )
 }
+
+/// Makes the first YouTube query fast: finds the current player, and when its preprocessed form
+/// is not in the cache yet, downloads it and solves one throwaway challenge, which stores it.
+/// That is the 2.3 s (on a laptop; several times that on a phone) a cold query pays once per
+/// player version. Call it from a background thread some seconds after start-up. Returns the
+/// player id, `None` when YouTube could not be reached or there is no solver in this build.
+pub fn warm_up(fetcher: &dyn Fetcher) -> Option<String> {
+    use crate::extractor::youtube::challenges::{
+        fetch_iframe_player_id, needs_download_for_id, player_url_for_id, solve, Cache,
+    };
+    use crate::extractor::youtube::formats::Challenges;
+    if !cfg!(feature = "js") {
+        return None;
+    }
+    let id = fetch_iframe_player_id(fetcher)?;
+    let cache = Cache::system();
+    if needs_download_for_id(&cache, &id) {
+        let mut needs = Challenges::default();
+        needs.n.insert("telluridewarmup".to_string());
+        solve(fetcher, &cache, &player_url_for_id(&id), None, &needs);
+    }
+    Some(id)
+}

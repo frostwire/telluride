@@ -8,6 +8,7 @@
 //!     public static native String queryPlaylist(String pageUrl);  // JSON, error object on failure
 //!     public static native String version();
 //!     public static native void init(String cacheDir, long jsMemoryLimitMb);
+//!     public static native String warmUp();                       // YouTube player id or null
 //! }
 //! ```
 //!
@@ -103,4 +104,16 @@ pub extern "system" fn Java_com_frostwire_android_core_TellurideNative_init<'l>(
         }
         telluride::js::set_default_memory_limit(bytes);
     }));
+}
+
+/// `static native String warmUp()`: solves the current YouTube player once so the first real
+/// query finds it cached (see `telluride::api::warm_up`). Blocks for seconds on a cold cache: call
+/// it from a background thread. Answers the player id, or null.
+#[no_mangle]
+pub extern "system" fn Java_com_frostwire_android_core_TellurideNative_warmUp<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+) -> jstring {
+    let id = catch_unwind(AssertUnwindSafe(|| api::warm_up(fetcher()))).ok().flatten();
+    to_jstring(&mut env, id)
 }

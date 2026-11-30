@@ -48,6 +48,8 @@ pub struct Request {
     pub headers: BTreeMap<String, String>,
     /// Request body for POST.
     pub body: Vec<u8>,
+    /// Overall time limit for this request; the fetcher's default when `None`.
+    pub timeout: Option<Duration>,
 }
 
 impl Request {
@@ -58,6 +60,7 @@ impl Request {
             url: url.into(),
             headers: BTreeMap::new(),
             body: Vec::new(),
+            timeout: None,
         }
     }
 
@@ -83,6 +86,12 @@ impl Request {
     /// Adds a header.
     pub fn header(mut self, name: &str, value: &str) -> Self {
         self.headers.insert(name.to_string(), value.to_string());
+        self
+    }
+
+    /// Limits the whole request to `limit` (connect, send and receive).
+    pub fn timeout(mut self, limit: Duration) -> Self {
+        self.timeout = Some(limit);
         self
     }
 }
@@ -180,10 +189,14 @@ impl UreqFetcher {
             |e: ureq::Error| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300));
         match req.method {
             Method::Get | Method::Head => {
-                let mut b = if req.method == Method::Get {
+                let b = if req.method == Method::Get {
                     self.agent.get(&req.url)
                 } else {
                     self.agent.head(&req.url)
+                };
+                let mut b = match req.timeout {
+                    Some(limit) => b.config().timeout_global(Some(limit)).build(),
+                    None => b,
                 };
                 for (k, v) in &req.headers {
                     b = b.header(k, v);

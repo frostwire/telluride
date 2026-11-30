@@ -53,7 +53,7 @@ pub fn is_refusal(status: u16) -> bool {
 }
 
 /// Whether `f` is a plain file this check can test.
-fn is_direct(f: &Format) -> bool {
+pub fn is_direct(f: &Format) -> bool {
     let plain_protocol = matches!(f.protocol.as_deref(), None | Some("http" | "https"));
     let lower = f.url.to_ascii_lowercase();
     plain_protocol

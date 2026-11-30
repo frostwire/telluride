@@ -108,9 +108,23 @@ impl Format {
     }
 }
 
+/// A playlist link an extractor found next to plain file links and left unexpanded: fetching it
+/// costs a round trip, and it is only needed when a plain file turns out dead (see
+/// [`crate::app::extract_video`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DeferredPlaylist {
+    /// The master playlist.
+    pub url: String,
+    /// The headers its CDN insists on (`Referer`, ...), sent for it and recorded in its formats.
+    pub headers: Vec<(String, String)>,
+}
+
 /// Metadata of one video or audio page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Info {
+    /// Playlists to expand only if a plain file is found dead. Never serialized.
+    #[serde(skip)]
+    pub deferred_playlists: Vec<DeferredPlaylist>,
     /// Site-specific id.
     pub id: String,
     /// Title.

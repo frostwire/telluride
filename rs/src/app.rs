@@ -111,8 +111,52 @@ fn emit_json<W: Write, T: serde::Serialize>(out: &mut W, value: &T) -> Result<()
 pub fn extract_video(ctx: &Context<'_>, page_url: &str) -> Result<Info> {
     let mut info = extract_unchecked(ctx, page_url)?;
     default_referer(&mut info);
-    crate::probe::check_info(ctx.fetcher, &mut info)?;
+    let deferred = std::mem::take(&mut info.deferred_playlists);
+    let direct = |info: &Info| {
+        info.formats
+            .iter()
+            .filter(|f| crate::probe::is_direct(f))
+            .count()
+    };
+    let before = direct(&info);
+    let checked = crate::probe::check_info(ctx.fetcher, &mut info);
+    // The playlists next to the plain files are only fetched when a plain file was found dead:
+    // otherwise they would list the same qualities again, one round trip later.
+    if !deferred.is_empty() && (checked.is_err() || direct(&info) < before) {
+        expand_deferred(ctx, &mut info, &deferred);
+        if !info.formats.is_empty() {
+            return Ok(info);
+        }
+    }
+    checked?;
     Ok(info)
+}
+
+/// Adds the streams of `deferred` playlists (fetched at the same time) to `info`, in the order
+/// the formats are listed everywhere.
+pub fn expand_deferred(
+    ctx: &Context<'_>,
+    info: &mut Info,
+    deferred: &[crate::model::DeferredPlaylist],
+) {
+    let expanded = crate::util::par_map(deferred, |d| {
+        let headers: Vec<(&str, &str)> = d
+            .headers
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        crate::scrape::hls_formats_headers(ctx.fetcher, &d.url, Some("hls"), false, &headers)
+    });
+    for formats in expanded {
+        info.formats.extend(formats);
+    }
+    let base =
+        crate::download::transfer::merge_headers(&crate::http::std_headers(), &info.http_headers);
+    for f in &mut info.formats {
+        f.http_headers = crate::download::transfer::merge_headers(&base, &f.http_headers);
+    }
+    crate::formats::sort::sort_formats(&mut info.formats);
+    crate::scrape::dedupe_format_ids(&mut info.formats);
 }
 
 /// A browser sends the page it is on as the `Referer` of every media request, and many CDNs refuse

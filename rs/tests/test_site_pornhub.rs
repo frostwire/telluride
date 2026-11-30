@@ -24,6 +24,19 @@ fn run(f: &dyn Fetcher, url: &str, max: usize) -> Result<Extracted, Error> {
     extract(&ctx, url)
 }
 
+/// The video with the playlists the extractor left for the core fetched, as the core does when a
+/// plain file turns out dead.
+fn video_with_playlists(f: &dyn Fetcher, url: &str) -> Result<Info, Error> {
+    let mut info = video(f, url)?;
+    let deferred = std::mem::take(&mut info.deferred_playlists);
+    let ctx = Context {
+        fetcher: f,
+        max_entries: 50,
+    };
+    telluride::app::expand_deferred(&ctx, &mut info, &deferred);
+    Ok(info)
+}
+
 fn video(f: &dyn Fetcher, url: &str) -> Result<Info, Error> {
     match run(f, url, 50)? {
         Extracted::Video(i) => Ok(*i),
@@ -139,7 +152,16 @@ fn test_pornhub_video_from_fixture() {
     for want in ["240p", "720p"] {
         assert!(ids.contains(&want), "{ids:?}");
     }
-    assert!(ids.iter().any(|x| x.starts_with("hls-")), "{ids:?}");
+    // plain files are on offer, so the playlists wait for the core (no round trip spent on them)
+    assert!(!ids.iter().any(|x| x.starts_with("hls-")), "{ids:?}");
+    assert!(!i.deferred_playlists.is_empty());
+    assert!(
+        f.requested().iter().all(|u| !u.contains("master.m3u8")),
+        "{:?}",
+        f.requested()
+    );
+    let full = video_with_playlists(&f, PAGE).unwrap();
+    assert!(full.formats.iter().any(|x| x.format_id.starts_with("hls-")));
     let mp4 = i.formats.iter().find(|x| x.format_id == "720p").unwrap();
     assert_eq!(mp4.height, Some(720));
     assert_eq!(mp4.ext, "mp4");
@@ -165,7 +187,7 @@ fn test_pornhub_video_from_fixture() {
 #[test]
 fn test_pornhub_get_media_gets_session_and_age_cookies() {
     let f = full_mock();
-    video(&f, PAGE).unwrap();
+    video_with_playlists(&f, PAGE).unwrap();
     let page = &f.request_headers(PAGE)[0];
     let cookie = page.get("Cookie").expect("page request carries cookies");
     for want in ["age_verified=1", "accessPH=1", "platform=pc"] {

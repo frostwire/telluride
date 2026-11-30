@@ -483,6 +483,7 @@ fn assemble(video_id: &str, sources: &[&Value], formats: Vec<crate::model::Forma
         .or_else(|| formats.last())
         .map_or_else(|| "mp4".to_string(), |f| f.ext.clone());
     Info {
+        deferred_playlists: Vec::new(),
         id: video_id.to_string(),
         title,
         ext,

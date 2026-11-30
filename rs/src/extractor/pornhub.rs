@@ -512,11 +512,34 @@ fn extract_video(ctx: &Context<'_>, url: &Url, host: &str, id: &str) -> Result<E
         }
         targets.push((video_url.clone(), *height));
     }
-    // Every playlist and manifest is fetched at the same time, not one after another.
-    let expansions = crate::util::par_map(&targets, |(u, _)| expand(ctx, host, u));
+    // With plain files on offer, the HLS playlists are left for the core to fetch only if a plain
+    // file turns out dead (they would list the same qualities, one round trip later). DASH
+    // manifests, and playlists with no plain file beside them, are fetched now, all at once.
+    let has_plain = targets
+        .iter()
+        .any(|(u, _)| !matches!(determine_ext(u).as_deref(), Some("m3u8" | "mpd")));
+    let mut deferred = Vec::new();
+    let live: Vec<&(String, Option<u32>)> = targets
+        .iter()
+        .filter(|(u, _)| {
+            if has_plain && determine_ext(u).as_deref() == Some("m3u8") {
+                deferred.push(crate::model::DeferredPlaylist {
+                    url: u.clone(),
+                    headers: headers_for(host)
+                        .into_iter()
+                        .map(|(k, v)| (k.to_string(), v))
+                        .collect(),
+                });
+                false
+            } else {
+                true
+            }
+        })
+        .collect();
+    let expansions = crate::util::par_map(&live, |(u, _)| expand(ctx, host, u));
     let mut formats = Vec::new();
     let mut unexpanded = Vec::new();
-    for ((u, height), expanded) in targets.iter().zip(expansions) {
+    for ((u, height), expanded) in live.iter().zip(expansions) {
         add_format(host, &mut formats, &mut unexpanded, u, *height, expanded);
     }
 
@@ -576,6 +599,7 @@ fn extract_video(ctx: &Context<'_>, url: &Url, host: &str, id: &str) -> Result<E
         formats = unexpanded;
     }
     info.formats = formats;
+    info.deferred_playlists = deferred;
     for (k, v) in headers_for(host) {
         info.http_headers.insert(k.into(), v);
     }

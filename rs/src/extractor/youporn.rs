@@ -10,7 +10,7 @@ use super::{Context, Extractor};
 use crate::error::{Error, Result};
 use crate::html;
 use crate::http::{get_ok, Request};
-use crate::model::{Entry, Extracted, Format, Info, Playlist};
+use crate::model::{Entry, Extracted, Info, Playlist};
 use crate::scrape::{
     clean_html, finish, format_from_url, hls_formats_with, json_array, new_info, search_json,
     text_date, url_or_none,
@@ -186,9 +186,8 @@ fn extract_video(ctx: &Context<'_>, url: &Url, id: &str) -> Result<Extracted> {
             formats.extend(hls_formats_with(ctx.fetcher, &u, Some("hls"), false));
         }
     }
-    // the plain MP4 links are probed below: the CDN answers some of them with 410 Gone while the
-    // HLS renditions work, and a dead link must not be offered
-    let mut plain: Vec<Format> = Vec::new();
+    // The plain MP4 links are often dead (410 Gone) while the HLS renditions work; the core
+    // probes them, so they are listed as they come.
     for def in stream_list("mp4") {
         let Some(u) = def.get("videoUrl").and_then(Value::as_str).and_then(url_or_none) else {
             continue;
@@ -206,7 +205,7 @@ fn extract_video(ctx: &Context<'_>, url: &Url, id: &str) -> Result<Extracted> {
         }
         let format_id = match (height, bitrate) {
             (Some(h), Some(b)) => format!("{h}p-{b}k"),
-            _ => (formats.len() + plain.len()).to_string(),
+            _ => formats.len().to_string(),
         };
         let mut f = format_from_url(&format_id, &u);
         f.height = height;
@@ -216,10 +215,8 @@ fn extract_video(ctx: &Context<'_>, url: &Url, id: &str) -> Result<Extracted> {
             Value::Number(n) => n.as_u64(),
             _ => None,
         });
-        plain.push(f);
+        formats.push(f);
     }
-    crate::scrape::probe_formats(ctx.fetcher, &mut plain);
-    formats.extend(plain);
 
     let ld = html::json_ld(&page)
         .into_iter()

@@ -277,13 +277,7 @@ fn formats_of(ctx: &Context<'_>, initials: &serde_json::Value, page_url: &str) -
             }
         }
     }
-    // xHamster's CDN rejects most clients on the plain MP4 links ("Wrong key"), as yt-dlp finds
-    // too, while its HLS answers: offer only the links that work.
-    let (mut plain, hls): (Vec<Format>, Vec<Format>) = formats
-        .into_iter()
-        .partition(|f| f.protocol.as_deref() == Some("https"));
-    crate::scrape::probe_formats(ctx.fetcher, &mut plain);
-    let mut formats = [plain, hls].concat();
+    // The plain MP4 links are dead for most clients ("Wrong key"); the core probes them.
     for f in &mut formats {
         fixup_codec(f);
     }

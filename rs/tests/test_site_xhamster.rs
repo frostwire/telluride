@@ -50,7 +50,7 @@ fn mp4_urls() -> Vec<String> {
     urls
 }
 
-fn mock_without(dead: &[&str]) -> MockFetcher {
+fn mock() -> MockFetcher {
     let master = fixture("sites/xhamster/master.m3u8");
     let mut f = MockFetcher::new()
         .page(PAGE, &fixture("sites/xhamster/page.html"))
@@ -58,17 +58,9 @@ fn mock_without(dead: &[&str]) -> MockFetcher {
         .page(FALLBACK_MASTER, &master)
         .page(M240, &master);
     for url in mp4_urls() {
-        f = if dead.iter().any(|d| url.contains(d)) {
-            f.route(&url, 403, "text/plain", b"Wrong key".to_vec())
-        } else {
-            f.route(&url, 206, "video/mp4", vec![0])
-        };
+        f = f.route(&url, 206, "video/mp4", vec![0]);
     }
     f
-}
-
-fn mock() -> MockFetcher {
-    mock_without(&[])
 }
 
 /// Every algorithm (1 to 7), full-ciphertext and path forms, against the
@@ -214,45 +206,17 @@ fn test_xhamster_formats_cover_sources_hls_and_standard() {
     assert!(http_720 < hls_720);
 }
 
-/// The CDN answers "Wrong key" to most clients on the plain MP4 links (yt-dlp skips them too):
-/// those formats are not offered, the working ones stay.
+/// The plain MP4 links are dead for most clients, but probing them is the core's job
+/// (`probe::check_info`), not the extractor's: it lists them as the page gives them.
 #[test]
-fn test_xhamster_drops_plain_mp4_links_that_answer_403() {
-    let i = video(&mock_without(&["720p.h264.mp4", "144p.mp4"]), PAGE).unwrap();
-    let ids: Vec<&str> = i.formats.iter().map(|f| f.format_id.as_str()).collect();
-    assert!(
-        !ids.iter().any(|id| id.starts_with("h264-720p-")),
-        "{ids:?}"
-    );
-    assert!(!ids.contains(&"h264-144"), "{ids:?}");
-    assert!(
-        ids.contains(&"h264-480p") && ids.contains(&"av1-1080p"),
-        "{ids:?}"
-    );
-    // HLS is not probed away
-    assert!(i
-        .formats
-        .iter()
-        .any(|f| f.protocol.as_deref() == Some("m3u8_native")));
-}
-
-/// A page whose every MP4 link is dead still has its HLS.
-#[test]
-fn test_xhamster_with_only_dead_mp4_links_keeps_hls() {
-    let i = video(&mock_without(&[".mp4"]), PAGE).unwrap();
-    assert!(!i.formats.is_empty());
-    assert!(i
-        .formats
-        .iter()
-        .all(|f| f.protocol.as_deref() == Some("m3u8_native")));
-}
-
-/// Every plain link is probed before it is offered.
-#[test]
-fn test_xhamster_probes_each_plain_link() {
+fn test_xhamster_lists_plain_links_without_probing() {
     let f = mock();
-    video(&f, PAGE).unwrap();
-    assert!(f.requested().iter().any(|u| u.contains("480p.h264.mp4")));
+    let i = video(&f, PAGE).unwrap();
+    assert!(i
+        .formats
+        .iter()
+        .any(|x| x.protocol.as_deref() == Some("https")));
+    assert!(f.requested().iter().all(|u| !u.contains(".h264.mp4")));
 }
 
 /// The mobile site serves another page; the desktop one is fetched.

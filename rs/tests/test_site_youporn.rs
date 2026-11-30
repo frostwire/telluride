@@ -215,20 +215,17 @@ fn test_youporn_a_failing_info_endpoint_leaves_the_other_formats() {
     assert_eq!(i.formats.len(), 2);
 }
 
-/// The CDN answers plain MP4 links with 410 Gone while the HLS renditions work: only what
-/// answers is offered.
+/// Dead plain MP4 links are the core's business (`probe::check_info`): the extractor lists
+/// them and makes no request for them.
 #[test]
-fn test_youporn_dead_plain_links_are_dropped_and_hls_stays() {
-    let f = full_mock(&fixture("sites/youporn/video.html"))
-        .route(MP4_A, 410, "text/plain", b"gone".to_vec())
-        .route(MP4_B, 410, "text/plain", b"gone".to_vec());
+fn test_youporn_lists_plain_links_without_probing() {
+    let f = full_mock(&fixture("sites/youporn/video.html"));
     let i = video(&f, PAGE).unwrap();
-    assert!(!i.formats.is_empty());
     assert!(i
         .formats
         .iter()
-        .all(|x| x.protocol.as_deref() != Some("https")));
-    assert!(i.formats.iter().any(|x| x.format_id.starts_with("hls")));
+        .any(|x| x.protocol.as_deref() == Some("https")));
+    assert!(!f.requested().iter().any(|u| u == MP4_A || u == MP4_B));
 }
 
 #[test]

@@ -46,6 +46,8 @@ const SITE_KEYS: &[&str] = &[
     "TwitterBroadcast",
     "Threads",
     "PornHub",
+    "RedTube",
+    "YouPorn",
 ];
 
 #[test]

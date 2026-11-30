@@ -132,11 +132,11 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 122 | spankbang (`spankbang.com`) | `spankbang.py` | 1217 | B | M | m3u8,mpd | adult site, deprioritized |
 | 123 | rutube (`rutube.ru`) | `rutube.py` | 1233 | B | L | m3u8 | **PORTED batch 1: rs/src/extractor/rutube** |
 | 124 | kakao (`kakao.com`) | `kakao.py` | 1256 | B | M | - |  |
-| 125 | youporn (`youporn.com`) | `youporn.py` | 1279 | B | L | m3u8 | adult site, deprioritized |
+| 125 | youporn (`youporn.com`) | `youporn.py` | 1279 | B | L | m3u8 | **PORTED: rs/src/extractor/youporn** (video + category/channel/collection/tag/pornstar lists) |
 | 126 | ndtv (`ndtv.com`) | `ndtv.py` | 1284 | A | S | - |  |
 | 127 | noodlemagazine (`noodlemagazine.com`) | `noodlemagazine.py` | 1302 | D | S | m3u8 |  |
 | 128 | zhihu (`zhihu.com`) | `zhihu.py` | 1312 | B | S | - |  |
-| 129 | redtube (`redtube.com`) | `redtube.py` | 1319 | B | S | m3u8 | adult site, deprioritized |
+| 129 | redtube (`redtube.com`) | `redtube.py` | 1319 | B | S | m3u8 | **PORTED: rs/src/extractor/redtube** |
 | 130 | thisvid (`thisvid.com`) | `thisvid.py` | 1327 | A | M | - | login paths exist |
 | 131 | youjizz (`youjizz.com`) | `youjizz.py` | 1332 | D | S | m3u8 |  |
 | 132 | dbtv (`dagbladet.no`) | `dbtv.py` | 1350 | A | S | - |  |
@@ -261,7 +261,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 251 | vidyard (`vidyard.com`) | `vidyard.py` | 7413 | B | M | m3u8 | **PORTED batch 1: rs/src/extractor/vidyard** |
 | 252 | twitcasting (`twitcasting.tv`) | `twitcasting.py` | 7414 | B | M | m3u8 | login paths exist |
 | 253 | yandexdisk (`yadi.sk`) | `yandexdisk.py` | 7564 | B | S | m3u8 |  |
-| 254 | tube8 (`tube8.com`) | `tube8.py` | 7625 | C | M | - | adult site, deprioritized |
+| 254 | tube8 (`tube8.com`) | `tube8.py` | 7625 | C | M | - | **skipped:** yt-dlp marks `Tube8IE._WORKING = False` (site broken upstream, last touched in a bulk change) |
 | 255 | eroprofile (`eroprofile.com`) | `eroprofile.py` | 7664 | A | S | - | login paths exist |
 | 256 | kenh14 (`kenh14.vn`) | `kenh14.py` | 7688 | B | M | m3u8,mpd |  |
 | 257 | boosty (`boosty.to`) | `boosty.py` | 7953 | B | M | m3u8,mpd | login paths exist |

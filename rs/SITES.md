@@ -13,7 +13,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 3 | Dailymotion (`dailymotion.com`) | `dailymotion.py` | 444 | B | M | m3u8 | metadata API + HLS master; batch 1 |
 | 4 | SoundCloud (`soundcloud.com`) | `soundcloud.py` | 190 | B | M | m3u8 | api-v2 + client_id scraped from site JS; batch 1; **PORTED batch 1: rs/src/extractor/soundcloud** |
 | 5 | Bandcamp (`bandcamp.com`) | `bandcamp.py` | 703 | A | M | - | data-tralbum JSON in the page; batch 1; **PORTED batch 1: rs/src/extractor/bandcamp** |
-| 6 | X / Twitter (`x.com`) | `twitter.py` | 45 | E | L | m3u8 | guest token + GraphQL, rotating query ids |
+| 6 | X / Twitter (`x.com`) | `twitter.py` | 45 | E | L | m3u8 | **PORTED (social worker): rs/src/extractor/twitter + twitter_broadcast.** Works logged-out against the real service (guest token + GraphQL; syndication fallback on 429). Needs a login for NSFW/protected tweets (fails with yt-dlp's wording). The GraphQL query id is hard-coded like yt-dlp's and will rotate: see telluride-extractor-sync |
 | 7 | Facebook (`facebook.com`) | `facebook.py` | 4 | E | L | mpd | public videos only; fragile |
 | 8 | Instagram (`instagram.com`) | `instagram.py` | 13 | E | L | mpd | **PARTIAL (social worker): page route only.** A plain logged-out request gets an empty app shell; yt-dlp's logged-out GraphQL needs a CSRF/LSD session plus Chrome TLS impersonation, which we do not do. Posts whose page carries the media work; everything else fails with yt-dlp's 'empty media response' wording. Fixtures for media pages are synthetic: rs/tests/fixtures/instagram/README.md |
 | 9 | TikTok (`tiktok.com`) | `tiktok.py` | 64 | E | L | - | anti-bot, signed API |

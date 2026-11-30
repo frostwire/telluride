@@ -151,6 +151,19 @@ pub fn date_from_timestamp(ts: i64) -> String {
     format!("{y:04}{m:02}{d:02}")
 }
 
+/// yt-dlp's `truncate_string(s, left)`: strings longer than `left` characters
+/// keep their first `left - 3` characters and end in `...`.
+pub fn truncate_string(s: &str, left: usize) -> String {
+    if s.chars().count() <= left {
+        s.to_string()
+    } else {
+        format!(
+            "{}...",
+            s.chars().take(left.saturating_sub(3)).collect::<String>()
+        )
+    }
+}
+
 /// yt-dlp's `clean_html`: `<br>` and paragraph ends become newlines, other
 /// tags vanish, entities are decoded, whitespace around lines is trimmed.
 pub fn clean_html(s: &str) -> String {
@@ -630,4 +643,6 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://xhamster.com/videos/my-verification-video-scottishmistress23-11937369",
     "https://xhamster.com/xembed.php?video=3328539",
     "https://www.instagram.com/reel/Chunk8-jurw/",
+    "https://x.com/DavidToons_/status/1578353380363501568",
+    "https://x.com/i/broadcasts/1MKgNNXAZdmxL",
 ];

@@ -333,12 +333,34 @@ fn one_response(r: &Value) -> ChallengeResponse {
         .collect())
 }
 
-/// Where Telluride keeps its caches: `$TELLURIDE_CACHE_DIR` when set (how an
-/// embedding app such as FrostWire for Android names its own cache
-/// directory), else `~/.cache/telluride` on Linux,
+static CACHE_DIR_OVERRIDE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Sets the process-wide cache directory, which wins over `$TELLURIDE_CACHE_DIR`
+/// and the platform default; an empty path clears it. The JNI layer calls this
+/// from the embedding app (FrostWire for Android), which has no `HOME`.
+pub fn set_cache_dir(dir: impl Into<PathBuf>) {
+    let dir = dir.into();
+    let mut slot = CACHE_DIR_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner());
+    *slot = if dir.as_os_str().is_empty() {
+        None
+    } else {
+        Some(dir)
+    };
+}
+
+/// Where Telluride keeps its caches: [`set_cache_dir`] when called, else
+/// `$TELLURIDE_CACHE_DIR` when set (the command line's way to name one), else
+/// `~/.cache/telluride` on Linux,
 /// `~/Library/Caches/com.frostwire.Telluride` on macOS and
 /// `%LOCALAPPDATA%\Telluride\Cache` on Windows. `None` when no home exists.
 pub fn default_cache_dir() -> Option<PathBuf> {
+    if let Some(dir) = CACHE_DIR_OVERRIDE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        return Some(dir);
+    }
     let var = |k: &str| {
         std::env::var_os(k)
             .filter(|v| !v.is_empty())

@@ -13,9 +13,11 @@ public final class JniSmokeTest {
         String version = TellurideNative.version();
         check(version != null && version.contains("build 49"), "version() names the build: " + version);
 
-        TellurideNative.setJsMemoryLimitMb(128);
-        TellurideNative.setJsMemoryLimitMb(0);
-        check(true, "setJsMemoryLimitMb accepts a value and 0 (restore default)");
+        String cache = System.getProperty("java.io.tmpdir") + "/telluride-jni-smoke-cache";
+        TellurideNative.init(cache, 128);
+        TellurideNative.init(null, 0);
+        TellurideNative.init("", 0);
+        check(true, "init accepts a directory, null and empty, and a heap cap of 0");
 
         // A direct media URL needs no network: deterministic.
         String json = TellurideNative.queryVideo("https://cdn.example.com/a/clip.mp4");

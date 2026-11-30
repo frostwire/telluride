@@ -7,7 +7,7 @@
 //!     public static native String queryVideo(String pageUrl);     // JSON or null
 //!     public static native String queryPlaylist(String pageUrl);  // JSON, error object on failure
 //!     public static native String version();
-//!     public static native void setJsMemoryLimitMb(long megabytes);
+//!     public static native void init(String cacheDir, long jsMemoryLimitMb);
 //! }
 //! ```
 //!
@@ -78,15 +78,29 @@ pub extern "system" fn Java_com_frostwire_android_core_TellurideNative_version<'
     to_jstring(&mut env, Some(api::version()))
 }
 
-/// `static native void setJsMemoryLimitMb(long megabytes)`: caps the QuickJS heap used to solve
-/// YouTube challenges (0 restores the default of 256 MiB). Call once at startup, e.g. from the
-/// app's memory class; exceeding the limit makes `queryVideo` answer null instead of aborting.
+/// `static native void init(String cacheDir, long jsMemoryLimitMb)`: one call at startup, before
+/// the first query. `cacheDir` is where solved YouTube challenges are kept (an app has no `HOME`;
+/// null or empty keeps the default); `jsMemoryLimitMb` caps the QuickJS heap (0 restores the
+/// default of 256 MiB). Exceeding the cap makes `queryVideo` answer null instead of aborting.
 #[no_mangle]
-pub extern "system" fn Java_com_frostwire_android_core_TellurideNative_setJsMemoryLimitMb<'l>(
-    _env: JNIEnv<'l>,
+pub extern "system" fn Java_com_frostwire_android_core_TellurideNative_init<'l>(
+    mut env: JNIEnv<'l>,
     _class: JClass<'l>,
-    megabytes: jni::sys::jlong,
+    cache_dir: JString<'l>,
+    js_memory_limit_mb: jni::sys::jlong,
 ) {
-    let bytes = usize::try_from(megabytes).unwrap_or(0).saturating_mul(1024 * 1024);
-    telluride::js::set_default_memory_limit(bytes);
+    let dir = if cache_dir.is_null() {
+        None
+    } else {
+        read_string(&mut env, &cache_dir)
+    };
+    let bytes = usize::try_from(js_memory_limit_mb)
+        .unwrap_or(0)
+        .saturating_mul(1024 * 1024);
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if let Some(dir) = dir {
+            telluride::js::set_cache_dir(dir);
+        }
+        telluride::js::set_default_memory_limit(bytes);
+    }));
 }

@@ -52,10 +52,17 @@ fn test_year_of() {
 /// Every key TellurideJSONResult / TellurideJSONMediaFormat reads is present.
 #[test]
 fn test_meta_json_has_all_keys_frostwire_reads() {
-    let f = MockFetcher::new().page(
-        "https://site.example.com/w",
-        &fixture("generic/og_video.html"),
-    );
+    let f = MockFetcher::new()
+        .page(
+            "https://site.example.com/w",
+            &fixture("generic/og_video.html"),
+        )
+        .route(
+            "https://cdn.example.com/v/sunset.mp4",
+            206,
+            "video/mp4",
+            vec![0],
+        );
     let (code, text) = run_capture(&["-m", "https://site.example.com/w"], &f);
     assert_eq!(code, 0, "{text}");
     let json: Value = serde_json::from_str(&text[text.find('{').unwrap()..]).unwrap();

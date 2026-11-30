@@ -52,7 +52,8 @@ fn test_download_modes_through_app_run_in_the_cwd() {
     assert!(text.lines().any(|l| l.starts_with("[download] 100% of")));
     assert!(!text.contains("ERROR:"));
 
-    // 2. A refusal: one ERROR line, exit 1, nothing left behind but nothing partial renamed.
+    // 2. A refusal: the probe drops the link and yt-dlp's 'not available' is the one ERROR line,
+    //    exit 1, nothing left behind (the downloader's own 403 path is in test_download_flow).
     let denied = MockFetcher::new()
         .page(
             "https://site.example.com/w",
@@ -74,10 +75,7 @@ fn test_download_modes_through_app_run_in_the_cwd() {
     let (code, text) = go(&["https://site.example.com/w"], &denied);
     assert_eq!(code, 1);
     let errors: Vec<&str> = text.lines().filter(|l| l.contains("ERROR:")).collect();
-    assert_eq!(
-        errors,
-        ["ERROR: unable to download video data: HTTP Error 403: Forbidden"]
-    );
+    assert_eq!(errors, ["ERROR: Requested format is not available"]);
 
     // 3. -a: a direct mp3 URL comes out as a 192k mp3 (needs ffmpeg).
     if let Some(ffmpeg) = find_ffmpeg() {

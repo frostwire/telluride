@@ -17,6 +17,7 @@ pub mod http;
 pub mod js;
 pub mod model;
 pub mod normalize;
+pub mod probe;
 pub mod scrape;
 pub mod url;
 pub mod util;

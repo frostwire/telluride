@@ -34,7 +34,14 @@ fn test_query_video_json_is_none_on_error() {
 /// The output is compact (one line) JSON with the keys the courier parses.
 #[test]
 fn test_query_video_json_is_compact_and_complete() {
-    let f = MockFetcher::new().page("https://s.example.com/w", &fixture("generic/og_video.html"));
+    let f = MockFetcher::new()
+        .page("https://s.example.com/w", &fixture("generic/og_video.html"))
+        .route(
+            "https://cdn.example.com/v/sunset.mp4",
+            206,
+            "video/mp4",
+            vec![0],
+        );
     let text = query_video_json(&f, "https://s.example.com/w").unwrap();
     assert!(!text.contains('\n'));
     let v: Value = serde_json::from_str(&text).unwrap();

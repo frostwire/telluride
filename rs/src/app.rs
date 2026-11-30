@@ -109,6 +109,12 @@ fn emit_json<W: Write, T: serde::Serialize>(out: &mut W, value: &T) -> Result<()
 
 /// `-m`: one video. A playlist URL yields its first entry's page.
 pub fn extract_video(ctx: &Context<'_>, page_url: &str) -> Result<Info> {
+    let mut info = extract_unchecked(ctx, page_url)?;
+    crate::probe::check_info(ctx.fetcher, &mut info)?;
+    Ok(info)
+}
+
+fn extract_unchecked(ctx: &Context<'_>, page_url: &str) -> Result<Info> {
     match extractor::extract(ctx, page_url)? {
         Extracted::Video(info) => Ok(*info),
         Extracted::Playlist(p) => {

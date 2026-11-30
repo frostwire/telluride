@@ -5,6 +5,17 @@ description: Keep telluride-rs's site extractors current with yt-dlp. Sites chan
 tags: [telluride, telluride-rs, yt-dlp, extractors, sync, maintenance]
 triggers: [yt-dlp drift, sync extractors, port yt-dlp, extractor broke, add site, update ejs, extractor-sync]
 ---
+## First: run the health check, fix FAIL rows first
+
+Before porting anything, `cd rs && cargo build --release && python3 tools/health_check.py` (or
+read the issue labelled `extractor-health` that the daily `rs-health.yml` run keeps up to date).
+It runs a sample URL per extractor through the same selection FrostWire applies and probes what
+would be downloaded, so it finds the breakage users report ("zero results", 403/410 at download)
+before they do. Fix the FAIL rows first, then use the drift report for the rest. A new extractor
+needs a row in `rs/health/urls.tsv`; a row that fails for a good reason (login, geo, a block) is
+marked `expect=` there instead of being left red. CI runners are datacenter IPs: a row that only
+fails there is `expect=blocked-ci`, not a bug.
+
 ## Last read from yt-dlp (update this every sync)
 
 | Field | Value |

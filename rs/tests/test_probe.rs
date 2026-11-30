@@ -1,5 +1,5 @@
 //! The central dead-link check: every direct link a video offers is tried with a
-//! one-byte request, and the ones the server refuses are dropped.
+//! first-bytes request, and the ones the server refuses are dropped.
 
 mod common;
 use common::{fixture, MockFetcher};
@@ -97,7 +97,7 @@ fn test_an_offline_probe_keeps_every_link() {
     assert_eq!(ids(&i), ["f0", "f1"]);
 }
 
-/// The request is one byte, with the standard headers, the page's and the format's own.
+/// The request is for the first 256 bytes (enough to tell a file from a playlist), with the standard headers, the page's and the format's own.
 #[test]
 fn test_the_probe_asks_for_one_byte_with_all_the_headers() {
     let f = mock_with(&[(url(0), 206)]);
@@ -114,7 +114,7 @@ fn test_the_probe_asks_for_one_byte_with_all_the_headers() {
     i.http_headers = page_headers;
     check_info(&f, &mut i).unwrap();
     let seen = &f.request_headers(&url(0))[0];
-    assert_eq!(seen.get("Range").map(String::as_str), Some("bytes=0-0"));
+    assert_eq!(seen.get("Range").map(String::as_str), Some("bytes=0-255"));
     assert_eq!(seen.get("Cookie").map(String::as_str), Some("from=page"));
     // the format's own header beats the page's
     assert_eq!(
@@ -322,4 +322,99 @@ fn test_probes_run_at_once_stream_only_and_with_a_short_timeout() {
     assert_eq!(timeouts.len(), 5);
     assert!(timeouts.iter().all(|t| *t == Some(PROBE_TIMEOUT)));
     assert_eq!(i.formats.len(), 5);
+}
+
+// ---- what a direct link really serves ------------------------------------------------------
+
+const MASTER: &str = "application/vnd.apple.mpegurl";
+
+fn master_bytes() -> Vec<u8> {
+    fixture("kvs/redirected_hls_master.m3u8").into_bytes()
+}
+
+/// KVS sites (perfectgirls) list `get_file/...mp4/` links that redirect to an HLS master
+/// playlist served with a 200. The link is replaced by the playlist's renditions.
+#[test]
+fn test_a_link_that_serves_an_hls_master_is_replaced_by_its_renditions() {
+    let f = MockFetcher::new().route(&url(0), 200, MASTER, master_bytes());
+    let mut i = info("Site", vec![format(0)]);
+    check_info(&f, &mut i).unwrap();
+    assert_eq!(i.formats.len(), 3, "{:?}", ids(&i));
+    assert!(i.formats.iter().all(|x| x.format_id.starts_with("hls")));
+    assert!(i
+        .formats
+        .iter()
+        .all(|x| x.protocol.as_deref() == Some("m3u8_native")));
+    let heights: Vec<_> = i.formats.iter().filter_map(|x| x.height).collect();
+    assert_eq!(heights, [360, 480, 720]);
+}
+
+/// Two links that redirect to the same playlist do not list its renditions twice.
+#[test]
+fn test_identical_playlists_are_listed_once() {
+    let f = MockFetcher::new()
+        .route(&url(0), 200, MASTER, master_bytes())
+        .route(&url(1), 200, MASTER, master_bytes());
+    let mut i = info("Site", vec![format(0), format(1)]);
+    check_info(&f, &mut i).unwrap();
+    assert_eq!(i.formats.len(), 3, "{:?}", ids(&i));
+}
+
+/// The media type can lie or be missing: the first bytes decide.
+#[test]
+fn test_a_playlist_served_as_octet_stream_is_found_by_its_first_bytes() {
+    let f = MockFetcher::new().route(&url(0), 200, "application/octet-stream", master_bytes());
+    let mut i = info("Site", vec![format(0)]);
+    check_info(&f, &mut i).unwrap();
+    assert!(
+        i.formats.iter().all(|x| x.format_id.starts_with("hls")),
+        "{:?}",
+        ids(&i)
+    );
+}
+
+/// A login, consent or error page served with 200 is not a video.
+#[test]
+fn test_a_web_page_answer_drops_the_link() {
+    for (content_type, body) in [
+        ("text/html; charset=utf-8", "<html>please log in</html>"),
+        ("application/octet-stream", "<!DOCTYPE html><html></html>"),
+        ("text/plain", "forbidden"),
+    ] {
+        let f = MockFetcher::new()
+            .route(&url(0), 200, content_type, body.as_bytes().to_vec())
+            .route(&url(1), 206, "video/mp4", vec![0]);
+        let mut i = info("Site", vec![format(0), format(1)]);
+        check_info(&f, &mut i).unwrap();
+        assert_eq!(ids(&i), ["f1"], "{content_type}");
+    }
+}
+
+/// When the only link is a web page, the video is unavailable, as for a 4xx.
+#[test]
+fn test_the_only_link_being_a_web_page_is_not_available() {
+    let f = MockFetcher::new().route(&url(0), 200, "text/html", b"<html></html>".to_vec());
+    let mut i = info("Site", vec![format(0)]);
+    assert!(matches!(
+        check_info(&f, &mut i),
+        Err(Error::Download(m)) if m == "Requested format is not available"
+    ));
+}
+
+/// Real media types and bodies are untouched.
+#[test]
+fn test_real_media_is_kept() {
+    for (content_type, body) in [
+        ("video/mp4", vec![0u8, 0, 0, 0x18, b'f', b't', b'y', b'p']),
+        (
+            "application/octet-stream",
+            vec![0u8, 0, 0, 0x18, b'f', b't', b'y', b'p'],
+        ),
+        ("audio/mpeg", b"ID3".to_vec()),
+    ] {
+        let f = MockFetcher::new().route(&url(0), 206, content_type, body);
+        let mut i = info("Site", vec![format(0)]);
+        check_info(&f, &mut i).unwrap();
+        assert_eq!(ids(&i), ["f0"], "{content_type}");
+    }
 }

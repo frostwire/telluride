@@ -1,7 +1,7 @@
 //! The central dead-link check (yt-dlp's `_check_formats`).
 //!
 //! Extractors do not probe, the core does: after an extractor has produced a
-//! video, [`check_info`] asks every direct media link for one byte and drops
+//! video, [`check_info`] asks every direct media link for its first bytes and drops
 //! the ones the server refuses, so no extractor can offer a link that answers
 //! 403 or 410 to a non-browser client (xHamster's and YouPorn's plain MP4s do).
 //! It runs in [`crate::app::extract_video`], which the CLI and the JNI entry
@@ -9,10 +9,14 @@
 //!
 //! The rules:
 //! - Only direct files (http/https, not HLS or DASH) are probed, with a ranged
-//!   GET (`Range: bytes=0-0`) carrying the format's own headers, the page's and
+//!   GET (`Range: bytes=0-255`) carrying the format's own headers, the page's and
 //!   the standard ones, as the downloader will send them.
 //! - Only a definite client refusal drops a format: any 4xx except 429. A 2xx,
 //!   a 429, a 5xx, a timeout or a dropped connection keeps it.
+//! - The first bytes of the answer are sniffed ([`classify`]): a link that
+//!   serves an HLS playlist or DASH manifest (KVS sites redirect `get_file/...`
+//!   links to one) is replaced by the streams it lists, and one that serves a web
+//!   page with a 2xx (a login or error page) is dropped like a 4xx.
 //! - At most [`MAX_PROBED`] formats, the best ones (extractors list formats
 //!   worst to best), are probed, all at once, each limited to
 //!   [`PROBE_TIMEOUT`]: extraction never waits longer than that.
@@ -58,23 +62,114 @@ fn is_direct(f: &Format) -> bool {
         && !lower.contains(".mpd")
 }
 
-/// Whether the link answers a one-byte request.
-fn is_alive(fetcher: &dyn Fetcher, f: &Format, base: &BTreeMap<String, String>) -> bool {
+/// What a direct link really serves, from its media type and first bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Served {
+    /// A media file (or something that cannot be told apart from one).
+    Media,
+    /// An HLS playlist: the link is a stream, not a file.
+    Playlist,
+    /// A DASH manifest.
+    Dash,
+    /// A web page or text, served with a 2xx: a login, consent or error page.
+    Page,
+}
+
+/// Classifies an answer by its `Content-Type` and its first bytes. The first
+/// bytes win over the type, which servers get wrong or leave out.
+pub fn classify(content_type: Option<&str>, head: &[u8]) -> Served {
+    let ct = content_type
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let text = String::from_utf8_lossy(&head[..head.len().min(256)]);
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("#extm3u") {
+        return Served::Playlist;
+    }
+    if lower.starts_with("<!doctype html") || lower.starts_with("<html") {
+        return Served::Page;
+    }
+    if lower.contains("<mpd") && lower.starts_with("<") {
+        return Served::Dash;
+    }
+    match ct.as_str() {
+        "application/vnd.apple.mpegurl"
+        | "application/x-mpegurl"
+        | "audio/mpegurl"
+        | "audio/x-mpegurl" => Served::Playlist,
+        "application/dash+xml" => Served::Dash,
+        "text/html" | "application/xhtml+xml" | "text/plain" | "application/json" => Served::Page,
+        _ => Served::Media,
+    }
+}
+
+/// What the check decided about one direct link.
+enum Verdict {
+    /// Keep it.
+    Alive,
+    /// Drop it.
+    Dead,
+    /// It is a stream or manifest: list these formats instead.
+    Replace(Vec<Format>),
+}
+
+/// How many leading bytes of a link's answer are read to tell what it is.
+const SNIFF_BYTES: u64 = 256;
+
+/// Asks the link for its first bytes and decides what to do with it.
+fn check_link(fetcher: &dyn Fetcher, f: &Format, base: &BTreeMap<String, String>) -> Verdict {
     let headers = crate::download::transfer::merge_headers(base, &f.http_headers);
     let mut req = Request::get(&f.url).timeout(PROBE_TIMEOUT);
     for (k, v) in &headers {
         req = req.header(k, v);
     }
-    let req = req.header("Range", "bytes=0-0");
+    let req = req.header("Range", &format!("bytes=0-{}", SNIFF_BYTES - 1));
     // `open`, not `fetch`: a server that ignores `Range` would otherwise send
-    // the whole file. The stream is dropped unread.
-    match fetcher.open(&req) {
-        Ok(stream) => !is_refusal(stream.status),
-        Err(_) => true,
+    // the whole file. Only the first bytes are read, the rest is dropped unread.
+    let stream = match fetcher.open(&req) {
+        Ok(stream) => stream,
+        Err(_) => return Verdict::Alive,
+    };
+    if is_refusal(stream.status) {
+        return Verdict::Dead;
+    }
+    if !(200..300).contains(&stream.status) {
+        return Verdict::Alive;
+    }
+    let mut head = Vec::new();
+    {
+        use std::io::Read;
+        let _ = stream.reader.take(SNIFF_BYTES).read_to_end(&mut head);
+    }
+    match classify(
+        stream.headers.get("content-type").map(String::as_str),
+        &head,
+    ) {
+        Served::Media => Verdict::Alive,
+        Served::Page => Verdict::Dead,
+        Served::Playlist => {
+            // the format's own headers (the standard ones are sent anyway)
+            let std = crate::http::std_headers();
+            let own: Vec<(&str, &str)> = headers
+                .iter()
+                .filter(|(k, v)| std.get(*k) != Some(*v))
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            let formats =
+                crate::scrape::hls_formats_headers(fetcher, &f.url, Some("hls"), false, &own);
+            Verdict::Replace(formats)
+        }
+        Served::Dash => Verdict::Replace(crate::scrape::dash_formats(fetcher, &f.url, "dash")),
     }
 }
 
-/// Drops the dead links among the [`MAX_PROBED`] best direct `formats`.
+/// Checks the [`MAX_PROBED`] best direct `formats`: drops the dead links and
+/// swaps a link that serves a playlist or manifest for the streams it lists.
 /// `base` holds the headers every format inherits (the page's and the
 /// standard ones); each format's own win.
 pub fn probe_formats(
@@ -93,28 +188,40 @@ pub fn probe_formats(
     if probed.is_empty() {
         return;
     }
-    let dead: Vec<usize> = std::thread::scope(|scope| {
+    let verdicts: BTreeMap<usize, Verdict> = std::thread::scope(|scope| {
         let handles: Vec<_> = probed
             .iter()
             .map(|&i| {
                 let f = &formats[i];
-                (i, scope.spawn(move || is_alive(fetcher, f, base)))
+                (i, scope.spawn(move || check_link(fetcher, f, base)))
             })
             .collect();
         handles
             .into_iter()
-            .filter_map(|(i, h)| (!h.join().unwrap_or(true)).then_some(i))
+            .map(|(i, h)| (i, h.join().unwrap_or(Verdict::Alive)))
             .collect()
     });
-    if dead.is_empty() {
+    if verdicts.values().all(|v| matches!(v, Verdict::Alive)) {
         return;
     }
-    let mut index = 0;
-    formats.retain(|_| {
-        let keep = !dead.contains(&index);
-        index += 1;
-        keep
-    });
+    let mut verdicts = verdicts;
+    let mut out: Vec<Format> = Vec::with_capacity(formats.len());
+    let mut replaced_urls: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for (i, f) in std::mem::take(formats).into_iter().enumerate() {
+        match verdicts.remove(&i) {
+            None | Some(Verdict::Alive) => out.push(f),
+            Some(Verdict::Dead) => {}
+            Some(Verdict::Replace(list)) => {
+                // two links that lead to the same playlist list its streams once
+                for r in list {
+                    if replaced_urls.insert(r.url.clone()) {
+                        out.push(r);
+                    }
+                }
+            }
+        }
+    }
+    *formats = out;
 }
 
 /// The central step: removes the dead direct links of `info`.

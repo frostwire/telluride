@@ -59,7 +59,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 49 | Libsyn (`libsyn.com`) | `libsyn.py` | 3100 | A | S | - | page |
 | 50 | Likee (`likee.video`) | `likee.py` | 6899 | B | S | - | api |
 | 51 | Snapchat (`snapchat.com`) | `snapchat.py` | 171 | A | S | - | spotlight pages |
-| 52 | Threads (`threads.net`) | `instagram.py` | 1792 | E | M | - | fragile |
+| 52 | Threads (`threads.net`, `threads.com`) | (none in yt-dlp) | 1792 | E | M | - | **PARTIAL (social worker): rs/src/extractor/threads, our own.** yt-dlp has no Threads extractor. A plain logged-out request gets a 'Log in' shell with no post data (profile pages too); getting past it needs impersonation, a replayed web session or private GraphQL ids, so we do not. A page that carries `video_versions` is extracted; otherwise a clear login message |
 | 53 | Bluesky (`bsky.app`) | `bluesky.py` | 355 | B | S | m3u8 | public API, video.bsky.app HLS; **PORTED batch 1: rs/src/extractor/bluesky** |
 | 54 | mailru (`mail.ru`) | `mailru.py` | 21 | B | M | - |  |
 | 55 | zoom (`zoom.us`) | `zoom.py` | 59 | B | M | m3u8 |  |

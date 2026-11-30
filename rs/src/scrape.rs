@@ -645,4 +645,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://www.instagram.com/reel/Chunk8-jurw/",
     "https://x.com/DavidToons_/status/1578353380363501568",
     "https://x.com/i/broadcasts/1MKgNNXAZdmxL",
+    "https://www.threads.com/@zuck/post/CuVZDmnuDzw",
 ];

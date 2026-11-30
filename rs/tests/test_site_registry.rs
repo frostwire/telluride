@@ -44,6 +44,7 @@ const SITE_KEYS: &[&str] = &[
     "Instagram",
     "Twitter",
     "TwitterBroadcast",
+    "Threads",
 ];
 
 #[test]

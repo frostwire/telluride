@@ -135,14 +135,49 @@ fn find_product(root: &Value) -> Option<&Value> {
 
 /// The product object inside the post page's `data-sjs` script blobs.
 pub fn product_from_page(page: &str) -> Option<Value> {
+    page_blobs(page)
+        .iter()
+        .find_map(|blob| find_product(blob).cloned())
+}
+
+/// The first object (document order) holding a non-empty `video_versions`
+/// list, anywhere in `root`: Instagram's post objects and Threads' ones share
+/// this shape, so the lookup does not depend on where each page nests them.
+pub fn find_video_media(root: &Value) -> Option<&Value> {
+    let mut stack = vec![root];
+    let mut visited = 0usize;
+    while let Some(v) = stack.pop() {
+        visited += 1;
+        if visited > MAX_SEARCH_NODES {
+            return None;
+        }
+        match v {
+            Value::Object(m) => {
+                if m.get("video_versions")
+                    .and_then(Value::as_array)
+                    .is_some_and(|a| !a.is_empty())
+                {
+                    return Some(v);
+                }
+                stack.extend(m.values().rev());
+            }
+            Value::Array(a) => stack.extend(a.iter().rev()),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Every `data-sjs` script's JSON in a page.
+pub fn page_blobs(page: &str) -> Vec<Value> {
     let re = crate::re!(r#"(?s)<script\b[^>]+\bdata-sjs>(\{.+?\})</script>"#);
     re.captures_iter(page)
         .filter_map(|c| serde_json::from_str::<Value>(&c[1]).ok())
-        .find_map(|blob| find_product(&blob).cloned())
+        .collect()
 }
 
 /// Formats and thumbnails of one media object (yt-dlp `_extract_product_media`).
-fn media_formats(media: &Value) -> Vec<crate::model::Format> {
+pub fn media_formats(media: &Value) -> Vec<crate::model::Format> {
     let has_audio_false = media.get("has_audio").and_then(Value::as_bool) == Some(false);
     let vcodec = str_at(media, &["video_codec"]);
     let mut formats = Vec::new();
@@ -187,7 +222,7 @@ fn media_formats(media: &Value) -> Vec<crate::model::Format> {
 }
 
 /// The best (first listed) thumbnail candidate of a media object.
-fn media_thumbnail(media: &Value) -> Option<String> {
+pub fn media_thumbnail(media: &Value) -> Option<String> {
     media
         .get("image_versions2")?
         .get("candidates")?

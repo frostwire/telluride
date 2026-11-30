@@ -74,6 +74,11 @@ fn handle(mut stream: TcpStream, base: &str) {
                 .to_string(),
             "jar".into(),
         ),
+        "/gzip" => (
+            "200 OK",
+            "Content-Encoding: gzip\r\n".into(),
+            "not really gzip".into(),
+        ),
         "/teapot" => ("418 I'm a teapot", String::new(), "short and stout".into()),
         _ => ("404 Not Found", String::new(), "nope".into()),
     };
@@ -214,4 +219,16 @@ fn test_repeated_set_cookie_headers_are_all_kept() {
         "ss=abc123; bs=xyz",
         "names and values only, attributes dropped"
     );
+}
+
+/// A HEAD answer advertises `Content-Encoding: gzip` and has no body (TikTok's
+/// short links do); there is nothing to decompress, so it must not fail.
+#[test]
+fn test_head_of_a_gzip_resource_does_not_try_to_decode_a_body() {
+    let base = serve(1);
+    let mut req = Request::get(format!("{base}/gzip"));
+    req.method = Method::Head;
+    let r = UreqFetcher::new(false).fetch(&req).unwrap();
+    assert_eq!(r.status, 200);
+    assert!(r.body.is_empty());
 }

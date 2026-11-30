@@ -215,12 +215,17 @@ impl Fetcher for UreqFetcher {
         let status = resp.status().as_u16();
         let final_url = resp.get_uri().to_string();
         let headers = header_map(&resp);
-        let body = resp
-            .body_mut()
-            .with_config()
-            .limit(64 * 1024 * 1024)
-            .read_to_vec()
-            .map_err(|e| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300)))?;
+        // A HEAD answer has no body, whatever `Content-Encoding` it advertises:
+        // reading it would try to decompress nothing and fail.
+        let body = if req.method == Method::Head {
+            Vec::new()
+        } else {
+            resp.body_mut()
+                .with_config()
+                .limit(64 * 1024 * 1024)
+                .read_to_vec()
+                .map_err(|e| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300)))?
+        };
         Ok(Response {
             status,
             final_url,

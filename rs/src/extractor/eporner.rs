@@ -11,7 +11,7 @@ use crate::html;
 use crate::http::{get_ok, Request};
 use crate::model::{Extracted, Format};
 use crate::scrape::{
-    finish, format_from_url, hls_formats_with, new_info, parse_json, probe_formats, url_or_none,
+    finish, format_from_url, hls_formats_with, new_info, parse_json, url_or_none,
 };
 use crate::url::Url;
 use crate::util::{parse_duration, str_to_int, unified_date};
@@ -183,8 +183,8 @@ fn extract_video(ctx: &Context<'_>, url: &Url, page_id: &str) -> Result<Extracte
             }
         }
     }
-    // The AV1 siblings are guesses and some links die: only what answers is offered.
-    probe_formats(ctx.fetcher, &mut plain);
+    // The AV1 siblings are guesses and some links die: the core probes every direct link and
+    // drops the dead ones.
 
     let mut info = new_info(KEY, KEY, &id, &title, &url.to_string());
     info.formats = [plain, hls].concat();

@@ -134,29 +134,10 @@ fn test_eporner_offers_av1_siblings_when_the_page_lists_them() {
     assert!(av1.iter().all(|f| f.format_id.starts_with("av1-")));
 }
 
-/// A link the CDN refuses is never offered (yt-dlp's `_check_formats`): the AV1 siblings are
-/// guesses, so those that answer 404 are dropped and the real MP4s stay.
+/// The extractor lists every link, the AV1 guesses included, and makes no request for them: the
+/// core probes direct links and drops the dead ones (see test_probe.rs).
 #[test]
-fn test_eporner_drops_links_the_cdn_refuses() {
-    let mut f = MockFetcher::new()
-        .page(PAGE, &fixture("sites/eporner/page.html"))
-        .route(
-            XHR,
-            200,
-            "application/json",
-            bytes("sites/eporner/xhr.json"),
-        );
-    for q in ["1080p", "720p", "480p", "360p", "240p"] {
-        f = f.route(&format!("{CDN}-{q}.mp4"), 206, "video/mp4", vec![0]);
-    }
-    let i = video(&f, PAGE).unwrap();
-    assert_eq!(i.formats.len(), 5);
-    assert!(i.formats.iter().all(|x| !x.url.contains("-av1")));
-}
-
-/// When every plain link is dead and there is no HLS, the extractor says so.
-#[test]
-fn test_eporner_with_only_dead_links_has_no_formats() {
+fn test_eporner_lists_the_plain_links_without_probing_them() {
     let f = MockFetcher::new()
         .page(PAGE, &fixture("sites/eporner/page.html"))
         .route(
@@ -165,13 +146,14 @@ fn test_eporner_with_only_dead_links_has_no_formats() {
             "application/json",
             bytes("sites/eporner/xhr.json"),
         );
-    match video(&f, PAGE) {
-        Err(Error::Extractor { extractor, message }) => {
-            assert_eq!(extractor, "Eporner");
-            assert!(message.contains("No video formats"), "{message}");
-        }
-        other => panic!("{other:?}"),
-    }
+    let i = video(&f, PAGE).unwrap();
+    assert!(i.formats.iter().any(|x| x.url.contains("-av1")));
+    assert!(i.formats.iter().any(|x| !x.url.contains("-av1")));
+    assert!(
+        f.requested().iter().all(|u| !u.starts_with(CDN)),
+        "{:?}",
+        f.requested()
+    );
 }
 
 /// HLS sources are expanded as yt-dlp's `m3u8_id=hls`.

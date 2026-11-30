@@ -106,6 +106,82 @@ fn test_without_the_code_the_first_video_is_used() {
     assert_eq!(info.id, "OTHERCODE1");
 }
 
+/// Threads only puts the post's data in the page for a request that carries
+/// yt-dlp's standard headers; a bare `Accept: */*` one gets the same markup
+/// without the post. Recorded 2026-11-30.
+#[test]
+fn test_the_page_request_carries_the_standard_headers() {
+    let url = "https://www.threads.com/@raphkg/post/DgVaoRyAUa_";
+    let f = MockFetcher::new().page(url, &fixture("threads/real_video_post_page.html"));
+    video(&f, url).unwrap();
+    let sent = f.request_headers(url);
+    let h = sent.first().expect("the page was requested");
+    let get = |k: &str| {
+        h.iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(k))
+            .map(|(_, v)| v.as_str())
+    };
+    assert!(get("Accept").is_some_and(|a| a.starts_with("text/html")));
+    assert_eq!(get("Accept-Language"), Some("en-us,en;q=0.5"));
+    assert_eq!(get("Sec-Fetch-Mode"), Some("navigate"));
+}
+
+/// A real post page: the post's own video, formats, uploader and thumbnail.
+#[test]
+fn test_a_real_post_page_gives_its_video() {
+    let url = "https://www.threads.com/@raphkg/post/DgVaoRyAUa_";
+    let f = MockFetcher::new().page(url, &fixture("threads/real_video_post_page.html"));
+    let info = video(&f, url).unwrap();
+    assert_eq!(info.id, "DgVaoRyAUa_");
+    assert!(!info.formats.is_empty());
+    assert!(info.formats.iter().all(|f| f.url.contains(".mp4")));
+    assert_eq!(info.uploader.as_deref(), Some("Raphael Gomez"));
+    assert!(info.thumbnail.is_some());
+}
+
+fn page_of(posts_json: &str) -> String {
+    format!(
+        r#"<html><head><title>Threads</title></head><body><script type="application/json" data-sjs>{{"require": [["ScheduledServerJS", "handle", null, [{{"__bbox": {{"require": [["RelayPrefetchedStreamCache", "next", [], ["k", {{"__bbox": {{"result": {{"data": {{"media": {posts_json}}}}}}}}}]]]}}}}]]]}}</script></body></html>"#
+    )
+}
+
+/// A post without video must not borrow a neighbour's: the page of a text
+/// reply also embeds related video posts (seen live on /t/DgWlx6bjtZt).
+#[test]
+fn test_a_post_without_video_does_not_borrow_a_neighbours() {
+    let url = "https://www.threads.com/@a/post/TextReply1";
+    let page = page_of(
+        r#"{"pk": "1", "code": "TextReply1", "caption": {"text": "just words"}, "user": {"username": "a"},
+            "related": [{"pk": "2", "code": "OtherVideo", "caption": {"text": "someone else"},
+            "video_versions": [{"type": 101, "id": "101", "url": "https://scontent.cdninstagram.com/o/x.mp4", "width": 720, "height": 1280}]}]}"#,
+    );
+    let f = MockFetcher::new().page(url, &page);
+    assert_eq!(
+        message(video(&f, url).unwrap_err()),
+        "No video could be found in this post"
+    );
+}
+
+/// A carousel's video lives in a child; the title and uploader are the post's.
+#[test]
+fn test_a_carousel_post_gives_the_video_of_its_children() {
+    let url = "https://www.threads.com/@a/post/Carousel1";
+    let page = page_of(
+        r#"{"pk": "1", "code": "Carousel1", "caption": {"text": "two things"}, "user": {"username": "a", "full_name": "A Name"},
+            "carousel_media": [
+              {"pk": "11", "image_versions2": {"candidates": [{"url": "https://scontent.cdninstagram.com/c/pic.jpg", "width": 640, "height": 640}]}},
+              {"pk": "12", "video_versions": [{"type": 101, "id": "101", "url": "https://scontent.cdninstagram.com/c/clip.mp4", "width": 640, "height": 640}],
+               "image_versions2": {"candidates": [{"url": "https://scontent.cdninstagram.com/c/clip.jpg", "width": 640, "height": 640}]}}]}"#,
+    );
+    let f = MockFetcher::new().page(url, &page);
+    let info = video(&f, url).unwrap();
+    assert_eq!(info.id, "Carousel1");
+    assert_eq!(info.title, "two things");
+    assert_eq!(info.uploader.as_deref(), Some("A Name"));
+    assert_eq!(info.formats.len(), 1);
+    assert!(info.formats[0].url.ends_with("clip.mp4"));
+}
+
 /// Recorded: a plain logged-out request gets the login page.
 #[test]
 fn test_the_login_shell_is_reported_as_a_login_requirement() {

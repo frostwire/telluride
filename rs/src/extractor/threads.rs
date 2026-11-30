@@ -3,12 +3,15 @@
 //! yt-dlp has no Threads extractor (checked at its commit da452a5), so this
 //! one is ours, built on the same footing as [`super::instagram`]: Threads is
 //! Meta's, serves the same kind of page, and its post objects carry the same
-//! `video_versions` list. Only an ordinary request is made. A logged-out
-//! client currently gets Threads' "Log in" shell with no post data, and the
-//! only ways past it (browser impersonation, a replayed web session, private
-//! GraphQL document ids) are not something Telluride does, so the usual
-//! outcome is a clear login message. A page that does carry the video is
-//! extracted. See `SITES.md`.
+//! `video_versions` list.
+//!
+//! **No GraphQL call is needed.** Threads puts the post's data in the page
+//! itself (`data-sjs` JSON) when the request carries yt-dlp's standard headers
+//! (`Accept: text/html...`, `Accept-Language`, `Sec-Fetch-Mode`, see
+//! `Request::page`); a bare `Accept: */*` request gets the same markup
+//! without the post, which looked like a login wall. A post that really has no
+//! video (text, image, a reply) reports so, and never borrows the video of a
+//! related post embedded in its page. See `SITES.md`.
 
 use super::instagram::{find_video_media, media_formats, media_thumbnail, page_blobs};
 use super::{Context, Extractor};
@@ -34,11 +37,16 @@ pub fn post_code(url: &Url) -> Option<String> {
     re.captures(&url.to_string()).map(|c| c[1].to_string())
 }
 
-/// The post object a page carries: the one whose `code` is `code` if there is
-/// one, else the first video post.
+/// The post object a page carries for `code`, with the video it shows: the
+/// post's own `video_versions`, or the first video among its `carousel_media`
+/// (copied onto a clone of the post, so the caption and uploader stay the
+/// post's). A page for a post that has no video gives `None` even when it
+/// embeds other people's video posts (replies, related posts): they are not
+/// this post. Only a page that never mentions `code` as a post falls back to
+/// the first video it has, as older pages did not carry the code.
 pub fn video_post(page: &str, code: &str) -> Option<Value> {
     let blobs = page_blobs(page);
-    let mut first = None;
+    let mut first_video = None;
     for blob in &blobs {
         let mut stack = vec![blob];
         let mut visited = 0usize;
@@ -49,15 +57,11 @@ pub fn video_post(page: &str, code: &str) -> Option<Value> {
             }
             match v {
                 Value::Object(m) => {
-                    let has_video = m
-                        .get("video_versions")
-                        .and_then(Value::as_array)
-                        .is_some_and(|a| !a.is_empty());
-                    if has_video {
-                        if str_at(v, &["code"]).as_deref() == Some(code) {
-                            return Some(v.clone());
-                        }
-                        first.get_or_insert(v);
+                    if str_at(v, &["code"]).as_deref() == Some(code) && is_post(m) {
+                        return own_video(v);
+                    }
+                    if has_videos(m.get("video_versions")) {
+                        first_video.get_or_insert(v);
                     } else {
                         stack.extend(m.values().rev());
                     }
@@ -67,7 +71,44 @@ pub fn video_post(page: &str, code: &str) -> Option<Value> {
             }
         }
     }
-    first.cloned().or_else(|| blobs.iter().find_map(|b| find_video_media(b).cloned()))
+    first_video
+        .cloned()
+        .or_else(|| blobs.iter().find_map(|b| find_video_media(b).cloned()))
+}
+
+fn has_videos(v: Option<&Value>) -> bool {
+    v.and_then(Value::as_array).is_some_and(|a| !a.is_empty())
+}
+
+/// An object that is a post, not a mention of its code (a link, a share).
+fn is_post(m: &serde_json::Map<String, Value>) -> bool {
+    ["pk", "caption", "video_versions", "carousel_media"]
+        .iter()
+        .any(|k| m.contains_key(*k))
+}
+
+/// The post itself when it has a video, else a clone carrying its first
+/// carousel video, else `None`.
+fn own_video(post: &Value) -> Option<Value> {
+    if has_videos(post.get("video_versions")) {
+        return Some(post.clone());
+    }
+    let child = post
+        .get("carousel_media")?
+        .as_array()?
+        .iter()
+        .find(|c| has_videos(c.get("video_versions")))?;
+    let mut merged = post.clone();
+    let m = merged.as_object_mut()?;
+    for key in ["video_versions", "video_dash_manifest", "video_duration", "has_audio", "video_codec"] {
+        if let Some(v) = child.get(key) {
+            m.insert(key.to_string(), v.clone());
+        }
+    }
+    if let Some(img) = child.get("image_versions2") {
+        m.insert("image_versions2".to_string(), img.clone());
+    }
+    Some(merged)
 }
 
 /// Threads' logged-out answer: the login page.
@@ -88,7 +129,7 @@ impl Extractor for Threads {
     fn extract(&self, ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
         let code = post_code(url).ok_or_else(|| Error::Unsupported(url.to_string()))?;
         let page_url = url.to_string();
-        let page = get_ok(ctx.fetcher, &Request::get(page_url.clone()))?.text();
+        let page = get_ok(ctx.fetcher, &Request::page(page_url.clone()))?.text();
         let Some(post) = video_post(&page, &code) else {
             return Err(Error::extractor(
                 KEY,

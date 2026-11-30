@@ -5,12 +5,13 @@
 //! the logged-in `media/ID/info` API (needs the `sessionid` cookie), a logged-out
 //! GraphQL call (needs a CSRF/LSD session set up from the home page *and* TLS
 //! impersonation of Chrome, which yt-dlp refuses to attempt without it), and a
-//! plain fetch of the post page whose embedded `data-sjs` JSON may carry the
+//! plain fetch of the post page whose embedded `data-sjs` JSON carries the
 //! media. Telluride has no login and does not impersonate a browser, so only the
-//! last route is ported. Today a plain request gets Instagram's empty app shell,
-//! so the usual outcome is the same "empty media response" error yt-dlp gives
-//! when it has nothing to parse. The parsing of the media object is complete
-//! (formats, DASH manifest, carousels), so a post the page does serve works.
+//! last route is ported. It works for public posts and reels as long as the page
+//! request carries yt-dlp's standard headers (`Request::page`); a bare request
+//! gets Instagram's empty app shell and the usual "empty media response" error.
+//! The parsing of the media object is complete (formats, DASH manifest,
+//! carousels).
 //! See `SITES.md`.
 
 use super::{Context, Extractor};
@@ -299,7 +300,7 @@ impl Extractor for Instagram {
     fn extract(&self, ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
         let code = shortcode(url).ok_or_else(|| Error::Unsupported(url.to_string()))?;
         let post = format!("https://www.instagram.com/p/{code}");
-        let resp = get_ok(ctx.fetcher, &Request::get(post.clone()))?;
+        let resp = get_ok(ctx.fetcher, &Request::page(post.clone()))?;
         if is_login_redirect(&resp.final_url) {
             return Err(Error::extractor(
                 KEY,

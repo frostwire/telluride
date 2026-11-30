@@ -31,6 +31,7 @@ pub fn fixture_bytes(rel: &str) -> Vec<u8> {
 pub struct MockFetcher {
     routes: BTreeMap<String, Response>,
     seen: Mutex<Vec<(Method, String, Vec<u8>)>>,
+    seen_headers: Mutex<Vec<(String, BTreeMap<String, String>)>>,
     fail_network: bool,
 }
 
@@ -110,6 +111,32 @@ impl MockFetcher {
         self
     }
 
+    /// Adds a response header to an already registered route (`Set-Cookie`
+    /// lines are joined with `\n`, as `UreqFetcher` does).
+    pub fn with_header(mut self, url: &str, name: &str, value: &str) -> Self {
+        if let Some(r) = self.routes.get_mut(url) {
+            r.headers
+                .entry(name.to_ascii_lowercase())
+                .and_modify(|old| {
+                    old.push('\n');
+                    old.push_str(value);
+                })
+                .or_insert_with(|| value.to_string());
+        }
+        self
+    }
+
+    /// The headers of every request made to exactly `url`, in order.
+    pub fn request_headers(&self, url: &str) -> Vec<BTreeMap<String, String>> {
+        self.seen_headers
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(u, _)| u == url)
+            .map(|(_, h)| h.clone())
+            .collect()
+    }
+
     /// URLs requested so far, in order.
     pub fn requested(&self) -> Vec<String> {
         self.seen
@@ -127,6 +154,10 @@ impl Fetcher for MockFetcher {
             .lock()
             .unwrap()
             .push((req.method, req.url.clone(), req.body.clone()));
+        self.seen_headers
+            .lock()
+            .unwrap()
+            .push((req.url.clone(), req.headers.clone()));
         if self.fail_network {
             return Err(Error::Network("connection reset by peer".into()));
         }

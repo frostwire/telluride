@@ -381,6 +381,32 @@ pub fn search_regex<'a>(patterns: &[&Regex], text: &'a str) -> Option<&'a str> {
     })
 }
 
+/// Turns the `Set-Cookie` lines of an answer (joined by `\n`, as
+/// `http::UreqFetcher` keeps repeated headers) into the value of a `Cookie`
+/// header: `name=value` pairs only, a later line replacing an earlier one with
+/// the same name, deleted (`=deleted`) and empty cookies left out.
+pub fn cookie_header(set_cookie_lines: &str) -> String {
+    let mut jar: Vec<(&str, &str)> = Vec::new();
+    for line in set_cookie_lines.lines() {
+        let pair = line.split(';').next().unwrap_or("").trim();
+        let Some((name, value)) = pair.split_once('=') else {
+            continue;
+        };
+        let (name, value) = (name.trim(), value.trim());
+        if name.is_empty() || value.is_empty() || value == "deleted" {
+            continue;
+        }
+        match jar.iter_mut().find(|(n, _)| *n == name) {
+            Some(slot) => slot.1 = value,
+            None => jar.push((name, value)),
+        }
+    }
+    jar.iter()
+        .map(|(n, v)| format!("{n}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// Parses `1234`, `1,234`, `1.234.567`-free integers, `12K`, `1.5M`, `2B`.
 pub fn str_to_int(s: &str) -> Option<u64> {
     let t = s.trim().replace([',', ' '], "");

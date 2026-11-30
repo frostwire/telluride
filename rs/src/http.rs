@@ -192,15 +192,20 @@ impl UreqFetcher {
     }
 }
 
+/// Header names lower-cased; a header that appears several times (`Set-Cookie`
+/// above all) keeps every value, joined by `\n`.
 fn header_map(resp: &ureq::http::Response<ureq::Body>) -> BTreeMap<String, String> {
-    resp.headers()
-        .iter()
-        .filter_map(|(k, v)| {
-            v.to_str()
-                .ok()
-                .map(|v| (k.as_str().to_ascii_lowercase(), v.to_string()))
-        })
-        .collect()
+    let mut map: BTreeMap<String, String> = BTreeMap::new();
+    for (k, v) in resp.headers() {
+        let Ok(v) = v.to_str() else { continue };
+        map.entry(k.as_str().to_ascii_lowercase())
+            .and_modify(|old| {
+                old.push('\n');
+                old.push_str(v);
+            })
+            .or_insert_with(|| v.to_string());
+    }
+    map
 }
 
 impl Fetcher for UreqFetcher {

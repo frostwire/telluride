@@ -117,3 +117,20 @@ fn test_search_regex_first_pattern_and_group() {
     assert_eq!(search_regex(&[&a, &b], "x 7"), Some("7"));
     assert_eq!(search_regex(&[&a], "none"), None);
 }
+
+/// `Set-Cookie` lines (newline-joined) become one `Cookie` header value.
+#[test]
+fn test_cookie_header_from_set_cookie_lines() {
+    use telluride::util::cookie_header;
+    assert_eq!(cookie_header(""), "");
+    assert_eq!(cookie_header("a=1; Path=/\nb=2; HttpOnly\n"), "a=1; b=2");
+    // deleted cookies, empty values and nameless fragments are not sent
+    assert_eq!(
+        cookie_header(
+            "keep=1\ngone=deleted; expires=Thu, 01 Jan 1970 00:00:01 GMT\nbad\n=x\nempty="
+        ),
+        "keep=1"
+    );
+    // a later Set-Cookie for the same name replaces the earlier value
+    assert_eq!(cookie_header("a=1\nb=2\na=3"), "a=3; b=2");
+}

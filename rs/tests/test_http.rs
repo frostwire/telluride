@@ -68,6 +68,12 @@ fn handle(mut stream: TcpStream, base: &str) {
             format!("Location: {base}/ok\r\n"),
             String::new(),
         ),
+        "/cookies" => (
+            "200 OK",
+            "Set-Cookie: ss=abc123; Path=/; HttpOnly\r\nSet-Cookie: bs=xyz; expires=Tue, 30 Nov 2027 05:14:38 GMT\r\n"
+                .to_string(),
+            "jar".into(),
+        ),
         "/teapot" => ("418 I'm a teapot", String::new(), "short and stout".into()),
         _ => ("404 Not Found", String::new(), "nope".into()),
     };
@@ -191,4 +197,21 @@ fn test_insecure_constructor_builds() {
         .fetch(&Request::get(format!("{base}/ok")))
         .unwrap();
     assert_eq!(r.status, 200);
+}
+
+/// Repeated headers are kept (joined by a newline), so every `Set-Cookie` of an
+/// answer reaches the extractors, which turn them into a `Cookie` header.
+#[test]
+fn test_repeated_set_cookie_headers_are_all_kept() {
+    let base = serve(1);
+    let r = UreqFetcher::new(false)
+        .fetch(&Request::get(format!("{base}/cookies")))
+        .unwrap();
+    let raw = r.header("set-cookie").unwrap();
+    assert_eq!(raw.lines().count(), 2, "{raw:?}");
+    assert_eq!(
+        telluride::util::cookie_header(raw),
+        "ss=abc123; bs=xyz",
+        "names and values only, attributes dropped"
+    );
 }

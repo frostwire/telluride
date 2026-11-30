@@ -355,6 +355,38 @@ fn test_reddit_unreachable_manifests_keep_the_fallback_format() {
     assert!(i.formats.iter().any(|x| x.format_id == "fallback"));
 }
 
+/// Reddit's API answers 403 without the anonymous session cookie that the
+/// first old.reddit page hands out; the opt-in cookies always go along.
+#[test]
+fn test_reddit_forwards_the_session_cookie_and_the_age_opt_in() {
+    let f = media(
+        MockFetcher::new()
+            .page("https://old.reddit.com/", "<html></html>")
+            .with_header(
+                "https://old.reddit.com/",
+                "set-cookie",
+                "loid=abc123; Path=/; Domain=.reddit.com",
+            )
+            .with_header(
+                "https://old.reddit.com/",
+                "set-cookie",
+                "edgebucket=xyz; Path=/",
+            )
+            .page(POST, &fixture("sites/reddit/post_video.json")),
+        HLS_MASTER,
+        DASH_MPD,
+    );
+    video(&f, "https://www.reddit.com/r/videos/comments/6rrwyj/x/").unwrap();
+    let sent = f.request_headers(POST);
+    let cookie = sent[0].get("Cookie").expect("Cookie header");
+    assert!(
+        cookie.contains("loid=abc123") && cookie.contains("edgebucket=xyz"),
+        "{cookie}"
+    );
+    assert!(cookie.contains("over18=1"), "{cookie}");
+    assert!(cookie.contains("pref_gated_sr_optin"), "{cookie}");
+}
+
 /// Live: the v.redd.it manifests answer a plain client (the post API does not).
 #[test]
 #[ignore = "network"]

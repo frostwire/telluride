@@ -155,11 +155,40 @@ pub struct Stream {
     pub reader: Box<dyn std::io::Read + Send>,
 }
 
-/// GET `url` and require a 2xx answer.
+/// Whether `resp` is Cloudflare's bot check ("Attention Required!", "Just a moment..."), which
+/// only a real browser passes, and not the page that was asked for.
+pub fn is_cloudflare_challenge(resp: &Response) -> bool {
+    if !matches!(resp.status, 403 | 429 | 503) {
+        return false;
+    }
+    if resp
+        .headers
+        .get("cf-mitigated")
+        .is_some_and(|v| v.eq_ignore_ascii_case("challenge"))
+    {
+        return true;
+    }
+    let head = String::from_utf8_lossy(&resp.body[..resp.body.len().min(16 * 1024)]);
+    head.contains("Attention Required! | Cloudflare")
+        || head.contains("cdn-cgi/challenge-platform")
+        || (head.contains("Just a moment...") && head.contains("cloudflare"))
+}
+
+/// GET `url` and require a 2xx answer. A Cloudflare bot check says so, in words, instead of a
+/// bare "HTTP Error 403".
 pub fn get_ok(fetcher: &dyn Fetcher, req: &Request) -> Result<Response> {
     let resp = fetcher.fetch(req)?;
     if (200..300).contains(&resp.status) {
         Ok(resp)
+    } else if is_cloudflare_challenge(&resp) {
+        let host = crate::url::Url::parse(&req.url).map_or_else(|_| "This site".into(), |u| u.host);
+        Err(Error::Extractor {
+            extractor: "Cloudflare",
+            message: format!(
+                "{host} is protected by Cloudflare's bot check, which only a browser passes: \
+                 Telluride cannot open it"
+            ),
+        })
     } else {
         Err(Error::Http {
             status: resp.status,

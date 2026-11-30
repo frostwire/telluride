@@ -16,12 +16,25 @@ use crate::url::percent_decode;
 /// Metadata of one video as compact JSON, or `None` when extraction fails.
 /// The URL may arrive percent-encoded as a whole, like the Python API accepted.
 pub fn query_video_json(fetcher: &dyn Fetcher, page_url: &str) -> Option<String> {
+    query_video_answer(fetcher, page_url).ok()
+}
+
+/// Like [`query_video_json`], but a failure carries its reason: the error as the CLI prints it
+/// (without the `ERROR: ` prefix), so an embedding app can tell the user why nothing was found
+/// ("tik.porn is protected by Cloudflare's bot check ...") instead of showing an empty list.
+///
+/// # Errors
+/// The text of the error that stopped the extraction.
+pub fn query_video_answer(
+    fetcher: &dyn Fetcher,
+    page_url: &str,
+) -> std::result::Result<String, String> {
     let ctx = Context {
         fetcher,
         max_entries: MAX_PLAYLIST_ENTRIES,
     };
-    let info = extract_video(&ctx, &percent_decode(page_url)).ok()?;
-    serde_json::to_string(&info).ok()
+    let info = extract_video(&ctx, &percent_decode(page_url)).map_err(|e| e.to_string())?;
+    serde_json::to_string(&info).map_err(|e| e.to_string())
 }
 
 /// A playlist or channel (at most 50 entries) as compact JSON; failures are

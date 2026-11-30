@@ -4,7 +4,7 @@
 //! package com.frostwire.android.core;
 //! public final class TellurideNative {
 //!     static { System.loadLibrary("telluride_jni"); }
-//!     public static native String queryVideo(String pageUrl);     // JSON or null
+//!     public static native String queryVideo(String pageUrl);     // JSON, error object, or null
 //!     public static native String queryPlaylist(String pageUrl);  // JSON, error object on failure
 //!     public static native String version();
 //!     public static native void init(String cacheDir, long jsMemoryLimitMb);
@@ -48,14 +48,18 @@ fn guarded(
     to_jstring(env, result)
 }
 
-/// `static native String queryVideo(String pageUrl)`
+/// `static native String queryVideo(String pageUrl)`: the video's JSON, or an error object.
 #[no_mangle]
 pub extern "system" fn Java_com_frostwire_android_core_TellurideNative_queryVideo<'l>(
     mut env: JNIEnv<'l>,
     _class: JClass<'l>,
     page_url: JString<'l>,
 ) -> jstring {
-    guarded(&mut env, &page_url, |u| api::query_video_json(fetcher(), u))
+    // A failure answers `{"type":"error","message":...}` (as queryPlaylist does), so the app can
+    // say why nothing was found; null is left for a panic or an unreadable URL.
+    guarded(&mut env, &page_url, |u| {
+        Some(api::query_video_answer(fetcher(), u).unwrap_or_else(|m| api::error_json(&m)))
+    })
 }
 
 /// `static native String queryPlaylist(String pageUrl)`

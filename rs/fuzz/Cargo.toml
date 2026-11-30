@@ -15,6 +15,18 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 [workspace]
 
 [[bin]]
+name = "api_answer"
+path = "fuzz_targets/api_answer.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "app_pipeline"
+path = "fuzz_targets/app_pipeline.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "cli_parse"
 path = "fuzz_targets/cli_parse.rs"
 test = false
@@ -77,6 +89,12 @@ doc = false
 [[bin]]
 name = "site_pages"
 path = "fuzz_targets/site_pages.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "sniff_and_challenge"
+path = "fuzz_targets/sniff_and_challenge.rs"
 test = false
 doc = false
 

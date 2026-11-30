@@ -171,7 +171,10 @@ fn extract_video(ctx: &Context<'_>, url: &Url, id: &str) -> Result<Extracted> {
 
     let mut formats = Vec::new();
     // the real master playlists first, avoiding the duplicate single-resolution ones
-    let hls = stream_list("hls");
+    // both lists are asked for at once, and every master playlist is fetched at the same time
+    let mut lists = crate::util::par_map(&["hls", "mp4"], |kind| stream_list(kind));
+    let mp4 = lists.pop().unwrap_or_default();
+    let hls = lists.pop().unwrap_or_default();
     let masters: Vec<&Value> = hls
         .iter()
         .filter(|v| !v.get("defaultQuality").is_some_and(Value::is_boolean))
@@ -181,14 +184,18 @@ fn extract_video(ctx: &Context<'_>, url: &Url, id: &str) -> Result<Extracted> {
     } else {
         masters
     };
-    for m in masters {
-        if let Some(u) = m.get("videoUrl").and_then(Value::as_str).and_then(url_or_none) {
-            formats.extend(hls_formats_with(ctx.fetcher, &u, Some("hls"), false));
-        }
+    let master_urls: Vec<String> = masters
+        .iter()
+        .filter_map(|m| m.get("videoUrl").and_then(Value::as_str).and_then(url_or_none))
+        .collect();
+    for expanded in crate::util::par_map(&master_urls, |u| {
+        hls_formats_with(ctx.fetcher, u, Some("hls"), false)
+    }) {
+        formats.extend(expanded);
     }
     // The plain MP4 links are often dead (410 Gone) while the HLS renditions work; the core
     // probes them, so they are listed as they come.
-    for def in stream_list("mp4") {
+    for def in mp4 {
         let Some(u) = def.get("videoUrl").and_then(Value::as_str).and_then(url_or_none) else {
             continue;
         };

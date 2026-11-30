@@ -382,20 +382,30 @@ fn js_var_urls(page: &str, seen: &mut HashSet<String>) -> Vec<(String, Option<u3
     out
 }
 
+/// The streams behind a playlist or manifest link, fetched; `None` for a plain file link.
+fn expand(ctx: &Context<'_>, host: &str, url: &str) -> Option<Vec<Format>> {
+    let headers = headers_for(host);
+    let header_refs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    match determine_ext(url).as_deref() {
+        Some("mpd") => Some(dash_formats(ctx.fetcher, url, "dash")),
+        Some("m3u8") => Some(hls_formats_headers(ctx.fetcher, url, Some("hls"), false, &header_refs)),
+        _ => None,
+    }
+}
+
+/// Files `url` into `out` (or `unexpanded`), given what [`expand`] found for it.
 fn add_format(
-    ctx: &Context<'_>,
     host: &str,
     out: &mut Vec<Format>,
     unexpanded: &mut Vec<Format>,
     url: &str,
     height: Option<u32>,
+    expanded: Option<Vec<Format>>,
 ) {
     let headers = headers_for(host);
     let header_refs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    match determine_ext(url).as_deref() {
-        Some("mpd") => out.extend(dash_formats(ctx.fetcher, url, "dash")),
-        Some("m3u8") => {
-            let expanded = hls_formats_headers(ctx.fetcher, url, Some("hls"), false, &header_refs);
+    match expanded {
+        Some(expanded) if determine_ext(url).as_deref() == Some("m3u8") => {
             // A refused master playlist comes back as the bare manifest URL: keep it
             // apart so it never outranks formats we can really download.
             match expanded.as_slice() {
@@ -405,7 +415,8 @@ fn add_format(
                 _ => out.extend(expanded),
             }
         }
-        _ => {
+        Some(expanded) => out.extend(expanded),
+        None => {
             let height = height.or_else(|| {
                 crate::re!(r"(\d+)[pP]?_\d+[kK]")
                     .captures(url)
@@ -481,8 +492,8 @@ fn extract_video(ctx: &Context<'_>, url: &Url, host: &str, id: &str) -> Result<E
     }
 
     let mut upload_date = None;
-    let mut formats = Vec::new();
-    let mut unexpanded = Vec::new();
+    // The links to file, in page order: a `get_media` link is first asked for the links it holds.
+    let mut targets: Vec<(String, Option<u32>)> = Vec::new();
     for (video_url, height) in &video_urls {
         if upload_date.is_none() {
             upload_date = crate::re!(r"/(\d{6})/(\d{2})/")
@@ -495,11 +506,18 @@ fn extract_video(ctx: &Context<'_>, url: &Url, host: &str, id: &str) -> Result<E
                 else {
                     continue;
                 };
-                add_format(ctx, host, &mut formats, &mut unexpanded, &u, media.get("quality").and_then(int_of));
+                targets.push((u, media.get("quality").and_then(int_of)));
             }
             continue;
         }
-        add_format(ctx, host, &mut formats, &mut unexpanded, video_url, *height);
+        targets.push((video_url.clone(), *height));
+    }
+    // Every playlist and manifest is fetched at the same time, not one after another.
+    let expansions = crate::util::par_map(&targets, |(u, _)| expand(ctx, host, u));
+    let mut formats = Vec::new();
+    let mut unexpanded = Vec::new();
+    for ((u, height), expanded) in targets.iter().zip(expansions) {
+        add_format(host, &mut formats, &mut unexpanded, u, *height, expanded);
     }
 
     let model = search_json(&page, crate::re!(r"var\s+MODEL_PROFILE\s*=\s*"));

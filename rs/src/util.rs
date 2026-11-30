@@ -4,6 +4,29 @@
 use regex::Regex;
 use std::borrow::Cow;
 
+/// Most requests an extractor keeps in flight at once.
+pub const MAX_PARALLEL: usize = 8;
+
+/// `f` over `items` on up to [`MAX_PARALLEL`] threads, the answers in the order of `items`.
+/// For the network waits that would otherwise add up one after another (a master playlist per
+/// quality, a manifest per format): on a phone, where each round trip is slow, that is the
+/// difference between one wait and ten.
+pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    if items.len() < 2 {
+        return items.iter().map(&f).collect();
+    }
+    let f = &f;
+    let mut out: Vec<Option<R>> = items.iter().map(|_| None).collect();
+    for (chunk, slots) in items.chunks(MAX_PARALLEL).zip(out.chunks_mut(MAX_PARALLEL)) {
+        std::thread::scope(|scope| {
+            for (item, slot) in chunk.iter().zip(slots.iter_mut()) {
+                scope.spawn(move || *slot = Some(f(item)));
+            }
+        });
+    }
+    out.into_iter().flatten().collect()
+}
+
 /// Cuts `s` to at most `max` characters (on a char boundary) and appends
 /// `...` when something was removed. Use it for any untrusted text that goes
 /// into an error message: a response body can still carry a live token.

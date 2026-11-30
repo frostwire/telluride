@@ -134,3 +134,27 @@ fn test_cookie_header_from_set_cookie_lines() {
     // a later Set-Cookie for the same name replaces the earlier value
     assert_eq!(cookie_header("a=1\nb=2\na=3"), "a=3; b=2");
 }
+
+#[test]
+fn test_par_map_keeps_the_order_of_the_items() {
+    let items: Vec<u32> = (0..20).collect();
+    let doubled = par_map(&items, |n| n * 2);
+    assert_eq!(doubled, (0..20).map(|n| n * 2).collect::<Vec<_>>());
+    assert!(par_map(&Vec::<u32>::new(), |n| *n).is_empty());
+    assert_eq!(par_map(&[7u32], |n| n + 1), vec![8]);
+}
+
+#[test]
+fn test_par_map_waits_for_all_at_once_not_one_after_another() {
+    let items = [0u8; 6];
+    let start = std::time::Instant::now();
+    par_map(&items, |_| {
+        std::thread::sleep(std::time::Duration::from_millis(200))
+    });
+    // six sleeps of 200 ms one after another would take 1.2 s
+    assert!(
+        start.elapsed() < std::time::Duration::from_millis(800),
+        "{:?}",
+        start.elapsed()
+    );
+}

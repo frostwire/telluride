@@ -27,3 +27,8 @@ lto = "fat"
 codegen-units = 1
 panic = "unwind"
 strip = true
+
+# QuickJS is C and solves YouTube's player (about 2.3 s of CPU on a laptop, several times that on a
+# phone): at the size-optimized level above it ran 12% slower. The CLI crate already builds it at 3.
+[profile.release.package.rquickjs-sys]
+opt-level = 3

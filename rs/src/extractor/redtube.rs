@@ -158,7 +158,28 @@ impl Extractor for RedTube {
             } else {
                 vec![media.clone()]
             };
-            for item in &list {
+            // every playlist is fetched at the same time, not one after another
+            let hls_urls: Vec<(usize, String, String)> = list
+                .iter()
+                .enumerate()
+                .filter_map(|(i, item)| {
+                    let u = item
+                        .get("videoUrl")
+                        .and_then(Value::as_str)
+                        .and_then(url_or_none)?;
+                    let kind = item.get("format").and_then(Value::as_str);
+                    (kind == Some("hls") || determine_ext(&u).as_deref() == Some("m3u8"))
+                        .then(|| (i, u, kind.unwrap_or("hls").to_string()))
+                })
+                .collect();
+            let mut expanded: std::collections::BTreeMap<usize, Vec<_>> = hls_urls
+                .iter()
+                .map(|(i, _, _)| *i)
+                .zip(crate::util::par_map(&hls_urls, |(_, u, kind)| {
+                    hls_formats_with(ctx.fetcher, u, Some(kind), false)
+                }))
+                .collect();
+            for (i, item) in list.iter().enumerate() {
                 let Some(u) = item
                     .get("videoUrl")
                     .and_then(Value::as_str)
@@ -166,14 +187,8 @@ impl Extractor for RedTube {
                 else {
                     continue;
                 };
-                let kind = item.get("format").and_then(Value::as_str);
-                if kind == Some("hls") || determine_ext(&u).as_deref() == Some("m3u8") {
-                    formats.extend(hls_formats_with(
-                        ctx.fetcher,
-                        &u,
-                        Some(kind.unwrap_or("hls")),
-                        false,
-                    ));
+                if let Some(found) = expanded.remove(&i) {
+                    formats.extend(found);
                     continue;
                 }
                 let quality = item.get("quality").and_then(|q| match q {

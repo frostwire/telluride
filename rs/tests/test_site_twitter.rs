@@ -349,6 +349,11 @@ fn test_tombstone_unavailable_and_protected_tweets_use_yt_dlps_wording() {
             "Twitter API says: Unknown error",
         ),
         (
+            // what X sends a logged-out viewer for a hidden tweet (2029796145849917575)
+            r#"{"__typename":"TweetTombstone"}"#,
+            "This tweet is not available to logged-out viewers (it may be age-restricted, protected or deleted); X only shows it to a logged-in account",
+        ),
+        (
             r#"{"__typename":"TweetUnavailable","reason":"NsfwLoggedOut"}"#,
             "NSFW tweet requires authentication",
         ),

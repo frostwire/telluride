@@ -332,6 +332,15 @@ fn graphql_to_legacy(data: &Value) -> Result<Map<String, Value>> {
             .unwrap_or_else(|| "Unknown error".into());
         return Err(Error::extractor(KEY, format!("Twitter API says: {cause}")));
     }
+    if typename.as_deref() == Some("TweetTombstone") {
+        // X answers a logged-out viewer with a bare tombstone (no text) for tweets it hides from
+        // them: sensitive media, an age gate, a protected account, or a deleted tweet
+        return Err(Error::extractor(
+            KEY,
+            "This tweet is not available to logged-out viewers (it may be age-restricted, \
+             protected or deleted); X only shows it to a logged-in account",
+        ));
+    }
     if typename.as_deref() == Some("TweetUnavailable") {
         let reason = str_at(&result, &["reason"]);
         return Err(match reason.as_deref() {

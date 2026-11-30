@@ -10,6 +10,8 @@ use telluride::http::Fetcher;
 use telluride::model::{Extracted, Info, Playlist};
 use telluride::url::Url;
 
+const MP4_A: &str = "https://cdn.example.com/videos/201012/17/505835/720P_1500K_505835.mp4?x=1";
+const MP4_B: &str = "https://cdn.example.com/videos/201012/17/505835/vl_240p_240k_505835/Name.mp4";
 const PAGE: &str = "https://www.youporn.com/watch/505835";
 const HLS_LIST: &str = "https://www.youporn.com/media/hls/?s=aaa";
 const MP4_LIST: &str = "https://www.youporn.com/media/mp4/?s=bbb";
@@ -48,6 +50,8 @@ fn bytes(name: &str) -> Vec<u8> {
 
 fn full_mock(page_html: &str) -> MockFetcher {
     MockFetcher::new()
+        .route(MP4_A, 206, "video/mp4", vec![0])
+        .route(MP4_B, 206, "video/mp4", vec![0])
         .page(PAGE, page_html)
         .route(
             HLS_LIST,
@@ -197,6 +201,8 @@ fn test_youporn_scraped_fields_without_ld_json_and_seo_description_removed() {
 #[test]
 fn test_youporn_a_failing_info_endpoint_leaves_the_other_formats() {
     let f = MockFetcher::new()
+        .route(MP4_A, 206, "video/mp4", vec![0])
+        .route(MP4_B, 206, "video/mp4", vec![0])
         .page(PAGE, &fixture("sites/youporn/video.html"))
         .route(
             MP4_LIST,
@@ -207,6 +213,22 @@ fn test_youporn_a_failing_info_endpoint_leaves_the_other_formats() {
     let i = video(&f, PAGE).unwrap();
     assert!(i.formats.iter().all(|x| !x.format_id.starts_with("hls")));
     assert_eq!(i.formats.len(), 2);
+}
+
+/// The CDN answers plain MP4 links with 410 Gone while the HLS renditions work: only what
+/// answers is offered.
+#[test]
+fn test_youporn_dead_plain_links_are_dropped_and_hls_stays() {
+    let f = full_mock(&fixture("sites/youporn/video.html"))
+        .route(MP4_A, 410, "text/plain", b"gone".to_vec())
+        .route(MP4_B, 410, "text/plain", b"gone".to_vec());
+    let i = video(&f, PAGE).unwrap();
+    assert!(!i.formats.is_empty());
+    assert!(i
+        .formats
+        .iter()
+        .all(|x| x.protocol.as_deref() != Some("https")));
+    assert!(i.formats.iter().any(|x| x.format_id.starts_with("hls")));
 }
 
 #[test]

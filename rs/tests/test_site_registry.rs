@@ -48,6 +48,7 @@ const SITE_KEYS: &[&str] = &[
     "PornHub",
     "RedTube",
     "YouPorn",
+    "Tube8",
 ];
 
 #[test]

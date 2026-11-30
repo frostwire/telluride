@@ -261,7 +261,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 251 | vidyard (`vidyard.com`) | `vidyard.py` | 7413 | B | M | m3u8 | **PORTED batch 1: rs/src/extractor/vidyard** |
 | 252 | twitcasting (`twitcasting.tv`) | `twitcasting.py` | 7414 | B | M | m3u8 | login paths exist |
 | 253 | yandexdisk (`yadi.sk`) | `yandexdisk.py` | 7564 | B | S | m3u8 |  |
-| 254 | tube8 (`tube8.com`) | `tube8.py` | 7625 | C | M | - | **skipped:** yt-dlp marks `Tube8IE._WORKING = False` (site broken upstream, last touched in a bulk change) |
+| 254 | tube8 (`tube8.com`) | `tube8.py` | 7625 | C | M | m3u8 | **DONE: rs/src/extractor/tube8** (video; yt-dlp is broken, written against the live page) |
 | 255 | eroprofile (`eroprofile.com`) | `eroprofile.py` | 7664 | A | S | - | login paths exist |
 | 256 | kenh14 (`kenh14.vn`) | `kenh14.py` | 7688 | B | M | m3u8,mpd |  |
 | 257 | boosty (`boosty.to`) | `boosty.py` | 7953 | B | M | m3u8,mpd | login paths exist |

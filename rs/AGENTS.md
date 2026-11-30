@@ -53,3 +53,7 @@ Two scripts do the steps that used to be typed by hand every time:
   after this step.
 
 Both are tested against throwaway repositories in `rs/tests/tools/test_land_scripts.py`.
+
+## Commit titles and changelog lines
+
+Never name an adult site in a commit title (the first line) or in a changelog entry: describe the mechanism or the kind of site ("a site that shares another's media endpoints", "video sites built on common players"). Names belong in code, tests, ledgers and file names.

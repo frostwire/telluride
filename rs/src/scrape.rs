@@ -717,4 +717,5 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://www.redtube.com/38864951",
     "https://www.youporn.com/watch/505835/sex-ed-is-it-safe-to-masturbate-daily/",
     "https://www.youporn.com/category/popular-with-women/popular/",
+    "https://www.tube8.com/porn-video/79004711/",
 ];

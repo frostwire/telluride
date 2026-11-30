@@ -5,7 +5,12 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 rust="${RUST_BIN:-$here/target/release/telluride}"
-py="${PY_TELLURIDE:-python3 $here/../telluride.py}"
+if [ -z "${PY_TELLURIDE:-}" ]; then
+  # the Python implementation lives only in the telluride-build-48 tag now
+  git -C "$here" show telluride-build-48:telluride.py > /tmp/telluride_py48.py
+  PY_TELLURIDE="python3 /tmp/telluride_py48.py"
+fi
+py="$PY_TELLURIDE"
 for url in "$@"; do
   echo "== $url"
   for impl in "rust:$rust" "python:$py"; do

@@ -1,7 +1,7 @@
 # telluride-rs
 
-Rust rewrite of [Telluride](../README.md), FrostWire's video and audio extractor CLI. Same four
-modes, same output contract, no Python.
+[Telluride](../README.md), FrostWire's native video and audio extractor and downloader, in Rust:
+four modes, one small binary, no Python.
 
 ```
 telluride URL            download the best video+audio into the current directory
@@ -21,7 +21,7 @@ cd rs
 cargo test -- --ignored # live network smoke tests
 cargo +nightly fuzz list && cargo +nightly fuzz run url_parse -- -max_total_time=60
 cargo bench 2>&1 | tee bench.txt
-./tools/compare_python.sh URL   # Rust vs the Python Telluride: time, RSS, JSON keys
+./tools/compare_python.sh URL   # Rust vs the last Python build (tag telluride-build-48): time, RSS, JSON keys
 ```
 
 Read `AGENTS.md` for the rules and `../skills/` for the engineering and extractor-sync skills.

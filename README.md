@@ -1,76 +1,101 @@
-# Telluride Cloud Video Downloader.
+# Telluride
 
 ![Telluride Logo](logo/1024X1024-white-telluride-logo.png)
 
-### A portable and easy to use [yt_dlp](https://github.com/yt-dlp/yt-dlp) wrapper by FrostWire.
+### FrostWire's native media extractor and downloader. One small Rust binary, no Python, no yt-dlp at runtime.
+
+Give Telluride the address of a page and it finds the video or audio on it, tells you about it as JSON, or downloads it. FrostWire Desktop runs it as a program, and FrostWire for Android loads it as a library through JNI.
+
+Telluride started as a wrapper around [yt-dlp](https://github.com/yt-dlp/yt-dlp). From build 49 it is a rewrite in Rust with its own extractors and its own downloader. The extractors are ports of yt-dlp's, kept current with its fixes (see [Staying current with yt-dlp](#staying-current-with-yt-dlp)). The old Python implementation is tag [`telluride-build-48`](https://github.com/frostwire/telluride/tree/telluride-build-48).
+
+|  | Python build 48 | Rust build 49 |
+|---|---|---|
+| Binary (macOS arm64) | about 17 MB | about 4 MB |
+| Start-up | an interpreter unpacking itself | instant |
+| YouTube metadata, warm | 1.3 to 1.6 s | 0.4 to 1.0 s |
+| Runtime dependencies | Python, yt-dlp, PyInstaller bundle | none (a JavaScript engine, QuickJS, is built in) |
+
+Measured on macOS arm64. The first YouTube request for a new player version takes about 4 s while it solves the player; the answer is cached on disk.
 
 ## Usage
+
 ```
-Telluride Cloud Video Downloader. Build 30
-Copyright 2020-2024 FrostWire LLC. Licensed under Apache 2.0.
-Python 3.12.1 (v3.12.1:2305ca5144, Dec  7 2023, 17:23:38) [Clang 13.0.0 (clang-1300.0.29.30)]
-sys.version_info(major=3, minor=12, micro=1, releaselevel='final', serial=0)
-CWD=/Users/gubatron/workspace/frostwire/telluride
-
-usage: telluride_macos.arm64 [-h] [--audio-only] [--meta-only] [page_url]
-
-positional arguments:
-  page_url          The URL of the page that hosts the video you need to backup locally
-
-options:
-  -h, --help        show this help message and exit
-  --audio-only, -a  Downloads the video and keeps only a separate audio file usually a .mp3. (requires
-                    ffmpeg installed in the system)
-  --meta-only, -m   Prints a JSON dictionary with all the metadata available on the video file found in the
-                    page_url. Does not download the video file
+telluride URL            download the best video and audio into the current directory
+telluride -a URL         keep only an .mp3 (needs ffmpeg)
+telluride -m URL         print metadata and the format list as JSON, download nothing
+telluride -p URL         print up to 50 playlist or channel entries as JSON
 ```
+
+Other flags: `-h`, and `--no-check-certificate` (insecure, only for use behind a TLS-inspecting proxy; certificates are verified by default).
+
+Merging video and audio, extracting mp3 and fixing up HLS need [ffmpeg](https://ffmpeg.org/) next to the binary or on the `PATH`. Without it, Telluride says so and stops.
+
+The output is a contract with FrostWire (`TellurideParser`, `TellurideJSONResult`), pinned by `rs/tests/test_output_contract.rs`: a banner line `Telluride Cloud Video Downloader. Build N`, JSON for `-m` and `-p`, `ERROR:` lines for failures, and yt-dlp-style progress lines while downloading.
+
+## Supported sites
+
+YouTube (with the challenge solver built in), Facebook, Instagram, Threads, X (Twitter), TikTok, Reddit (`v.redd.it` only, see below), Vimeo, Twitch (clips and VODs), SoundCloud, Bandcamp, Mixcloud, Bluesky, Pinterest, Flickr, Imgur, Rumble, BitChute, Rutube, OK.ru, Streamable, Coub, TED, PeerTube, Internet Archive, Wikimedia Commons, Jamendo, Audius, BandLab, Audioboom, Spreaker, Simplecast, Vocaroo, Vidyard, Vidlii, Medal, XVideos, XNXX, xHamster, Pornhub, RedTube, YouPorn and Eporner. Any other page with a plain video or audio link, an `og:video` tag or a `<video>` element is handled by the generic extractor.
+
+The target is the few hundred sites people actually paste into FrostWire, not all of yt-dlp's thousand. The ranked list and what is still to do is in [`rs/SITES.md`](rs/SITES.md).
+
+Honest limits:
+
+- **Login-gated content** (private posts, protected tweets, age or region locks) fails with yt-dlp's wording; Telluride does not log in.
+- **Reddit post pages** are refused to logged-out clients by Reddit itself; only `v.redd.it` links work.
+- **Dailymotion and Bilibili** are not supported: they work only with browser impersonation, which Telluride does not do.
+- **Dead links are dropped.** Some CDNs refuse plain MP4 links to anything but a browser; Telluride tests the direct links it finds and offers only the ones that answer.
 
 ## Building
 
+You need [Rust](https://rustup.rs/) and a C compiler (QuickJS is built from source).
+
 ```bash
-$ ./configure_update.sh # tries to install (or update) all dependencies
-$ ./build.sh     # runs pylint on the code, pauses, performs binary packaging
+cd rs
+cargo build --release        # target/release/telluride
+cargo build --release --no-default-features   # without the JavaScript engine: smaller, no YouTube
 ```
 
-You should end up with a stand-alone executable for the platform you are on:
+Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x86_64) are built by `.github/workflows/rs-release.yml` when a `telluride-build-N` tag is pushed. The artifacts are named `telluride_linux.<arch>`, `telluride_macos.<arch>` and `telluride.exe`. macOS and Windows binaries from CI are unsigned; FrostWire signs and notarizes them before release.
 
- - telluride.exe (Windows, PyInstaller `--onefile`)
- - telluride_linux.<arch> (Linux, PyInstaller `--onefile`)
- - telluride_macos.<arch> (macOS x86_64 and arm64: a single native file, `launcher.c`, with the signed PyInstaller `--onedir` bundle embedded in it; also zipped as `telluride_macos.<arch>.zip`)
+### Android
 
-macOS does not use `--onefile` because a `--onefile` binary re-extracts
-into a fresh random temp folder on every launch and macOS re-validates
-every Mach-O it loads from that new path (~8s per launch for telluride).
-Instead the signed `--onedir` folder is zipped into a section of a tiny
-native launcher (`macos_launcher.sh`), so `telluride_macos.<arch>` is
-still one file. Its first run unpacks the folder once into
-`~/Library/Caches/com.frostwire.Telluride/<build>-<arch>-<hash>/` (~8s,
-while macOS validates it) and every later run execs it from there in
-~0.15s. A new build unpacks next to the old one, and versions unused for
-a week are removed. Linux/Windows keep `--onefile` since they have no
-such per-file trust check.
+`rs/jni` builds `libtelluride_jni.so`, which FrostWire for Android loads as `com.frostwire.android.core.TellurideNative`. The Android build runs `cargo ndk` for arm64-v8a and x86_64 (NDK 27.2). There is no Python runtime on Android any more.
 
+## Development
 
-## Requirements
- Aside from `bash`,`python3` and `ffmpeg`, the rest should be installed by the `configure.sh` script.
-    
- - `bash`
- - `python3`, `pip`, `pylint`
- - `ffmpeg` (for audio-only downloads. audio is extracted from the downloaded video)
- - `yt_dlp`, `pycryptodome`, `pyinstaller`
- 
-## Signing
+All tests live in `rs/tests/`, separate from `rs/src/`.
 
-See `frostwire-tools/installer_builders/windows/TOKEN_README.md` 
+```bash
+cd rs
+./tools/gates.sh                 # fmt, clippy -D warnings, tests, coverage floor (90%)
+cargo test -- --ignored          # live network smoke tests
+cargo +nightly fuzz list         # 16 fuzz targets
+```
+
+CI runs the gates on every push, a short fuzz run on every push and a longer one nightly, and a weekly drift report against yt-dlp. Read [`rs/AGENTS.md`](rs/AGENTS.md) before changing anything, and [`rs/DEPENDENCIES.md`](rs/DEPENDENCIES.md) before adding a dependency: every one has to earn its place.
+
+New sites start from `rs/src/extractor/example_site.rs`; each extractor is one file that registers itself through `build.rs`.
+
+## Staying current with yt-dlp
+
+Sites change every week, and yt-dlp's maintainers fix their extractors within days. Telluride mirrors those fixes instead of rediscovering them:
+
+- [`rs/PORTED.tsv`](rs/PORTED.tsv) records, for every extractor, the yt-dlp file and commit it was ported from.
+- [`rs/YTDLP_BASELINE`](rs/YTDLP_BASELINE) is the last yt-dlp commit that was read in full.
+- `rs/tools/extractor_sync.py` reports what changed upstream since then, and the weekly workflow `rs-extractor-drift.yml` files it.
+- The skill [`skills/telluride-extractor-sync`](skills/telluride-extractor-sync/SKILL.md) is the procedure: triage each upstream commit, port the fix test-first against a freshly recorded page, advance the ledger. Its first section holds the version last synced.
+
+Telluride is not affiliated with the yt-dlp project. Its extractors are ports of yt-dlp's work, and its YouTube challenge solver is yt-dlp's public-domain [yt-dlp-ejs](https://github.com/yt-dlp/ejs). Thank you to everyone who maintains them.
 
 ## License
+
 ```
-Copyright 2020-2025 FrostWire LLC.
+Copyright 2020-2026 FrostWire LLC.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at
-    
+
     https://www.apache.org/licenses/LICENSE-2.0
 
 Unless required by applicable law or agreed to in writing, software

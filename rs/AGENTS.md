@@ -32,3 +32,7 @@ rs/PORTED.tsv      ledger: our module <-> yt-dlp file and the yt-dlp commit it m
    Co-Authored-By and Claude-Session trailers the session was given.
 10. Record each ported extractor in `PORTED.tsv` (module, yt-dlp file, the yt-dlp commit hash
     you read it at, date).
+
+## Dead links: extractors do not probe, the core does
+
+`rs/src/probe.rs` (`check_info`, called from `app::extract_video`, so the CLI and the JNI library both get it) asks every direct http/https link of a video for one byte and drops the ones the server refuses (4xx except 429). It probes at most the 12 best formats, all at once, each limited to 6 s, and turns an all-dead result into yt-dlp's "Requested format is not available". YouTube is exempt (`probe::EXEMPT`). An extractor lists the links as the page gives them; it must not make its own HEAD/range requests to validate them, and must not drop a link because a CDN refuses non-browser clients. Site tests that go through `extractor::extract` are unaffected; tests through `app::extract_video` or `api::query_video_json` must route the media URLs (206).

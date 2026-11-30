@@ -63,6 +63,8 @@ The report lists, for each ported extractor, the yt-dlp commits that touched its
 6. Advance the ledger: `python3 tools/extractor_sync.py --ytdlp $YTDLP_DIR --advance <rust_module> <commit>` (use the upstream commit you actually mirrored, not necessarily master).
 7. Commit: `[telluride-rs] site: <name>: sync yt-dlp <hash7> (<upstream subject>)`; body says what broke and how you confirmed the fix (live result).
 
+Extractors do not probe links, the core does (`rs/src/probe.rs`, see rs/AGENTS.md): when porting, list the formats as yt-dlp does and do not copy its `_check_formats` calls; a link that answers 403 or 410 to non-browsers is dropped centrally, and an all-dead page reports "Requested format is not available".
+
 If a site now needs a login, PO token, DRM or payment, say so in the extractor error (yt-dlp's wording) and in the ledger notes; do not work around it.
 
 ## 4. A brand new site

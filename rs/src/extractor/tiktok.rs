@@ -10,13 +10,11 @@
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
-use crate::formats::sort::{sort_by_preference, SortSpec, Sortable};
-use crate::formats::FormatExtra;
 use crate::http::{get_ok, Method, Request};
 use crate::model::{Extracted, Format};
 use crate::scrape::{
-    date_from_timestamp, delegate, finish_ordered, json_get, new_info, search_json, str_at,
-    truncate_string, url_or_none,
+    date_from_timestamp, delegate, finish_ordered, json_get, new_info, ranked, search_json,
+    sort_ranked, str_at, truncate_string, url_or_none, Ranked,
 };
 use crate::url::Url;
 use serde_json::Value;
@@ -78,31 +76,6 @@ fn page_url(user: Option<&str>, id: &str) -> String {
 
 /// The resolutions TikTok names, worst to best (yt-dlp's `QUALITIES`).
 const QUALITIES: [&str; 4] = ["360p", "540p", "720p", "1080p"];
-
-fn ranked(format: Format, quality: Option<f64>, preference: Option<f64>) -> Ranked {
-    Ranked {
-        format,
-        extra: FormatExtra {
-            quality,
-            preference,
-            ..FormatExtra::default()
-        },
-    }
-}
-
-struct Ranked {
-    format: Format,
-    extra: FormatExtra,
-}
-
-impl Sortable for Ranked {
-    fn format(&self) -> &Format {
-        &self.format
-    }
-    fn extra(&self) -> Option<&FormatExtra> {
-        Some(&self.extra)
-    }
-}
 
 fn proto_relative(url: &str) -> String {
     match url.strip_prefix("//") {
@@ -260,10 +233,7 @@ fn web_formats(detail: &Value) -> Vec<Format> {
 
     // Filter out broken formats (yt-dlp issue 11034).
     items.retain(|r| Url::parse(&r.format.url).map_or(true, |u| u.host != "www.tiktok.com"));
-    let spec = SortSpec::parse(&["quality", "codec", "size", "br"])
-        .unwrap_or_default();
-    sort_by_preference(&mut items, &spec);
-    items.into_iter().map(|r| r.format).collect()
+    sort_ranked(items, &["quality", "codec", "size", "br"])
 }
 
 fn fetch_post(ctx: &Context<'_>, page: &str) -> Result<(Value, Option<String>)> {

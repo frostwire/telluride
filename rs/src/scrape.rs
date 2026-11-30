@@ -107,6 +107,45 @@ pub fn search_json(text: &str, start: &Regex) -> Option<Value> {
     serde_json::from_str(json).ok()
 }
 
+/// A format with the sort hints yt-dlp keeps beside it (`quality`,
+/// `preference`, ...), for extractors whose order the default sort alone
+/// does not give.
+pub struct Ranked {
+    /// The format.
+    pub format: Format,
+    /// Sort hints.
+    pub extra: crate::formats::FormatExtra,
+}
+
+impl crate::formats::sort::Sortable for Ranked {
+    fn format(&self) -> &Format {
+        &self.format
+    }
+    fn extra(&self) -> Option<&crate::formats::FormatExtra> {
+        Some(&self.extra)
+    }
+}
+
+/// `format` with yt-dlp's `quality` and `preference` set.
+pub fn ranked(format: Format, quality: Option<f64>, preference: Option<f64>) -> Ranked {
+    Ranked {
+        format,
+        extra: crate::formats::FormatExtra {
+            quality,
+            preference,
+            ..crate::formats::FormatExtra::default()
+        },
+    }
+}
+
+/// Sorts worst to best with yt-dlp's order, `fields` being the extractor's
+/// `_format_sort_fields` (tried first).
+pub fn sort_ranked(mut items: Vec<Ranked>, fields: &[&str]) -> Vec<Format> {
+    let spec = crate::formats::sort::SortSpec::parse(fields).unwrap_or_default();
+    crate::formats::sort::sort_by_preference(&mut items, &spec);
+    items.into_iter().map(|r| r.format).collect()
+}
+
 /// yt-dlp's `truncate_string(s, left=n)`: at most `n` characters, the last
 /// three replaced by `...` when `s` is longer.
 pub fn truncate_string(s: &str, left: usize) -> String {

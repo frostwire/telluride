@@ -354,6 +354,20 @@ pub fn json_with_status(fetcher: &dyn Fetcher, req: &Request) -> Result<(u16, Op
     Ok((resp.status, serde_json::from_slice(&resp.body).ok()))
 }
 
+/// GETs `req` and returns the JSON array it answers, or an empty list when the
+/// request fails, answers a non-2xx status or is not an array: the media-list
+/// endpoints of PornHub, RedTube and YouPorn are best-effort (yt-dlp's
+/// `fatal=False`).
+pub fn json_array(fetcher: &dyn Fetcher, req: &Request) -> Vec<Value> {
+    let Ok(resp) = get_ok(fetcher, req) else {
+        return Vec::new();
+    };
+    match serde_json::from_slice::<Value>(&resp.body) {
+        Ok(Value::Array(a)) => a,
+        _ => Vec::new(),
+    }
+}
+
 /// A format from a bare media URL: extension from the URL, protocol from
 /// scheme and extension (`m3u8_native` for `.m3u8`, `http_dash_segments` for
 /// `.mpd`). Codecs stay `unknown` until the caller says otherwise.
@@ -653,4 +667,7 @@ pub const SAMPLE_URLS: &[&str] = &[
     "https://www.threads.com/@zuck/post/CuVZDmnuDzw",
     "https://www.pornhub.com/view_video.php?viewkey=ph5a1b2c3d4e5f6",
     "https://www.pornhub.com/model/test-model/videos",
+    "https://www.redtube.com/38864951",
+    "https://www.youporn.com/watch/505835/sex-ed-is-it-safe-to-masturbate-daily/",
+    "https://www.youporn.com/category/popular-with-women/popular/",
 ];

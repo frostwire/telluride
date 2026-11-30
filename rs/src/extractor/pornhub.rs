@@ -19,8 +19,8 @@ use crate::html;
 use crate::http::{get_ok, std_headers, Fetcher, Request, Response};
 use crate::model::{Entry, Extracted, Format, Info, Playlist};
 use crate::scrape::{
-    clean_html, dash_formats, determine_ext, finish, hls_formats_headers, new_info, search_json,
-    url_or_none,
+    clean_html, dash_formats, determine_ext, finish, hls_formats_headers, json_array, new_info,
+    search_json, url_or_none,
 };
 use crate::url::{percent_encode, Url};
 use crate::util::{cookie_header, html_unescape, unified_date};
@@ -252,16 +252,6 @@ pub fn extract_js_vars(assignments: &str) -> BTreeMap<String, String> {
     vars
 }
 
-fn get_json_list(fetcher: &dyn Fetcher, url: &str, cookies: &str) -> Vec<Value> {
-    let Ok(resp) = get_ok(fetcher, &page_request(url, cookies)) else {
-        return Vec::new();
-    };
-    match serde_json::from_slice::<Value>(&resp.body) {
-        Ok(Value::Array(a)) => a,
-        _ => Vec::new(),
-    }
-}
-
 /// The cookies a later request should carry: the age cookies plus whatever the
 /// page asked the browser to keep (the `ss` session in particular).
 fn session_cookies(resp: &Response, platform: &str) -> String {
@@ -490,7 +480,7 @@ fn extract_video(ctx: &Context<'_>, url: &Url, host: &str, id: &str) -> Result<E
                 .map(|c| format!("{}{}", &c[1], &c[2]));
         }
         if video_url.contains("/video/get_media") {
-            for media in get_json_list(ctx.fetcher, video_url, &cookies) {
+            for media in json_array(ctx.fetcher, &page_request(video_url, &cookies)) {
                 let Some(u) = media.get("videoUrl").and_then(Value::as_str).and_then(url_or_none)
                 else {
                     continue;

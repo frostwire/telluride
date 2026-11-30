@@ -44,9 +44,9 @@ simplecast	https://api.simplecast.com/episodes/b6dc49a2-9404-4853-9aa9-9cfc097be
 Vocaroo	https://vocaroo.com/1de8yA3LNe77	audio	ok		
 Twitter	https://x.com/DavidToons_/status/1578353380363501568	video	ok	guest token + GraphQL; the query id rotates (see the sync skill)	
 TwitterBroadcast	https://x.com/i/broadcasts/1MKgNNXAZdmxL	video	ok		
-Instagram	https://www.instagram.com/reel/Chunk8-jurw/	video	login	logged-out requests get an empty shell	
-Threads	https://www.threads.com/@raphkg/post/DgVaoRyAUa_	video	login	the media loads through a GraphQL call; known gap	
-Threads	https://www.threads.com/@zuck/post/CuVZDmnuDzw	video	login		
+Instagram	https://www.instagram.com/reel/Chunk8-jurw/	video	ok	public post; needs the standard page headers (Request::page)	
+Threads	https://www.threads.com/@raphkg/post/DgVaoRyAUa_	video	ok	public post; needs the standard page headers (Request::page)	
+Threads	https://www.threads.com/@zuck/post/CuVZDmnuDzw	video	ok	public post; needs the standard page headers (Request::page)	
 Reddit	https://www.reddit.com/r/videos/comments/1y7orqf/banned_ad_nbc_banned_this_ad_after_pressure_from/	video	blocked	www.reddit.com answers 403 to logged-out clients (yt-dlp too)	
 Reddit	https://v.redd.it/zv89llsvexdz	video	ok	bare v.redd.it links need no login	
 Facebook	https://www.facebook.com/watch/?v=647537299265662	video	ok		

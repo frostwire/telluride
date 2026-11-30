@@ -14,7 +14,7 @@ playlists), applies the same selection FrostWire applies to the JSON, and checks
 
 Selection mirrors FrostWire's TellurideSearchPerformer.getValidResults (common/, desktop path,
 tellurideDownloads=true) as of FrostWire d30386143 + the HLS commits:
-  * a format without a url is skipped; codecs that are both null (unknown, not "none") are
+  * a format without a url is skipped; codecs that are null (unknown, not "none") are
     judged by the container (video container -> muxed video, audio container -> audio);
   * HLS formats (url has .m3u8 or protocol starts with m3u8) never count as direct files; the
     best one with a video stream is kept for pages with no direct video; mhtml is skipped;
@@ -108,16 +108,22 @@ def no_codec(codec):
 
 
 def infer_unknown_codecs(f):
-    """Plain files with null codecs are judged by their container (FrostWire d30386143)."""
-    if f["vcodec"] is not None or f["acodec"] is not None or f["ext"] is None:
+    """Unknown codecs are judged by the container (FrostWire d30386143 and e87e29c70): both null,
+    or one side "none" and the other null (that side is the stream that is present)."""
+    if f["ext"] is None:
         return
     ext = f["ext"].lower()
-    if ext in VIDEO_CONTAINERS:
+    if f["vcodec"] is None and f["acodec"] is None:
+        if ext in VIDEO_CONTAINERS:
+            f["vcodec"] = "unknown"
+            f["acodec"] = "unknown"
+        elif ext in AUDIO_CONTAINERS:
+            f["vcodec"] = "none"
+            f["acodec"] = "unknown"
+    elif f["vcodec"] == "none" and f["acodec"] is None:
+        f["acodec"] = "unknown"
+    elif f["acodec"] == "none" and f["vcodec"] is None:
         f["vcodec"] = "unknown"
-        f["acodec"] = "unknown"
-    elif ext in AUDIO_CONTAINERS:
-        f["vcodec"] = "none"
-        f["acodec"] = "unknown"
 
 
 def is_hls(f):

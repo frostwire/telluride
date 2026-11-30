@@ -42,11 +42,15 @@ class SelectionTest(unittest.TestCase):
         r = hc.select_results({"formats": [fmt(ext="mp3", url="https://c/a.mp3", vcodec=None, acodec=None)]})
         self.assertEqual(kinds(r), ["audio"])
 
-    def test_one_side_none_and_the_other_unknown_is_dropped_like_frostwire_does(self):
-        # Audius, Vocaroo, Coub: vcodec "none" with acodec null. FrostWire only infers when BOTH are
-        # null, so it shows nothing. The health check reports that until FrostWire is fixed.
-        r = hc.select_results({"formats": [fmt(ext="mp3", vcodec="none", acodec=None)]})
-        self.assertEqual(r, [])
+    def test_one_side_none_and_the_other_unknown_is_still_offered_like_frostwire_does(self):
+        # Audius, Vocaroo, Coub: vcodec "none" with acodec null is an audio file, and the reverse
+        # a video-only file (FrostWire e87e29c70)
+        audio = hc.select_results({"formats": [fmt(ext="mp3", vcodec="none", acodec=None)]})
+        self.assertEqual(kinds(audio), ["audio"])
+        video = hc.select_results(
+            {"formats": [fmt(ext="mp4", url="https://c/v.mp4", vcodec=None, acodec="none", height=720, width=1280)]}
+        )
+        self.assertEqual(kinds(video), ["video"])
 
     def test_hls_is_never_a_direct_file_and_hls_only_pages_are_telluride_downloads(self):
         hls = fmt(format_id="hls-1080", url="https://c/master.m3u8", protocol="m3u8_native",
@@ -193,7 +197,7 @@ class UrlListTest(unittest.TestCase):
         rows = hc.load_rows(URLS)
         self.assertGreater(len(rows), 40)
         self.assertEqual({r["kind"] for r in rows}, {"video", "playlist", "audio"})
-        self.assertTrue({"ok", "login", "blocked", "blocked-ci"} <= {r["expect"] for r in rows})
+        self.assertTrue({"ok", "blocked", "blocked-ci"} <= {r["expect"] for r in rows})
         for r in rows:
             self.assertTrue(r["url"].startswith("http"), r)
 

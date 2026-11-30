@@ -64,3 +64,5 @@ Fuzz targets are built (`cargo +nightly fuzz build`) in CI on every push and run
 ## Commit trailers
 
 End every commit message with the attribution lines given by the session (Co-Authored-By and Claude-Session).
+
+- **Commit titles and changelog lines never name adult sites** (maintainer rule, 2026-11-30): describe the kind or the mechanism ("a site that shares another's media endpoints", "video sites built on common player engines"). Names stay fine in code, tests, ledgers and file names; mainstream sites (YouTube, Instagram, X...) may be named. Check the title and every changelog line before committing; rewriting a pushed title needs the maintainer's OK for the force-push.

@@ -79,8 +79,11 @@ jobs:
         run: |
           bin="dist/${{ matrix.asset }}"
           chmod +x "$bin"
-          "$bin" --help | grep -q 'usage: telluride'
-          "$bin" 2>&1 | grep -E 'Build [0-9]+'
+          # Capture first: `grep -q` closing the pipe early would kill the binary under pipefail.
+          help_text="$("$bin" --help)"
+          grep -q 'usage: telluride' <<<"$help_text"
+          banner="$("$bin" 2>&1)"
+          grep -E 'Build [0-9]+' <<<"$banner"
           "$bin" -m https://example.com/clip.mp4 | tee meta.txt
           sed -n '/{/,$p' meta.txt | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["formats"][0]["url"].endswith("clip.mp4")'
       - name: Size report
@@ -113,7 +116,9 @@ jobs:
           tool: cargo-ndk
       - name: Build both ABIs (JNI crate, panic=unwind)
         run: |
-          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME}"
+          # NDK 27.2 is the version the crate is tested with; the runner's newest NDK breaks bindgen.
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
+          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/27.2.12479018"
           cargo ndk -t arm64-v8a -t x86_64 -P 24 -o jniLibs build --release --locked
           find jniLibs -name '*.so' -exec ls -l {} \;
       - name: Pack in the Android jniLibs layout

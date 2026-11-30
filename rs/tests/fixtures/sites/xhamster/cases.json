@@ -1,0 +1,24 @@
+{
+ "fallback_hex": "02697a000042bb77cad7fbc114662c04f460f38734702ccbe67c407edbdfa3cc9baed3389d43f4fe4fbf68695b89bbc36a0789bd95ed80ed",
+ "hex": {
+  "av1_1080": "052a000000ad4a1a4d3e3bb53a3869a05f7a98400fba1cd4dff6687f15d03140831c37716c5f6a74dd58527cde9b2d73083492cdeb2d5da663",
+  "h264_144": "0305000000bd348677b4d5cfebe26bad25ed1de71d958df5cb9339595e710719660506633e159c40a79fc6e50104dc32c68e79",
+  "h264_240_m3u8": "07b3ffffffc9dfcbcc5f76744725943c4626875b2a45d6811470f366dabf8312cf573818833ef2cd2585f97d775a66",
+  "h264_360": "06ff933577413f5f735b0ba430767ed14305fbd33e7ee3a519cdec0f27101f3614d64d64ea6315573802707e5b04efc73016c3",
+  "h264_480": "04006cca88114fc86f52f9f210a01bdea15708cab463e5090d5bda5a4f8814b4a2243385ac5bc980b474b586b358570b0bb331c8853452a9",
+  "h264_720": "017929edffec6722cd8bcdc56ec16b8a2bc31bbc27b15b4720386bdfff884efde1dfe4c7e01958c1efa83bef0f28066f1c79a64b104d7aff54c7433b85fd761c85a3817297f562a5d30f181db3dc2bd02dd2892667791352",
+  "h264_720_fallback": "02b168de3a9dd9427b1c4d58d9eb08b25a531d93ba05f1132942c358cf984a6c8e5ed8d41f8b94167223f0f65d082cfc3f050486d88af227e2dfd91e03fc7ea0473c5ced365cc6d445712d",
+  "hls_url": "0315cd5b0735a74d72ed933fe2adaca325dd5ccc604347c6e17604cd595b59386ee01d7bce5ee2377a6299b9c9dff09e1d887a6792600877ccc0"
+ },
+ "plain": {
+  "av1_1080": "https://mp4.cdn.example.test/key=k1080/1080p.av1.mp4",
+  "h264_144": "https://mp4.cdn.example.test/key=k144/144p.mp4",
+  "h264_240_m3u8": "https://hls.cdn.example.test/v/1/240p.m3u8",
+  "h264_360": "https://mp4.cdn.example.test/key=k360/360p.mp4",
+  "h264_480": "https://mp4.cdn.example.test/key=k480/480p.h264.mp4",
+  "h264_720": "https://mp4.cdn.example.test/key=k720,end=1999999999/data=203.0.113.7/720p.h264.mp4",
+  "h264_720_fallback": "https://mp4b.cdn.example.test/key=k720b/data=203.0.113.7/720p.h264.mp4",
+  "hls_fallback_path": "media=hls4/multi=256x144:144p,426x240:240p/token=b2",
+  "hls_url": "https://hls.cdn.example.test/v/1/master.m3u8?token=a1"
+ }
+}

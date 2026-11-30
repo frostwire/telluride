@@ -106,7 +106,7 @@ Batch 1 (in `rs/PORTED.tsv`) is marked in the Notes column of the table as it la
 | 96 | usatoday (`usatoday.com`) | `usatoday.py` | 649 | A | S | - |  |
 | 97 | elpais (`elpais.com`) | `elpais.py` | 667 | B | S | - |  |
 | 98 | amazonminitv (`amazon.in`) | `amazonminitv.py` | 674 | B | M | m3u8,mpd |  |
-| 99 | xhamster (`xhamster.com`) | `xhamster.py` | 680 | C | L | m3u8 | adult site, deprioritized |
+| 99 | xhamster (`xhamster.com`) | `xhamster.py` | 680 | C | L | m3u8 | requested by the maintainer; **PORTED batch 3: rs/src/extractor/xhamster** |
 | 100 | cbsnews (`cbsnews.com`) | `cbsnews.py` | 682 | B | M | m3u8 |  |
 | 101 | stripchat (`stripchat.com`) | `stripchat.py` | 693 | D | S | m3u8 |  |
 | 102 | lemonde (`lemonde.fr`) | `lemonde.py` | 696 | A | S | - |  |
@@ -661,4 +661,4 @@ Checked and not ported in batch 2 (reproduced with Python yt-dlp where noted):
 
 ## Batch 3 (2026-11-29, maintainer request)
 
-xvideos (+ `#quickies`), xnxx: `rs/src/extractor/xvideos`, `rs/src/extractor/xnxx` (shared player parsing in `scrape::js_call_arg`). xnxx is not in the ranked table: it is a sibling of xvideos in yt-dlp (`xnxx.py`, Tranco top 1000).
+xvideos (+ `#quickies`), xnxx, xhamster (+ embeds): `rs/src/extractor/xvideos`, `xnxx`, `xhamster` (xvideos and xnxx share the player parsing in `scrape::js_call_arg`; xhamster's URL cipher is cross-checked against yt-dlp by `tools/gen_xhamster_fixture.py`). xnxx is not in the ranked table: it is a sibling of xvideos in yt-dlp (`xnxx.py`, Tranco top 1000).

@@ -10,6 +10,7 @@ build 49 - UNRELEASED
  - fix:OK.ru no longer lists an RTMP link, which nothing could download
  - fix:Audius tries the next of its servers when the first one is down, instead of failing every link
  - fix:a link with percent-escapes in it (?q=a%26b, %20) is looked up as written; only a link that is entirely percent-encoded is decoded first
+ - fix:a download size just under a unit boundary (for example 1 EiB minus a few KiB) is shown in the smaller unit, so FrostWire's progress parser always understands the line (found by the nightly fuzz run)
  - update:releases are built, smoke-tested and (macOS) signed in CI into one draft release, with Windows signed from the token machine (tools/release.sh)
 
 build 48 - oct/28/2026

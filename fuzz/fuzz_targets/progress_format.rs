@@ -56,7 +56,9 @@ fuzz_target!(|data: &[u8]| {
     let _ = (format_bytes(speed), format_eta(snap.eta), format_seconds(snap.eta));
     let _ = (format_percent(Some(speed)), format_speed(Some(speed)));
 
-    let known = snap.total.is_some_and(|t| (1024..(PIB6 as u64)).contains(&t))
+    // Compare as f64, the type the formatter converts to: a u64 just below 1 EiB rounds UP to
+    // exactly 1 EiB there and is printed as `1.00EiB`, which FrostWire's regex does not know.
+    let known = snap.total.is_some_and(|t| (1024.0..PIB6).contains(&(t as f64)))
         && snap.speed.is_some_and(|s| s.is_finite() && (1024.0..PIB6).contains(&s))
         && snap.eta.is_some_and(|e| e < 100 * 3600);
     if known {

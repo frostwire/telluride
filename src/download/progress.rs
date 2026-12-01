@@ -64,11 +64,13 @@ pub fn format_bytes(num: f64) -> String {
     if !num.is_finite() || num < 0.0 {
         return "N/A".to_string();
     }
-    let exponent = if num == 0.0 {
-        0
-    } else {
-        ((num.ln() / 1024f64.ln()) as i64).clamp(0, 8) as usize
-    };
+    // The largest unit that does not exceed the value, found by comparison: the logarithm that
+    // yt-dlp uses is a hair short of the integer for values just under a power of 1024, which
+    // printed `1.00EiB` for a size just below 1 EiB (a unit FrostWire's parser does not know).
+    let mut exponent = 0usize;
+    while exponent < 8 && num >= 1024f64.powi(exponent as i32 + 1) {
+        exponent += 1;
+    }
     format!(
         "{:.2}{}B",
         num / 1024f64.powi(exponent as i32),

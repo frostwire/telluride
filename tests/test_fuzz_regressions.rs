@@ -259,3 +259,83 @@ fn test_site_pages_regressions() {
         eprintln!("replayed {name}");
     }
 }
+
+/// Same assertions as `fuzz/fuzz_targets/progress_format.rs`: the formatters never panic, and a
+/// line whose numbers are in the range printed with K..P units parses with FrostWire's regex.
+fn replay_progress_format(data: &[u8]) {
+    use telluride::download::progress::*;
+    let regex = regex::Regex::new(concat!(
+        "(?is)",
+        r"(?<percentage>\d{1,3}\.\d{1,3})",
+        r"\% of .*?",
+        r"(?<size>\d+\.\d{1,3})",
+        r"(?<unitSize>[KMGTP]iB) at.*?",
+        r"(?<rate>\d+\.\d{1,3})",
+        r"(?<unitRate>[KMGTP]iB/s) ETA ",
+        r"(?<eta>\d{1,3}\:\d{1,3})",
+    ))
+    .unwrap();
+    let mut d = data;
+    let mut take = || {
+        let n = d.len().min(8);
+        let mut b = [0u8; 8];
+        b[..n].copy_from_slice(&d[..n]);
+        d = &d[n..];
+        u64::from_le_bytes(b)
+    };
+    let (downloaded, total) = (take(), take());
+    let speed = f64::from_bits(take());
+    let (eta, flags) = (take(), take());
+    let snap = Snapshot {
+        downloaded,
+        total: (flags & 1 == 0).then_some(total),
+        total_estimate: (flags & 2 == 0).then_some(total),
+        speed: (flags & 4 == 0).then_some(speed),
+        eta: (flags & 8 == 0).then_some(eta),
+        elapsed: (flags & 16 == 0).then_some(eta),
+        fragment: (flags & 32 == 0).then_some((downloaded, (flags & 64 == 0).then_some(total))),
+    };
+    let line = render_downloading(&snap);
+    assert!(line.starts_with("[download] "));
+    let _ = render_finished(total, speed);
+    let pib6 = 1_152_921_504_606_846_976.0_f64;
+    let known = snap
+        .total
+        .is_some_and(|t| (1024.0..pib6).contains(&(t as f64)))
+        && snap
+            .speed
+            .is_some_and(|s| s.is_finite() && (1024.0..pib6).contains(&s))
+        && snap.eta.is_some_and(|e| e < 100 * 3600);
+    if known {
+        assert!(regex.is_match(&line), "{line}");
+    }
+}
+
+#[test]
+fn test_progress_format_regressions() {
+    let all = inputs("progress_format");
+    assert!(!all.is_empty());
+    for (name, data) in all {
+        replay_progress_format(&data);
+        eprintln!("ok {name}");
+    }
+}
+
+/// The fuzz crash of 2026-11-30: a size just below 1 EiB was printed as `1.00EiB` because the
+/// unit came from a logarithm that rounds up to exactly 6.0; FrostWire's regex has no E unit. The
+/// unit is now chosen by comparison, so the value stays in PiB, and exact powers still roll over.
+#[test]
+fn test_a_size_just_below_a_unit_boundary_stays_in_the_smaller_unit() {
+    use telluride::download::progress::format_bytes;
+    assert_eq!(
+        format_bytes(1_152_921_504_606_845_953u64 as f64),
+        "1024.00PiB"
+    );
+    for k in 1..=6 {
+        let boundary = 1024f64.powi(k);
+        let below = format_bytes(boundary - boundary * 1e-15 - 1.0);
+        let at = format_bytes(boundary);
+        assert!(!below.starts_with("1.00"), "{k}: {below}");
+        assert!(at.starts_with("1.00"), "{k}: {at}");
+    }
+}

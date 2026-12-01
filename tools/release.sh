@@ -301,7 +301,8 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
   fi
   ssh "$WEBSITE_HOST" "cd $WEBSITE_CHECKOUT && git fetch -q origin && git merge --ff-only origin/master | tail -1"
   for i in 1 2 3; do
-    curl -fsS https://www.frostwire.com/downloads | grep -q "Build $BUILD from release" && { ok=1; break; }
+    # to a file first: grep -q closing the pipe early makes curl fail under pipefail
+    curl -fsS https://www.frostwire.com/downloads -o "$W/downloads.html" && grep -q "Build $BUILD from release" "$W/downloads.html" && { ok=1; break; }
     sleep 3
   done
   [ "$ok" = 1 ] || die "frostwire.com/downloads does not show build $BUILD yet: check the server checkout"

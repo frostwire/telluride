@@ -28,8 +28,10 @@ public final class JniSmokeTest {
         String decoded = TellurideNative.queryVideo("https%3A%2F%2Fcdn.example.com%2Fa%2Fclip.mp4");
         check(decoded != null && decoded.contains("clip.mp4"), "queryVideo decodes a percent-encoded URL");
 
-        // Failure paths: null for video, error object for playlist, never an exception or a crash.
-        check(TellurideNative.queryVideo("not a url") == null, "queryVideo(garbage) is null");
+        // Failure paths: an error object for a link that finds nothing, null only for a null argument,
+        // never an exception or a crash.
+        String video = TellurideNative.queryVideo("not a url");
+        check(video != null && video.contains("\"type\":\"error\""), "queryVideo(garbage) is an error object");
         check(TellurideNative.queryVideo(null) == null, "queryVideo(null) is null");
         String playlist = TellurideNative.queryPlaylist("not a url");
         check(playlist != null && playlist.contains("\"type\":\"error\""), "queryPlaylist(garbage) is an error object");

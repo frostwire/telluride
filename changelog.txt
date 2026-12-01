@@ -1,3 +1,12 @@
+build 49 - UNRELEASED
+ - Telluride is rewritten in Rust: one native program of about 4 MB instead of 17 MB, no Python, no yt-dlp at runtime, certificates checked by default; the extractors are ports of yt-dlp's, with their upstream commit recorded in docs/PORTED.tsv
+ - understands Facebook, Instagram, Threads, X, TikTok, Reddit (v.redd.it), Twitch, Bluesky, Pinterest, Rumble, Rutube, OK.ru, Bandcamp, Mixcloud, Audius, BandLab, PeerTube instances and many more, with a generic fallback for any page that has a plain media link, og:video or a video element
+ - downloads HLS and DASH streams itself (progress, resume, merge with ffmpeg) and tests the direct links it finds, offering only those the site answers
+ - fix:a bot-check page (Cloudflare) is reported as such, with the site name, instead of "nothing found"; the Android library answers with the reason as an error object
+ - update:independent requests of a page run in parallel and the SoundCloud client id is kept on disk, so slow sites answer sooner; the YouTube player solver is warmed up in the background on Android
+ - update:also published as a library on crates.io (telluride-rs), with a documented API, runnable examples and an architecture guide; the repository is a classic Cargo project (Cargo.toml and src/ at the top level)
+ - update:releases are built, smoke-tested and (macOS) signed in CI into one draft release, with Windows signed from the token machine (tools/release.sh)
+
 build 48 - oct/28/2026
  - yt-dlp 2026.8.19 -> 2026.10.26
  - pip 26.2.1 -> 26.2.2

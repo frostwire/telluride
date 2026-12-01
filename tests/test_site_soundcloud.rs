@@ -388,8 +388,10 @@ fn test_soundcloud_user_page_failures_and_endpoints() {
 }
 
 /// A fetcher that, like the real network, lets answers be kept on disk between runs.
+#[cfg(feature = "js")]
 struct Persisting<'a>(&'a MockFetcher);
 
+#[cfg(feature = "js")]
 impl telluride::http::Fetcher for Persisting<'_> {
     fn fetch(
         &self,
@@ -410,6 +412,7 @@ impl telluride::http::Fetcher for Persisting<'_> {
     }
 }
 
+#[cfg(feature = "js")]
 fn scrapes(f: &MockFetcher) -> usize {
     f.requested()
         .iter()
@@ -417,6 +420,7 @@ fn scrapes(f: &MockFetcher) -> usize {
         .count()
 }
 
+#[cfg(feature = "js")]
 #[test]
 fn test_soundcloud_keeps_the_client_id_between_runs_and_replaces_a_refused_one() {
     let dir = std::env::temp_dir().join(format!("telluride-sc-{}", std::process::id()));

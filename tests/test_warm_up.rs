@@ -1,4 +1,5 @@
 //! `api::warm_up`: with nothing to reach it must answer None and never panic.
+#![cfg(feature = "js")]
 
 mod common;
 use common::MockFetcher;

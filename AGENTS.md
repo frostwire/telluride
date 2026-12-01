@@ -23,7 +23,7 @@ docs/PORTED.tsv      ledger: our module <-> yt-dlp file and the yt-dlp commit it
    with recorded fixtures; live tests are `#[ignore]`.
 4. Extractors register themselves: export `pub static EXTRACTOR: <Type> = <Type>;` in
    `src/extractor/<name>.rs`. Never edit a shared list. `suitable()` must be offline, cheap,
-   and disjoint from the other extractors' (see `test_registry.rs`).
+   and disjoint from the other extractors' (see `tests/test_site_registry.rs`).
 5. New dependency => justify it in `docs/DEPENDENCIES.md` with the size delta (`cargo bloat`).
 6. Parsers of untrusted bytes get a fuzz target and every crash a replayed regression test.
 7. Output contract (`tests/test_output_contract.rs`) is FrostWire's API. Do not change it.

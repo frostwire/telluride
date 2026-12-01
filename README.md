@@ -2,6 +2,11 @@
 
 ![Telluride Logo](logo/1024X1024-white-telluride-logo.png)
 
+[![crates.io](https://img.shields.io/crates/v/telluride-rs.svg)](https://crates.io/crates/telluride-rs)
+[![docs.rs](https://img.shields.io/docsrs/telluride-rs)](https://docs.rs/telluride-rs)
+[![CI](https://github.com/frostwire/telluride/actions/workflows/rs-ci.yml/badge.svg)](https://github.com/frostwire/telluride/actions/workflows/rs-ci.yml)
+[![License](https://img.shields.io/crates/l/telluride-rs.svg)](LICENSE)
+
 ### FrostWire's native media extractor and downloader. One small Rust binary, no Python, no yt-dlp at runtime.
 
 Give Telluride the address of a page and it finds the video or audio on it, tells you about it as JSON, or downloads it. FrostWire Desktop runs it as a program, and FrostWire for Android loads it as a library through JNI.
@@ -16,6 +21,54 @@ Telluride started as a wrapper around [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 | Runtime dependencies | Python, yt-dlp, PyInstaller bundle | none (a JavaScript engine, QuickJS, is built in) |
 
 Measured on macOS arm64. The first YouTube request for a new player version takes about 4 s while it solves the player; the answer is cached on disk.
+
+## Install
+
+```bash
+cargo install telluride-rs        # installs the `telluride` command
+```
+
+or download a binary for Linux, macOS or Windows from the [releases](https://github.com/frostwire/telluride/releases).
+
+## Use it as a library
+
+The package is `telluride-rs`; the library is imported as `telluride`.
+
+```toml
+[dependencies]
+telluride-rs = "49"
+```
+
+```rust,no_run
+use telluride::{api, http::UreqFetcher};
+
+fn main() {
+    let fetcher = UreqFetcher::new(false);
+    match api::query_video_json(&fetcher, "https://www.youtube.com/watch?v=aqz-KE-bpKQ") {
+        Some(json) => println!("{json}"),
+        None => eprintln!("nothing found"),
+    }
+}
+```
+
+For typed results call `telluride::app::extract_video` and read `Info` (title, thumbnail, duration and every format, worst to best). Every byte of network traffic goes through one trait, `http::Fetcher`, so you can run the whole pipeline over canned pages in your own tests.
+
+The full manual is on [docs.rs/telluride-rs](https://docs.rs/telluride-rs); [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) explains how the pieces fit. Runnable examples live in [`examples/`](examples):
+
+| Example | Shows | Network |
+|---|---|---|
+| `custom_fetcher` | the whole pipeline over an in-memory `Fetcher` (a tutorial) | no |
+| `pick_format` | sorting and choosing formats yt-dlp style | no |
+| `parse_url` | the `url` module and which extractor claims a URL | no |
+| `extract_info` | extract any URL to typed `Info` | yes |
+| `list_playlist` | list up to 50 entries of a playlist or channel | yes |
+
+```bash
+cargo run --example custom_fetcher
+cargo run --example extract_info -- https://vimeo.com/76979871
+```
+
+Versions follow Telluride's build numbers (`49.0.0` is build 49): the command line output is a stable contract with FrostWire, the Rust API may change between builds. The minimum supported Rust version is 1.85. The `js` feature (on by default) embeds QuickJS to run YouTube's challenge solver; `--no-default-features` builds without it.
 
 ## Usage
 
@@ -72,7 +125,9 @@ cargo +nightly fuzz list         # 16 fuzz targets
 
 CI runs the gates on every push, a short fuzz run on every push and a longer one nightly, and a weekly drift report against yt-dlp. Read [`AGENTS.md`](AGENTS.md) before changing anything, and [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) before adding a dependency: every one has to earn its place.
 
-New sites start from `src/extractor/example_site.rs`; each extractor is one file that registers itself through `build.rs`.
+The daily extractor health check is described in [`docs/HEALTH.md`](docs/HEALTH.md).
+
+New sites start from `src/extractor/example_site.rs` and the tutorial in the `extractor` module docs; each extractor is one file that registers itself through `build.rs`.
 
 ## Staying current with yt-dlp
 

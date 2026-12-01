@@ -493,14 +493,19 @@ def markdown(reports):
     return "\n".join(lines) + "\n"
 
 
+URL_RE = re.compile(r"https?://\S+")
+
+
 def failures_markdown(reports, date=""):
     """The body of the GitHub issue: only the rows that FAIL, each with what is wrong."""
     bad = [r for r in reports if r["verdict"] == "FAIL"]
     lines = [f"Extractor health check {date}: **{len(bad)}** of {len(reports)} rows fail.", ""]
     for r in bad:
-        lines.append(f"- **{r['extractor_key']}** ({r['kind']}) {r['url']}")
+        # Never put media URLs in a public issue: they can read as promoting copyright
+        # infringement. The key and the problem are enough; the URL is in health/urls.tsv.
+        lines.append(f"- **{r['extractor_key']}** ({r['kind']})")
         for problem in r["problems"][:4]:
-            lines.append(f"  - {problem}")
+            lines.append(f"  - {URL_RE.sub('<url>', problem)}")
     lines += [
         "",
         "Run locally: `cd rs && cargo build --release && python3 tools/health_check.py --only <Key>`.",

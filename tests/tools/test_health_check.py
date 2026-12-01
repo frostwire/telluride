@@ -222,6 +222,15 @@ class UrlListTest(unittest.TestCase):
         self.assertNotIn("Reddit", body)
         self.assertNotIn("Good", body)
 
+    def test_the_issue_body_never_contains_media_urls(self):
+        body = hc.failures_markdown(
+            [{"extractor_key": "X", "kind": "video", "url": "https://x.example/watch?v=1", "verdict": "FAIL",
+              "problems": ["extraction failed: HTTP Error 404: https://x.example/watch?v=1"]}],
+            "2026-12-01",
+        )
+        self.assertNotIn("x.example", body)
+        self.assertIn("HTTP Error 404: <url>", body)
+
     def test_markdown_counts_verdicts(self):
         md = hc.markdown([{"extractor_key": "A", "kind": "video", "expect": "ok", "verdict": "PASS",
                            "shown": [], "problems": []},

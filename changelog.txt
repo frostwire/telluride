@@ -12,6 +12,7 @@ build 49 - UNRELEASED
  - fix:a link with percent-escapes in it (?q=a%26b, %20) is looked up as written; only a link that is entirely percent-encoded is decoded first
  - fix:a download size just under a unit boundary (for example 1 EiB minus a few KiB) is shown in the smaller unit, so FrostWire's progress parser always understands the line (found by the nightly fuzz run)
  - update:releases are built, smoke-tested and (macOS) signed in CI into one draft release, with Windows signed from the token machine (tools/release.sh)
+ - update:README explains step by step how to use the library in an Android app and from a desktop Java program (the command line program is recommended there); tools/build_jni.sh and a manual workflow build the JNI library for desktop JVMs on every OS, without shipping it with releases
 
 build 48 - oct/28/2026
  - yt-dlp 2026.8.19 -> 2026.10.26

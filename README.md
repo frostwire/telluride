@@ -111,7 +111,62 @@ Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x
 
 ### Android
 
-`jni` builds `libtelluride_jni.so`, which FrostWire for Android loads as `com.frostwire.android.core.TellurideNative`. The Android build runs `cargo ndk` for arm64-v8a and x86_64 (NDK 27.2). There is no Python runtime on Android any more.
+`jni/` builds `libtelluride_jni.so`, the library FrostWire for Android loads. There is no Python runtime on Android any more. To use telluride-rs in your own Android app:
+
+1. **Get the library.** Either download `libtelluride-android.zip` from a release (it holds `arm64-v8a/libtelluride_jni.so` and `x86_64/libtelluride_jni.so`, built with NDK 27.2 and `minSdk 24`), or build it yourself:
+
+   ```bash
+   rustup target add aarch64-linux-android x86_64-linux-android
+   cargo install cargo-ndk
+   export ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/27.2.12479018   # NDK 27.2: newer NDKs break the bindgen step
+   tools/build_jni.sh android          # writes jni/jniLibs/<abi>/libtelluride_jni.so
+   ```
+
+2. **Put the `.so` files in your app**, in `app/src/main/jniLibs/<abi>/libtelluride_jni.so` (Gradle packages that folder automatically). Add `ndk { abiFilters "arm64-v8a", "x86_64" }` to `defaultConfig` if you want to ship only these two. Each library is about 4.5 MB.
+
+3. **Declare the class the library expects.** The native method names are fixed by the Java package and class, so it must be exactly this (you can only change it by changing the names in `jni/src/lib.rs` and rebuilding):
+
+   ```java
+   package com.frostwire.android.core;
+
+   public final class TellurideNative {
+       static { System.loadLibrary("telluride_jni"); }
+       public static native String queryVideo(String pageUrl);     // JSON, an error object, or null
+       public static native String queryPlaylist(String pageUrl);  // JSON, or an error object
+       public static native String version();                      // "telluride-rs 49.0.0 (build 49)"
+       public static native void init(String cacheDir, long jsMemoryLimitMb);
+       public static native String warmUp();                       // YouTube player id, or null
+   }
+   ```
+
+4. **Call it.** Every call blocks until the answer is ready: use a background thread, never the main thread. Call `init` once first; an app has no `HOME`, so give it a cache directory.
+
+   ```java
+   TellurideNative.init(context.getCacheDir().getAbsolutePath(), 0);   // 0 = default 256 MB JavaScript heap
+   executor.execute(TellurideNative::warmUp);                           // optional: makes the first YouTube link fast
+
+   String json = TellurideNative.queryVideo("https://www.youtube.com/watch?v=...");
+   // {"type":"error","message":"..."} when it failed, the reason in words; null only if the library itself failed
+   ```
+
+   The JSON is the same one the command line prints with `-m` (title, thumbnail, duration and every format, worst to best). Parse it with `org.json` or any JSON library. `-p` playlists come from `queryPlaylist`.
+
+5. **Network and permissions.** Add `<uses-permission android:name="android.permission.INTERNET"/>`. Telluride checks TLS certificates against the bundled roots, so no extra setup is needed. Keep R8/ProGuard from renaming the class: `-keep class com.frostwire.android.core.TellurideNative { native <methods>; }`.
+
+The unit test that exercises these exact entry points in a real JVM is `tests/jni/JniSmokeTest.java` (`tools/test_jni.sh`).
+
+### Use from Java (desktop and server)
+
+On a desktop or server JVM we recommend integrating with the **command-line program** instead of a JNI library: run `telluride -m URL` (or `-p URL`) with `ProcessBuilder`, read the JSON from standard output and treat any line containing `ERROR:` as a failure. That is how FrostWire Desktop uses it. It is a 4 MB program with no runtime dependencies, a crash in it cannot take your JVM down, and every release publishes it for Linux, macOS and Windows.
+
+The same JNI crate also builds for a regular JVM, so you can load it with `System.loadLibrary` exactly like on Android (the same `TellurideNative` class above, on the library path). We **do not build or publish** those libraries with releases, but the targets exist:
+
+```bash
+tools/build_jni.sh                         # this machine: libtelluride_jni.dylib / .so / telluride_jni.dll in jni/target/release
+tools/build_jni.sh aarch64-apple-darwin    # another Rust target (installed with rustup target add)
+```
+
+To get all five (Linux x86_64 and arm64, macOS arm64 and x86_64, Windows x86_64) run the **telluride-rs JNI library for desktop JVMs (manual)** workflow from the Actions tab (`.github/workflows/rs-jni-desktop.yml`); the libraries come out as workflow artifacts. Run them with `java -Djava.library.path=<dir> ...`.
 
 ## Development
 

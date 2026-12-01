@@ -7,3 +7,11 @@ telluride_linux*
 telluride*exe
 __pycache__/
 *.py[cod]
+target/
+fuzz/target/
+jni/target/
+fuzz/artifacts/
+fuzz/coverage/
+*.profraw
+bench.txt
+fuzz/corpus/

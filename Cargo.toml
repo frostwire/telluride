@@ -1,0 +1,85 @@
+[package]
+name = "telluride-rs"
+version = "49.0.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Extract and download video and audio from YouTube, SoundCloud, Instagram, X and about 60 other sites: a Rust library and the `telluride` command line tool behind FrostWire"
+license = "Apache-2.0"
+authors = ["Angel Leon <gubatron@gmail.com>"]
+repository = "https://github.com/frostwire/telluride"
+homepage = "https://www.frostwire.com"
+documentation = "https://docs.rs/telluride-rs"
+readme = "README.md"
+keywords = ["video", "audio", "downloader", "youtube", "extractor"]
+categories = ["command-line-utilities", "multimedia::video", "multimedia::audio", "web-programming::http-client"]
+# The crate ships the library, the binary, the examples and the benches. Test fixtures (recorded
+# pages), fuzz corpora, the Android JNI crate, CI and packaging scripts stay in the repository.
+exclude = [
+    "/.github",
+    "/.cargo",
+    "/fuzz",
+    "/health",
+    "/jni",
+    "/logo",
+    "/skills",
+    "/tests",
+    "/tools",
+    "/docs/PORTED.tsv",
+    "/AGENTS.md",
+    "/Entitlements.plist",
+    "/notarize*",
+    "/sign.*",
+    "/telluride_*",
+    "/telluride.exe",
+]
+
+[lib]
+name = "telluride"
+path = "src/lib.rs"
+
+[[bin]]
+name = "telluride"
+path = "src/main.rs"
+
+[features]
+default = ["js"]
+# QuickJS, used to run yt-dlp's YouTube challenge solver (yt-dlp-ejs).
+js = ["dep:rquickjs"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
+quick-xml = "0.42"
+ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }
+rquickjs = { version = "0.15", optional = true, default-features = false }
+unicode-normalization = { version = "0.1", default-features = false }
+aes = "0.8"
+cbc = "0.1"
+
+[dev-dependencies]
+# Test fixtures (a 2.7 MB YouTube player) are stored gzipped; flate2 is already linked by ureq.
+flate2 = "1"
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "parsers"
+harness = false
+
+[[bench]]
+name = "download"
+harness = false
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# QuickJS is C; unoptimized it is ~5x slower, which makes solver tests take 12 s.
+[profile.dev.package.rquickjs-sys]
+opt-level = 3
+
+[profile.release.package.rquickjs-sys]
+opt-level = 3

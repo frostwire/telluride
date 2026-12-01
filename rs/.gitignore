@@ -1,8 +1,0 @@
-target/
-fuzz/target/
-jni/target/
-fuzz/artifacts/
-fuzz/coverage/
-*.profraw
-bench.txt
-fuzz/corpus/

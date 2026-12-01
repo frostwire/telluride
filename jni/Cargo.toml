@@ -1,0 +1,34 @@
+[package]
+name = "telluride-jni"
+version = "49.0.0"
+edition = "2021"
+rust-version = "1.85"
+description = "JNI entry points of telluride-rs for the FrostWire Android app (libtelluride_jni.so)"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+# libtelluride_jni.so: what TellurideNative loads with System.loadLibrary("telluride_jni").
+name = "telluride_jni"
+crate-type = ["cdylib"]
+
+[dependencies]
+telluride = { path = "..", package = "telluride-rs" }
+jni = "0.21"
+# Prebuilt QuickJS bindings do not exist for Android targets: generate them (build time only).
+rquickjs = { version = "0.15", default-features = false, features = ["bindgen"] }
+
+[workspace]
+
+# A panic must not abort the app process; every entry point catches it.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true
+
+# QuickJS is C and solves YouTube's player (about 2.3 s of CPU on a laptop, several times that on a
+# phone): at the size-optimized level above it ran 12% slower. The CLI crate already builds it at 3.
+[profile.release.package.rquickjs-sys]
+opt-level = 3

@@ -18,18 +18,18 @@ Telluride runs once per query. Its wall time is: process start → TLS handshake
 2. **JS challenge solving.** Parsing a 2–3 MB YouTube player in QuickJS dominates a YouTube `-m`. Cache the solved result per `(player_id, challenge)` on disk, and reuse one QuickJS runtime per process. Set a memory limit and an execution-interrupt deadline on the runtime.
 3. **Startup.** No unpacking, no lazy statics that compile big regex sets at start. Compile regexes on first use of the extractor that needs them (`OnceLock`), not at registry construction.
 4. **Memory.** Peak RSS target: under 25 MB for `-m` on non-YouTube sites, under 80 MB with the solver. Stream downloads through a fixed buffer (64 KiB); never hold a whole media file or segment list payload in memory when a stream works.
-5. **Binary size.** Target 5–8 MB stripped. Release profile: `opt-level = "s"`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = true`. Check `cargo bloat --release --crates` before adding a dependency and record the delta in `rs/DEPENDENCIES.md`.
+5. **Binary size.** Target 5–8 MB stripped. Release profile: `opt-level = "s"`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = true`. Check `cargo bloat --release --crates` before adding a dependency and record the delta in `docs/DEPENDENCIES.md`.
 
 ## Method
 
 1. Estimate (round trips × RTT, bytes ÷ bandwidth) before touching code.
-2. Measure: `hyperfine` or `/usr/bin/time -l` for the CLI against the Python Telluride on the same URLs (script: `rs/tools/compare_python.sh`); `cargo bench` (Criterion) for parsers (`m3u8`, `mpd`, `html`, `json`); `samply`/`perf` for CPU; `dhat` for allocations.
+2. Measure: `hyperfine` or `/usr/bin/time -l` for the CLI against the Python Telluride on the same URLs (script: `tools/compare_python.sh`); `cargo bench` (Criterion) for parsers (`m3u8`, `mpd`, `html`, `json`); `samply`/`perf` for CPU; `dhat` for allocations.
 3. Apply lenses in order: algorithm → fewer round trips → fewer allocations (`with_capacity`, `Cow`, borrow instead of clone, `write!` into a reused `String`) → representation (`Box<str>`, `Arc<str>`) → compiler help.
 4. Record the before/after numbers in the commit message.
 
 ## Parser benches (Criterion)
 
-`rs/benches/parsers.rs` (`harness = false`): m3u8 master + media playlists, MPD with 1000 segments, a 500 KB HTML page for `og:`/JSON-LD scraping, a 200-format YouTube `streamingData`. Use `black_box`, `Throughput::Bytes`, and `cargo bench 2>&1 | tee` (a plain redirect swallows Criterion output). Compare absolute medians across runs, not only Criterion's "regressed" label.
+`benches/parsers.rs` (`harness = false`): m3u8 master + media playlists, MPD with 1000 segments, a 500 KB HTML page for `og:`/JSON-LD scraping, a 200-format YouTube `streamingData`. Use `black_box`, `Throughput::Bytes`, and `cargo bench 2>&1 | tee` (a plain redirect swallows Criterion output). Compare absolute medians across runs, not only Criterion's "regressed" label.
 
 ## Review output
 

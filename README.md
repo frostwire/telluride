@@ -30,13 +30,13 @@ Other flags: `-h`, and `--no-check-certificate` (insecure, only for use behind a
 
 Merging video and audio, extracting mp3 and fixing up HLS need [ffmpeg](https://ffmpeg.org/) next to the binary or on the `PATH`. Without it, Telluride says so and stops.
 
-The output is a contract with FrostWire (`TellurideParser`, `TellurideJSONResult`), pinned by `rs/tests/test_output_contract.rs`: a banner line `Telluride Cloud Video Downloader. Build N`, JSON for `-m` and `-p`, `ERROR:` lines for failures, and yt-dlp-style progress lines while downloading.
+The output is a contract with FrostWire (`TellurideParser`, `TellurideJSONResult`), pinned by `tests/test_output_contract.rs`: a banner line `Telluride Cloud Video Downloader. Build N`, JSON for `-m` and `-p`, `ERROR:` lines for failures, and yt-dlp-style progress lines while downloading.
 
 ## Supported sites
 
 YouTube (with the challenge solver built in), Facebook, Instagram, Threads, X (Twitter), TikTok, Reddit (`v.redd.it` only, see below), Vimeo, Twitch (clips and VODs), SoundCloud, Bandcamp, Mixcloud, Bluesky, Pinterest, Flickr, Imgur, Rumble, BitChute, Rutube, OK.ru, Streamable, Coub, TED, PeerTube, Internet Archive, Wikimedia Commons, Jamendo, Audius, BandLab, Audioboom, Spreaker, Simplecast, Vocaroo, Vidyard, Vidlii, Medal, XVideos, XNXX, xHamster, Pornhub, RedTube, YouPorn and Eporner. Any other page with a plain video or audio link, an `og:video` tag or a `<video>` element is handled by the generic extractor.
 
-The target is the few hundred sites people actually paste into FrostWire, not all of yt-dlp's thousand. The ranked list and what is still to do is in [`rs/SITES.md`](rs/SITES.md).
+The target is the few hundred sites people actually paste into FrostWire, not all of yt-dlp's thousand. The ranked list and what is still to do is in [`docs/SITES.md`](docs/SITES.md).
 
 Honest limits:
 
@@ -50,7 +50,6 @@ Honest limits:
 You need [Rust](https://rustup.rs/) and a C compiler (QuickJS is built from source).
 
 ```bash
-cd rs
 cargo build --release        # target/release/telluride
 cargo build --release --no-default-features   # without the JavaScript engine: smaller, no YouTube
 ```
@@ -59,30 +58,29 @@ Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x
 
 ### Android
 
-`rs/jni` builds `libtelluride_jni.so`, which FrostWire for Android loads as `com.frostwire.android.core.TellurideNative`. The Android build runs `cargo ndk` for arm64-v8a and x86_64 (NDK 27.2). There is no Python runtime on Android any more.
+`jni` builds `libtelluride_jni.so`, which FrostWire for Android loads as `com.frostwire.android.core.TellurideNative`. The Android build runs `cargo ndk` for arm64-v8a and x86_64 (NDK 27.2). There is no Python runtime on Android any more.
 
 ## Development
 
-All tests live in `rs/tests/`, separate from `rs/src/`.
+All tests live in `tests/`, separate from `src/`.
 
 ```bash
-cd rs
 ./tools/gates.sh                 # fmt, clippy -D warnings, tests, coverage floor (90%)
 cargo test -- --ignored          # live network smoke tests
 cargo +nightly fuzz list         # 16 fuzz targets
 ```
 
-CI runs the gates on every push, a short fuzz run on every push and a longer one nightly, and a weekly drift report against yt-dlp. Read [`rs/AGENTS.md`](rs/AGENTS.md) before changing anything, and [`rs/DEPENDENCIES.md`](rs/DEPENDENCIES.md) before adding a dependency: every one has to earn its place.
+CI runs the gates on every push, a short fuzz run on every push and a longer one nightly, and a weekly drift report against yt-dlp. Read [`AGENTS.md`](AGENTS.md) before changing anything, and [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) before adding a dependency: every one has to earn its place.
 
-New sites start from `rs/src/extractor/example_site.rs`; each extractor is one file that registers itself through `build.rs`.
+New sites start from `src/extractor/example_site.rs`; each extractor is one file that registers itself through `build.rs`.
 
 ## Staying current with yt-dlp
 
 Sites change every week, and yt-dlp's maintainers fix their extractors within days. Telluride mirrors those fixes instead of rediscovering them:
 
-- [`rs/PORTED.tsv`](rs/PORTED.tsv) records, for every extractor, the yt-dlp file and commit it was ported from.
-- [`rs/YTDLP_BASELINE`](rs/YTDLP_BASELINE) is the last yt-dlp commit that was read in full.
-- `rs/tools/extractor_sync.py` reports what changed upstream since then, and the weekly workflow `rs-extractor-drift.yml` files it.
+- [`docs/PORTED.tsv`](docs/PORTED.tsv) records, for every extractor, the yt-dlp file and commit it was ported from.
+- [`docs/YTDLP_BASELINE`](docs/YTDLP_BASELINE) is the last yt-dlp commit that was read in full.
+- `tools/extractor_sync.py` reports what changed upstream since then, and the weekly workflow `rs-extractor-drift.yml` files it.
 - The skill [`skills/telluride-extractor-sync`](skills/telluride-extractor-sync/SKILL.md) is the procedure: triage each upstream commit, port the fix test-first against a freshly recorded page, advance the ledger. Its first section holds the version last synced.
 
 Telluride is not affiliated with the yt-dlp project. Its extractors are ports of yt-dlp's work, and its YouTube challenge solver is yt-dlp's public-domain [yt-dlp-ejs](https://github.com/yt-dlp/ejs). Thank you to everyone who maintains them.

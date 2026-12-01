@@ -2,9 +2,9 @@ name: telluride-rs fuzz
 
 on:
   push:
-    paths: ['rs/**', '.github/workflows/rs-fuzz.yml']
+    paths-ignore: ['logo/**', 'skills/**', '*.md']
   pull_request:
-    paths: ['rs/**', '.github/workflows/rs-fuzz.yml']
+    paths-ignore: ['logo/**', 'skills/**', '*.md']
   schedule:
     - cron: '17 6 * * *'   # nightly, 06:17 UTC
   workflow_dispatch:
@@ -21,22 +21,21 @@ jobs:
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: rs
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            rs
-            rs/fuzz
+            .
+            fuzz
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
       - name: Restore corpus
         uses: actions/cache@v4
         with:
-          path: rs/fuzz/corpus
+          path: fuzz/corpus
           key: fuzz-corpus-${{ github.run_id }}
           restore-keys: fuzz-corpus-
       - name: Every target builds
@@ -64,4 +63,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: fuzz-crashes
-          path: rs/fuzz/artifacts
+          path: fuzz/artifacts

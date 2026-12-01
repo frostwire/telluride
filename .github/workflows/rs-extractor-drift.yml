@@ -21,8 +21,8 @@ jobs:
         run: git clone --quiet --filter=blob:none https://github.com/yt-dlp/yt-dlp.git "$RUNNER_TEMP/yt-dlp"
       - name: Drift report
         run: |
-          python3 rs/tools/extractor_sync.py --ytdlp "$RUNNER_TEMP/yt-dlp" --no-fetch > drift.md
-          python3 rs/tools/extractor_sync.py --ytdlp "$RUNNER_TEMP/yt-dlp" --no-fetch --new > new.txt || true
+          python3 tools/extractor_sync.py --ytdlp "$RUNNER_TEMP/yt-dlp" --no-fetch > drift.md
+          python3 tools/extractor_sync.py --ytdlp "$RUNNER_TEMP/yt-dlp" --no-fetch --new > new.txt || true
           cat drift.md
           if [ -s new.txt ]; then { echo; echo "## New upstream extractors since the baseline"; echo; sed 's/^/- /' new.txt; } >> drift.md; fi
           if grep -q '^## ' drift.md; then echo "DRIFT=1" >> "$GITHUB_ENV"; fi

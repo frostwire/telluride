@@ -2,9 +2,9 @@ name: telluride-rs CI
 
 on:
   push:
-    paths: ['rs/**', '.github/workflows/rs-*.yml']
+    paths-ignore: ['logo/**', 'skills/**', '*.md']
   pull_request:
-    paths: ['rs/**', '.github/workflows/rs-*.yml']
+    paths-ignore: ['logo/**', 'skills/**', '*.md']
   workflow_dispatch:
 
 concurrency:
@@ -21,7 +21,6 @@ jobs:
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: rs
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -29,7 +28,7 @@ jobs:
           components: rustfmt, clippy, llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: rs
+          workspaces: .
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
@@ -40,7 +39,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: rs-coverage-lcov
-          path: rs/lcov.info
+          path: lcov.info
 
   portable:
     name: tests on ${{ matrix.os }}
@@ -51,13 +50,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        working-directory: rs
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: rs
+          workspaces: .
       - name: Tests
         run: cargo test --locked
 
@@ -66,7 +64,6 @@ jobs:
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: rs
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -77,8 +74,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            rs
-            rs/jni
+            .
+            jni
       - run: ./tools/test_jni.sh
 
   tools:
@@ -86,18 +83,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m unittest discover -s rs/tests/tools -v
+      - run: python3 -m unittest discover -s tests/tools -v
 
   without-js:
     name: builds without the JavaScript engine
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: rs
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: rs
+          workspaces: .
       - run: cargo test --locked --no-default-features

@@ -51,11 +51,11 @@ In the frostwire repo: `git -C telluride fetch --tags && git -C telluride checko
 
 ## Rust build (telluride-rs, from build 49)
 
-From build 49 the binaries come from the Rust crate in `rs/`, not PyInstaller. Python `telluride.py` stays for reference and for FrostWire builds that still bundle it until the switch is made.
+From build 49 the binaries come from the Rust crate at the repository root, not PyInstaller. Python `telluride.py` stays for reference and for FrostWire builds that still bundle it until the switch is made.
 
 1. **Sync first:** run the `telluride-extractor-sync` skill (drift report, port, ledger). Sites break weekly.
 2. **Gates:** `cd rs && ./tools/gates.sh` (fmt, clippy -D warnings, tests, coverage floor), `cargo test -- --ignored` (live smoke), `tools/compare_python.sh <urls>` against the last Python build for a handful of URLs (YouTube, SoundCloud, one HLS site).
-3. **Bump:** the crate's major version in `rs/Cargo.toml` IS the build number (`app::BUILD`, pinned by a test); keep them equal.
+3. **Bump:** the crate's major version in `Cargo.toml` IS the build number (`app::BUILD`, pinned by a test); keep them equal.
 4. **Tag `telluride-build-N`** (never move or create tags without the maintainer's OK). `rs-release.yml` builds the five binaries (linux x86_64/arm64 static musl, macOS arm64/x86_64, windows x86_64) plus `libtelluride-android.zip` (JNI libs, arm64-v8a and x86_64), smoke-tests each, and drafts a release with `SHA256SUMS.txt`.
 5. **Sign:** macOS binaries from CI are ad-hoc signed; the maintainer re-signs and notarizes (`sign.sh`: with the Rust build the binary is a single Mach-O, no `--onedir` bundle or launcher is needed) and signs `telluride.exe` with the token. Then attach the signed files, publish, and move FrostWire's `telluride` submodule.
 6. **Asset names** FrostWire expects: `telluride_macos.<arm64|x86_64>`, `telluride_linux.<arm64|x86_64>`, `telluride.exe`.

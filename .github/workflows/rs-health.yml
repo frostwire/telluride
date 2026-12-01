@@ -1,7 +1,7 @@
 name: telluride-rs extractor health
 
-# Runs every row of rs/health/urls.tsv through the release binary and checks what FrostWire
-# would show and whether it downloads (rs/tools/health_check.py). Daily, on demand, and from
+# Runs every row of health/urls.tsv through the release binary and checks what FrostWire
+# would show and whether it downloads (tools/health_check.py). Daily, on demand, and from
 # the Actions tab (optionally for a few extractors). Failures open or update ONE issue,
 # labelled extractor-health, and the issue is closed again when everything passes.
 #
@@ -34,13 +34,12 @@ jobs:
     timeout-minutes: 40
     defaults:
       run:
-        working-directory: rs
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: rs
+          workspaces: .
       - name: Build the release binary
         run: cargo build --release --locked
       - name: Health check
@@ -59,8 +58,8 @@ jobs:
         with:
           name: health-report
           path: |
-            rs/health-report.json
-            rs/health-report.md
+            health-report.json
+            health-report.md
           if-no-files-found: ignore
       - name: Open or update the issue (failures), or close it (all clear)
         if: github.event.inputs.only == ''
@@ -76,9 +75,9 @@ jobs:
           number=$(gh issue list --label extractor-health --state open --json number --jq '.[0].number // empty')
           if [ "$STATUS" != "0" ]; then
             if [ -n "$number" ]; then
-              gh issue edit "$number" --title "Extractor health: $date" --body-file rs/health-issue.md
+              gh issue edit "$number" --title "Extractor health: $date" --body-file health-issue.md
             else
-              gh issue create --label extractor-health --title "Extractor health: $date" --body-file rs/health-issue.md
+              gh issue create --label extractor-health --title "Extractor health: $date" --body-file health-issue.md
             fi
           elif [ -n "$number" ]; then
             gh issue close "$number" --comment "All rows pass as of $date."

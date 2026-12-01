@@ -43,7 +43,7 @@
 //!
 //! `Unable to extract hash` or `Unable to extract title` (page layout
 //! changed), `Eporner said: MESSAGE` when the API reports `available: false`
-//! (removed or private video), `Unable to extract sources`, and yt-dlp's
+//! or the page itself says the video was deleted (removed or private video), `Unable to extract sources`, and yt-dlp's
 //! `No video formats found` when every source is dropped. If the site changes
 //! its hash algorithm, [`calc_hash`] is where to look (yt-dlp tracks it).
 
@@ -176,6 +176,11 @@ fn extract_video(ctx: &Context<'_>, url: &Url, page_id: &str) -> Result<Extracte
         .and_then(|u| video_id(&u))
         .unwrap_or_else(|| page_id.to_string());
     let page = resp.text();
+
+    // A removed video still answers 200: its page has the notice instead of the player.
+    if page.contains("id=\"deletedfile\"") {
+        return Err(Error::extractor(KEY, format!("{KEY} said: Video has been deleted")));
+    }
 
     let hash = crate::re!(r#"hash\s*[:=]\s*["']([\da-f]{32})"#)
         .captures(&page)

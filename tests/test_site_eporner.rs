@@ -223,6 +223,18 @@ fn test_eporner_the_page_is_asked_for_with_normal_headers_only() {
 }
 
 #[test]
+fn test_eporner_a_deleted_video_page_says_so_instead_of_missing_hash() {
+    let f = MockFetcher::new().page(PAGE, &fixture("sites/eporner/deleted.html"));
+    match video(&f, PAGE) {
+        Err(Error::Extractor { extractor, message }) => {
+            assert_eq!(extractor, "Eporner");
+            assert_eq!(message, "Eporner said: Video has been deleted");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn test_eporner_failure_pages() {
     // the site refuses the video: yt-dlp's "<IE_NAME> said: <message>"
     let gone = MockFetcher::new()

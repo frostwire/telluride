@@ -1,8 +1,50 @@
-//! Bandcamp tracks and albums (`*.bandcamp.com`), ported from yt-dlp's
-//! `bandcamp.py` (`BandcampIE`, `BandcampAlbumIE`). A track page embeds a
-//! `data-tralbum` JSON blob with the streaming MP3 URL; tracks with a free
-//! download page add the lossless formats. Weekly shows and artist pages are
-//! not ported.
+//! Bandcamp tracks and albums on artist subdomains (`artist.bandcamp.com`).
+//!
+//! Ported from yt-dlp's `bandcamp.py` (`BandcampIE`, `BandcampAlbumIE`; see
+//! `docs/PORTED.tsv`). Weekly shows (`bandcamp.com/?show=N`) and artist or
+//! user pages are not ported.
+//!
+//! # URLs handled
+//!
+//! [`classify`] returns a [`Kind`]:
+//!
+//! - `https://artist.bandcamp.com/track/slug` is [`Kind::Track`];
+//! - `https://artist.bandcamp.com/album/slug` (and the bare
+//!   `https://bandcamp.com/album/slug`) is [`Kind::Album`].
+//!
+//! # How extraction works
+//!
+//! The page itself is the API: it embeds HTML-escaped JSON in
+//! `data-tralbum="{...}"` (the track/album record), `data-embed` (artist) and,
+//! on a free-download page, `data-blob`. [`data_attr`] unescapes and parses
+//! these.
+//!
+//! - Track: `trackinfo[0].file` maps `mp3-128` style ids to streaming URLs
+//!   (extension and `abr` come from the id; audio only). If the track has a
+//!   `freeDownloadPage`, that page is fetched too and, for each offered
+//!   encoding, its `statdownload` URL ([`stat_url`]) is requested to obtain
+//!   the real (`retry_url`) lossless link. Free-download formats are listed
+//!   after the streams, so the lossless ones rank best.
+//! - Album: the same `data-tralbum` yields the track list; every entry with a
+//!   positive duration becomes a playlist entry whose URL is the track's
+//!   `title_link` resolved against the album URL, at most
+//!   `Context::max_entries`.
+//!
+//! # What you get
+//!
+//! Track: id (the numeric track id, or the album-level id for free-download
+//! tracks), `Artist - Title`, `uploader`, `duration`, `upload_date` (from
+//! `publish_date`), `og:image` thumbnail. Album: a playlist titled after the
+//! album (slug or subdomain when the title is missing).
+//!
+//! # Failures
+//!
+//! `Unable to extract tralbum data` (page changed or not a Bandcamp item),
+//! `Unable to extract track title` / `track id`, `The page doesn't contain
+//! any tracks` for an album without tracks. A track with no `file` map (not
+//! streamable) and no free download ends with `No video formats found`.
+//! Failures of the free-download side requests are swallowed: only the
+//! lossless formats are lost. Check `data-tralbum` first when it breaks.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -16,12 +58,13 @@ use crate::url::Url;
 use crate::util::{clean_text, html_unescape, unified_date};
 use serde_json::Value;
 
-/// `https://artist.bandcamp.com/track/slug` and `/album/slug`.
+/// The Bandcamp extractor. See the [module documentation](self).
 pub struct Bandcamp;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Bandcamp = Bandcamp;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Bandcamp";
 
 /// Which Bandcamp page this URL names.
@@ -33,7 +76,24 @@ pub enum Kind {
     Album(String, String),
 }
 
-/// Classifies `url` with yt-dlp's `_VALID_URL`s.
+/// Classifies `url` with yt-dlp's `_VALID_URL`s: `*.bandcamp.com/track/SLUG`
+/// is a track, `[SUB.]bandcamp.com/album/SLUG` an album (the subdomain is
+/// empty for the bare domain). `None` for anything else.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::bandcamp::{classify, Kind};
+/// use telluride::url::Url;
+///
+/// let t = Url::parse("https://youtube-dl.bandcamp.com/track/youtube-dl-test-song").unwrap();
+/// assert_eq!(classify(&t), Some(Kind::Track("youtube-dl".into(), "youtube-dl-test-song".into())));
+///
+/// let a = Url::parse("https://nightbringer.bandcamp.com/album/hierophany-of-the-open-grave").unwrap();
+/// assert!(matches!(classify(&a), Some(Kind::Album(..))));
+///
+/// assert_eq!(classify(&Url::parse("https://artist.bandcamp.com/").unwrap()), None);
+/// ```
 pub fn classify(url: &Url) -> Option<Kind> {
     let s = url.to_string();
     if let Some(c) = crate::re!(r"^https?://([^/]+)\.bandcamp\.com/track/([^/?#&]+)").captures(&s) {
@@ -45,8 +105,19 @@ pub fn classify(url: &Url) -> Option<Kind> {
     Some(Kind::Album(sub, c[2].to_string()))
 }
 
-/// The JSON in `data-<attr>="{...}"` (HTML-unescaped), as yt-dlp's
-/// `_extract_data_attr`.
+/// The JSON object in a `data-ATTR="{...}"` (or single-quoted) attribute,
+/// HTML-unescaped and parsed, as yt-dlp's `_extract_data_attr`. `None` when
+/// the attribute is absent or its value is not valid JSON.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::bandcamp::data_attr;
+///
+/// let page = r#"<div data-tralbum="{&quot;id&quot;:42}"></div>"#;
+/// assert_eq!(data_attr(page, "tralbum").unwrap()["id"], 42);
+/// assert!(data_attr(page, "embed").is_none());
+/// ```
 pub fn data_attr(page: &str, attr: &str) -> Option<Value> {
     let pattern = format!(r#"data-{attr}=(?:"(\{{.+?\}})"|'(\{{.+?\}})')"#);
     let re = regex::Regex::new(&pattern).ok()?;
@@ -55,6 +126,7 @@ pub fn data_attr(page: &str, attr: &str) -> Option<Value> {
     parse_json(&html_unescape(raw)).ok()
 }
 
+/// The streaming MP3 formats of `trackinfo[0].file` (ids look like `mp3-128`).
 fn stream_formats(track_info: &Value) -> Vec<Format> {
     let Some(files) = track_info.get("file").and_then(Value::as_object) else {
         return Vec::new();
@@ -116,9 +188,21 @@ fn free_download_formats(fetcher: &dyn Fetcher, link: &str) -> Vec<Format> {
     out
 }
 
-/// `/download/` becomes `/statdownload/` and a cache-busting `.rand` is added.
+/// Turns a free-download URL into its `statdownload` twin, which answers the
+/// JSON holding the real (`retry_url`) link: `/download/` becomes
+/// `/statdownload/` and a cache-busting `.rand` query parameter is added.
 /// yt-dlp uses a random number; any value works, so this one is a hash of the
 /// URL (stable, which keeps the extractor deterministic and testable).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::bandcamp::stat_url;
+///
+/// let u = stat_url("https://popplers5.bandcamp.com/download/track?id=1");
+/// assert!(u.starts_with("https://popplers5.bandcamp.com/statdownload/track?id=1&.rand="));
+/// assert_eq!(u, stat_url("https://popplers5.bandcamp.com/download/track?id=1"));
+/// ```
 pub fn stat_url(url: &str) -> String {
     let rand = url.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
@@ -127,6 +211,7 @@ pub fn stat_url(url: &str) -> String {
     format!("{}{sep}.rand={rand}", url.replace("/download/", "/statdownload/"))
 }
 
+/// Single track: streaming formats plus, when offered, the free lossless downloads.
 fn extract_track(ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
     let page = get_text(ctx.fetcher, &url.to_string())?;
     let tralbum = data_attr(&page, "tralbum")
@@ -164,6 +249,7 @@ fn extract_track(ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
     finish_ordered(KEY, info)
 }
 
+/// A JSON id that Bandcamp sends as either a string or a number.
 fn id_string(v: &Value, path: &[&str]) -> Option<String> {
     match json_get(v, path)? {
         Value::String(s) if !s.is_empty() => Some(s.clone()),
@@ -172,7 +258,17 @@ fn id_string(v: &Value, path: &[&str]) -> Option<String> {
     }
 }
 
-/// `29 Nov 2012 21:22:07 GMT` to `YYYYMMDD`.
+/// Converts Bandcamp's `29 Nov 2012 21:22:07 GMT` dates to `YYYYMMDD`;
+/// `None` when no `D Mon YYYY` part is found.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::bandcamp::bandcamp_date;
+///
+/// assert_eq!(bandcamp_date("29 Nov 2012 21:22:07 GMT").as_deref(), Some("20121129"));
+/// assert_eq!(bandcamp_date("not a date"), None);
+/// ```
 pub fn bandcamp_date(s: &str) -> Option<String> {
     let c = crate::re!(r"(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})").captures(s)?;
     let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -181,6 +277,7 @@ pub fn bandcamp_date(s: &str) -> Option<String> {
     unified_date(&format!("{}{:02}{:02}", &c[3], m, d))
 }
 
+/// Album: one playlist entry per track that has a duration (unreleased tracks have none).
 fn extract_album(ctx: &Context<'_>, url: &Url, uploader: &str, slug: &str) -> Result<Extracted> {
     let page = get_text(ctx.fetcher, &url.to_string())?;
     let tralbum = data_attr(&page, "tralbum")

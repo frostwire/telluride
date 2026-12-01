@@ -1,5 +1,55 @@
-//! The fallback extractor: direct media links and pages that embed a video
-//! in `og:video` tags, `<video>`/`<source>` elements, JSON-LD or a KVS player (`crate::kvs`).
+//! The fallback extractor: direct media links and pages that embed a video in a standard way.
+//!
+//! # URLs handled
+//!
+//! Every URL ([`Generic::suitable`](super::Extractor::suitable) is always `true`). It is
+//! registered last, so it only sees what no site extractor claimed: a direct file link such as
+//! `https://host.example/clip.mp4`, or any page such as `https://blog.example/post/42`.
+//!
+//! # How it extracts
+//!
+//! 1. **Extension shortcut.** When the URL path ends in a known media extension (`mp4`, `webm`,
+//!    `mp3`, `m3u8`, `mpd`, ...) no request is made: the URL itself is the one format
+//!    (`format_id` `direct`). The title is the file stem.
+//! 2. **Content type.** Otherwise the page is fetched; if the server answers with a media MIME
+//!    type (see [`ext_from_mime`]), the final URL after redirects is the one format.
+//! 3. **Page scraping** ([`scrape_page`]): a KVS player (`crate::kvs`) first, then `og:video`
+//!    and `twitter:player:stream` meta tags, `<video>`/`<source>` elements and JSON-LD
+//!    `contentUrl`. Relative links are resolved against the page. Title, thumbnail,
+//!    description and upload date come from Open Graph / JSON-LD metadata.
+//!
+//! # Limits and failure modes
+//!
+//! It cannot run JavaScript, so players that build their source in script are invisible to it.
+//! When a page has no media reference the user sees [`Error::Unsupported`] ("Unsupported URL").
+//! HTTP errors and Cloudflare bot checks surface as the errors [`get_ok`] produces.
+//!
+//! # What `Info` contains
+//!
+//! `extractor` is `generic`, `extractor_key` is `Generic`, `id` is the last path segment
+//! without extension, `formats` are the media links in page order (`generic-0`, `generic-1`,
+//! ...), with codecs left `unknown` (audio-only extensions get `vcodec` `none`). Plaintext
+//! `http://` duplicates of an `https://` link are dropped.
+//!
+//! Not a port of yt-dlp's `generic.py` as a whole; only the KVS helpers are (see
+//! `docs/PORTED.tsv`).
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::generic::{scrape_page, Generic};
+//! use telluride::extractor::Extractor;
+//! use telluride::url::Url;
+//!
+//! assert!(Generic.suitable(&Url::parse("https://anything.example/x").unwrap()));
+//!
+//! let page_url = Url::parse("https://blog.example/post/42").unwrap();
+//! let page = r#"<meta property="og:title" content="Hello">
+//!               <video><source src="/media/hello.mp4" type="video/mp4"></video>"#;
+//! let info = scrape_page(&page_url, page).unwrap();
+//! assert_eq!(info.title, "Hello");
+//! assert_eq!(info.formats[0].url, "https://blog.example/media/hello.mp4");
+//! ```
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -9,17 +59,35 @@ use crate::model::{Extracted, Format, Info, NO_CODEC};
 use crate::url::Url;
 use crate::util::{clean_text, unified_date};
 
-/// Accepts every URL; registered last.
+/// Accepts every URL; registered last, so it is the fallback when no site extractor matches.
 pub struct Generic;
 
+/// Extensions treated as audio-only (their `vcodec` is `none`).
 const AUDIO_EXTS: &[&str] = &[
     "mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav", "weba",
 ];
+/// Extensions treated as video containers.
 const VIDEO_EXTS: &[&str] = &[
     "mp4", "webm", "mkv", "mov", "m4v", "avi", "flv", "ogv", "ts", "3gp",
 ];
 
 /// Lower-cased extension of the URL path, without the dot.
+///
+/// Returns `None` when the last path segment has no dot, or the suffix is empty, longer than
+/// five characters or not alphanumeric (so a segment like `v1.2-final-release` is not mistaken for
+/// a file extension).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::generic::path_extension;
+/// use telluride::url::Url;
+///
+/// let u = Url::parse("https://h.example/dir/Clip.MP4?x=1").unwrap();
+/// assert_eq!(path_extension(&u).as_deref(), Some("mp4"));
+/// let none = Url::parse("https://h.example/dir/watch").unwrap();
+/// assert_eq!(path_extension(&none), None);
+/// ```
 pub fn path_extension(url: &Url) -> Option<String> {
     let seg = url.path.rsplit('/').next()?;
     let (_, ext) = seg.rsplit_once('.')?;
@@ -27,7 +95,19 @@ pub fn path_extension(url: &Url) -> Option<String> {
         .then(|| ext.to_ascii_lowercase())
 }
 
-/// Maps a media MIME type to a container extension.
+/// Maps a media MIME type to a container extension (`m3u8`/`mpd` for streaming manifests).
+///
+/// Parameters after `;` and case are ignored. Unknown or non-media types give `None`.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::generic::ext_from_mime;
+///
+/// assert_eq!(ext_from_mime("video/mp4; codecs=\"avc1\""), Some("mp4"));
+/// assert_eq!(ext_from_mime("Application/Vnd.Apple.MPEGURL"), Some("m3u8"));
+/// assert_eq!(ext_from_mime("text/html"), None);
+/// ```
 pub fn ext_from_mime(mime: &str) -> Option<&'static str> {
     let m = mime.split(';').next()?.trim().to_ascii_lowercase();
     Some(match m.as_str() {
@@ -54,6 +134,7 @@ fn is_media_ext(ext: &str) -> bool {
     AUDIO_EXTS.contains(&ext) || VIDEO_EXTS.contains(&ext) || matches!(ext, "m3u8" | "mpd")
 }
 
+/// One direct-link [`Format`]; codecs are `unknown` because nothing was probed.
 fn format_for(id: String, url: &Url, ext: &str) -> Format {
     let mut f = Format::new(id, url.to_string(), ext);
     let audio_only = AUDIO_EXTS.contains(&ext);
@@ -77,6 +158,7 @@ fn id_from_url(url: &Url) -> String {
         .map_or(seg.clone(), |(stem, _)| stem.to_string())
 }
 
+/// An [`Info`] for a single direct link; the title falls back to the id (file stem).
 fn direct(url: &Url, ext: &str, title: Option<String>) -> Info {
     let id = id_from_url(url);
     Info {
@@ -119,6 +201,29 @@ impl Extractor for Generic {
 
 /// Builds an [`Info`] from the media references in an HTML page, or `None`
 /// when there are none.
+///
+/// Sources are tried in this order and de-duplicated by URL: the KVS player, `og:video*` /
+/// `twitter:player:stream` / `og:audio` meta tags, `<video>`/`<source>` elements, JSON-LD
+/// `contentUrl`. A candidate counts only if it resolves to an http(s) URL and has a media
+/// extension or declared MIME type. Other extractors reuse this for sites that follow the
+/// conventions (see [`example_site`](super::example_site)).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::generic::scrape_page;
+/// use telluride::url::Url;
+///
+/// let url = Url::parse("https://site.example/watch/7").unwrap();
+/// assert!(scrape_page(&url, "<html><p>no video</p></html>").is_none());
+///
+/// let page = r#"<meta property="og:video" content="http://cdn.example/a.mp4">
+///               <meta property="og:video:secure_url" content="https://cdn.example/a.mp4">"#;
+/// let info = scrape_page(&url, page).unwrap();
+/// // The http copy of the same file is dropped.
+/// assert_eq!(info.formats.len(), 1);
+/// assert_eq!(info.formats[0].url, "https://cdn.example/a.mp4");
+/// ```
 pub fn scrape_page(page_url: &Url, page: &str) -> Option<Info> {
     // KVS first (as yt-dlp does, before JSON-LD): its plain contentUrl is a trap
     if let Some(info) = crate::kvs::scrape(page_url, page) {

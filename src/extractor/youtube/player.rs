@@ -1,6 +1,26 @@
-//! Player responses: parsing the JSON, reading metadata, and turning
-//! playability problems (private, removed, age gate, bot check, ...) into
-//! typed errors worded like yt-dlp's.
+//! Player responses: parsing the JSON, reading metadata, and turning playability problems
+//! (private, removed, age gate, bot check, ...) into typed errors worded like yt-dlp's.
+//!
+//! A `player` API answer carries `playabilityStatus` (`OK`, `UNPLAYABLE`, `LOGIN_REQUIRED`,
+//! `LIVE_STREAM_OFFLINE`, ...), `videoDetails` and `streamingData`. When no client yields a
+//! format, [`playability_error`] reads the statuses of every response and picks the most
+//! informative explanation, because the message is all the user gets.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::youtube::player::{parse_player_response, playability_error, status};
+//!
+//! let body = br#"{"playabilityStatus":{"status":"ERROR","reason":"Video unavailable"}}"#;
+//! let pr = parse_player_response(body).unwrap();
+//! assert_eq!(status(&pr), Some("ERROR"));
+//! assert_eq!(
+//!     playability_error("abcdefghijk", &[&pr]).to_string(),
+//!     "[youtube] abcdefghijk: Video unavailable"
+//! );
+//!
+//! assert!(parse_player_response(b"not json").is_err());
+//! ```
 
 use super::jv;
 use crate::error::{Error, Result};
@@ -10,6 +30,9 @@ use serde_json::Value;
 pub const KEY: &str = "youtube";
 
 /// Parses the body of a `player` API answer.
+///
+/// An `error.message` field is returned as an extractor error (truncated, since it is
+/// untrusted text).
 ///
 /// # Errors
 /// [`Error::Parse`] when the bytes are not a JSON object that looks like a
@@ -35,11 +58,32 @@ pub fn parse_player_response(body: &[u8]) -> Result<Value> {
 }
 
 /// `playabilityStatus.status` (`OK`, `UNPLAYABLE`, `LOGIN_REQUIRED`, ...).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::player::status;
+/// use serde_json::json;
+///
+/// assert_eq!(status(&json!({"playabilityStatus": {"status": "OK"}})), Some("OK"));
+/// assert_eq!(status(&json!({})), None);
+/// ```
 pub fn status(pr: &Value) -> Option<&str> {
     jv::str_at(pr, "/playabilityStatus/status")
 }
 
 /// True for the age-gate statuses and reasons (yt-dlp's `_is_agegated`).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::player::is_age_gated;
+/// use serde_json::json;
+///
+/// let gated = json!({"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm your age"}});
+/// assert!(is_age_gated(&gated));
+/// assert!(!is_age_gated(&json!({"playabilityStatus": {"status": "OK"}})));
+/// ```
 pub fn is_age_gated(pr: &Value) -> bool {
     if pr.pointer("/playabilityStatus/desktopLegacyAgeGateReason").is_some() {
         return true;
@@ -56,6 +100,16 @@ pub fn is_age_gated(pr: &Value) -> bool {
 
 /// True when the response describes a stream that is live right now (not a
 /// finished broadcast with a DVR, which downloads like a video).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::player::is_live_now;
+/// use serde_json::json;
+///
+/// assert!(is_live_now(&json!({"videoDetails": {"isLive": true}})));
+/// assert!(!is_live_now(&json!({"videoDetails": {"isLive": true, "isPostLiveDvr": true}})));
+/// ```
 pub fn is_live_now(pr: &Value) -> bool {
     let live = pr.pointer("/videoDetails/isLive").and_then(Value::as_bool) == Some(true);
     let post = pr.pointer("/videoDetails/isPostLiveDvr").and_then(Value::as_bool) == Some(true);
@@ -77,7 +131,8 @@ fn strip_html(s: &str) -> String {
     crate::util::clean_text(&crate::util::html_unescape(&out))
 }
 
-/// The human reason and sub-reason of a playability problem.
+/// The human reason and sub-reason of a playability problem, from the error screen, the plain
+/// `reason`, or the interstitial view model (whichever the response uses), with markup stripped.
 pub fn reasons(pr: &Value) -> (String, Option<String>) {
     let pemr = pr.pointer("/playabilityStatus/errorScreen/playerErrorMessageRenderer");
     let ivm = pr.pointer(
@@ -98,10 +153,13 @@ pub fn reasons(pr: &Value) -> (String, Option<String>) {
     (strip_html(&reason), sub)
 }
 
+/// yt-dlp's hint for sign-in walls. Telluride has no login, so it is informational only.
 const LOGIN_HINT: &str = "Use --cookies-from-browser or --cookies for the authentication";
 
 /// The error to report for `video_id` when no stream was found, from the
-/// playability statuses of every response we got. Worded like yt-dlp.
+/// playability statuses of every response we got. Worded like yt-dlp: live streams, geo blocks
+/// (with the VPN hint), sign-in walls (with the cookies hint), captchas and rate limits each
+/// get their own text; an empty reason gives `No video formats found`.
 pub fn playability_error(video_id: &str, responses: &[&Value]) -> Error {
     let informative = responses
         .iter()

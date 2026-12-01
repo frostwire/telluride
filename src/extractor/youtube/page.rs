@@ -1,5 +1,28 @@
-//! Scraping YouTube's HTML pages: the embedded `ytcfg`, the initial player
-//! response and the initial data blob that every watch/channel page carries.
+//! Scraping YouTube's HTML pages: the embedded `ytcfg`, the initial player response and the
+//! initial data blob that every watch or channel page carries.
+//!
+//! YouTube embeds JSON in script tags as `ytcfg.set({...});`, `var ytInitialPlayerResponse =
+//! {...};` and `var ytInitialData = {...};`, each followed by arbitrary script. The values are
+//! read with a streaming deserializer that stops at the end of the first JSON value
+//! ([`json_at`]), so no brace counting is needed and malformed pages simply yield `None`.
+//!
+//! All web requests carry [`COOKIES`] (EU consent plus English and UTC), which keeps the text
+//! stable for the parsers.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::youtube::page::parse_watch_page;
+//!
+//! let html = r#"<script>ytcfg.set({"VISITOR_DATA":"abc","STS":20458,"PLAYER_JS_URL":"/s/player/b485e332/player_es6.vflset/en_US/base.js"});</script>"#;
+//! let page = parse_watch_page(html);
+//! assert_eq!(page.visitor_data.as_deref(), Some("abc"));
+//! assert_eq!(page.sts, Some(20458));
+//! assert_eq!(
+//!     page.player_url.as_deref(),
+//!     Some("https://www.youtube.com/s/player/b485e332/player_es6.vflset/en_US/base.js")
+//! );
+//! ```
 
 use crate::http::{Request, USER_AGENT};
 use regex::Regex;
@@ -10,7 +33,17 @@ use std::sync::OnceLock;
 /// `PREF` pins English and UTC so the text we parse is stable (as yt-dlp does).
 pub const COOKIES: &str = "SOCS=CAI; PREF=f6=40000000&hl=en&tz=UTC";
 
-/// A GET for a YouTube web page with the headers that keep it parseable.
+/// A GET for a YouTube web page with the headers that keep it parseable (browser User-Agent,
+/// English, and the [`COOKIES`]).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::page::web_request;
+///
+/// let req = web_request("https://www.youtube.com/watch?v=x");
+/// assert_eq!(req.headers.get("Cookie").map(String::as_str), Some(telluride::extractor::youtube::page::COOKIES));
+/// ```
 pub fn web_request(url: &str) -> Request {
     Request::get(url)
         .header("User-Agent", USER_AGENT)
@@ -18,6 +51,8 @@ pub fn web_request(url: &str) -> Request {
         .header("Cookie", COOKIES)
 }
 
+/// Compiles `pattern` once into `cell`. The patterns are literals in this file, so a failure is a
+/// programming error caught by the first test run, never an input-dependent panic.
 fn regex(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).expect("valid regex"))
 }
@@ -30,7 +65,19 @@ pub fn json_after(text: &str, marker: &Regex) -> Option<Value> {
     marker.find_iter(text).find_map(|m| json_at(&text[m.end()..]))
 }
 
-/// Parses the JSON object that starts at the beginning of `text`.
+/// Parses the JSON object that starts at the beginning of `text` (after whitespace), ignoring
+/// whatever follows it. `None` when `text` does not start with a valid object.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::page::json_at;
+///
+/// let v = json_at(r#" {"a": [1, 2]}; var next = 1;"#).unwrap();
+/// assert_eq!(v["a"][1], 2);
+/// assert!(json_at("[1]").is_none());
+/// assert!(json_at(r#"{"unterminated": "#).is_none());
+/// ```
 pub fn json_at(text: &str) -> Option<Value> {
     let trimmed = text.trim_start();
     if !trimmed.starts_with('{') {
@@ -60,7 +107,13 @@ pub struct WatchPage {
     pub made_for_kids: bool,
 }
 
-/// Parses a watch page.
+/// Parses a watch page: merges every `ytcfg.set` object, reads the initial player response, and
+/// pulls out the player URL, visitor data and signature timestamp. Missing pieces stay `None`;
+/// this never fails.
+///
+/// The `sts` is cut to five digits because YouTube rejects longer ones with "the page needs to
+/// be reloaded". The player URL is accepted only if it is a YouTube URL
+/// ([`absolute_youtube_url`]).
 pub fn parse_watch_page(html: &str) -> WatchPage {
     static CFG: OnceLock<Regex> = OnceLock::new();
     static PR: OnceLock<Regex> = OnceLock::new();
@@ -101,6 +154,7 @@ pub fn parse_watch_page(html: &str) -> WatchPage {
     }
 }
 
+/// Merges all `ytcfg.set({...})` objects of a page; the first occurrence of a key wins.
 fn merge_ytcfg(html: &str, marker: &Regex) -> Value {
     let mut merged = serde_json::Map::new();
     for m in marker.find_iter(html) {
@@ -114,7 +168,20 @@ fn merge_ytcfg(html: &str, marker: &Regex) -> Value {
 }
 
 /// `/s/player/..` -> `https://www.youtube.com/s/player/..`; absolute YouTube
-/// URLs pass; anything else is refused (the player must come from YouTube).
+/// URLs pass; anything else is refused (the player must come from YouTube, as its text is later
+/// run in the solver).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::page::absolute_youtube_url;
+///
+/// assert_eq!(
+///     absolute_youtube_url("/s/player/abcd1234/base.js").as_deref(),
+///     Some("https://www.youtube.com/s/player/abcd1234/base.js")
+/// );
+/// assert_eq!(absolute_youtube_url("https://evil.example/base.js"), None);
+/// ```
 pub fn absolute_youtube_url(u: &str) -> Option<String> {
     if u.starts_with("//") {
         return absolute_youtube_url(&format!("https:{u}"));
@@ -126,7 +193,8 @@ pub fn absolute_youtube_url(u: &str) -> Option<String> {
     (url.scheme == "https" && url.host_is("youtube.com")).then(|| u.to_string())
 }
 
-/// The `ytInitialData` blob of a page.
+/// The `ytInitialData` blob of a page (channels, playlists and search results are rendered
+/// from it), or `None` when the page carries none.
 pub fn initial_data(html: &str) -> Option<Value> {
     static RE: OnceLock<Regex> = OnceLock::new();
     json_after(

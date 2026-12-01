@@ -1,9 +1,51 @@
-//! Eporner (`eporner.com`), ported from yt-dlp's `eporner.py`: video, `hd-porn` and embed pages.
+//! Eporner videos (`eporner.com`).
 //!
-//! The page carries a 32 hex digit player hash; the real stream URLs come from
-//! `/xhr/video/{id}` once that hash is re-encoded the way the site's player script does. The
-//! plain MP4 links are probed (a refused one is never offered) and the page's AV1 download links
-//! are offered as `-av1.mp4` siblings, as yt-dlp does.
+//! Ported from yt-dlp's `eporner.py` (`EpornerIE`; see `docs/PORTED.tsv`).
+//!
+//! # URLs handled
+//!
+//! [`video_id`] accepts `http`/`https` URLs on `eporner.com` or
+//! `www.eporner.com` whose path is one of:
+//!
+//! - `/video-ID/slug/` (the current form),
+//! - `/hd-porn/ID/slug/` (the older form; a purely numeric id redirects to
+//!   the page of the real id, which the extractor follows),
+//! - `/embed/ID`.
+//!
+//! The id is the leading run of letters, digits and `_`.
+//!
+//! # How extraction works
+//!
+//! 1. Fetch the page with yt-dlp's standard browser headers. It must contain a
+//!    32 hex digit player hash (`hash: "..."`); the title comes from the
+//!    `VideoObject` JSON-LD, falling back to `og:title` and `<title>`.
+//! 2. The site's player script turns that hash into the value its API
+//!    expects: each group of 8 hex digits is rewritten as a base 36 number
+//!    and the groups are concatenated ([`calc_hash`], reverse engineered by
+//!    yt-dlp). `GET https://www.eporner.com/xhr/video/ID?hash=...` (straight
+//!    to https: http answers a redirect) returns `sources`, grouped by kind.
+//! 3. `sources.mp4.*` entries become progressive formats (height and fps read
+//!    from ids such as `720p60fps`); when the page has `download-av1` links
+//!    each also gets an `av1-...` sibling pointing at the `-av1.mp4` file;
+//!    `sources.hls.*` entries are expanded into renditions.
+//!
+//! The AV1 siblings are guesses and some plain links answer 4xx to
+//! non-browsers; this extractor lists them all and the core's central probe
+//! (`probe::check_info`, see `AGENTS.md`) drops the dead ones.
+//!
+//! # What you get
+//!
+//! Formats as above, `ext: mp4`, description, `upload_date`, thumbnail,
+//! `duration` and `view_count` from the JSON-LD and meta tags. `age_limit`
+//! is not modelled.
+//!
+//! # Failures
+//!
+//! `Unable to extract hash` or `Unable to extract title` (page layout
+//! changed), `Eporner said: MESSAGE` when the API reports `available: false`
+//! (removed or private video), `Unable to extract sources`, and yt-dlp's
+//! `No video formats found` when every source is dropped. If the site changes
+//! its hash algorithm, [`calc_hash`] is where to look (yt-dlp tracks it).
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -17,15 +59,33 @@ use crate::url::Url;
 use crate::util::{parse_duration, str_to_int, unified_date};
 use serde_json::Value;
 
-/// All Eporner video URLs.
+/// The Eporner extractor. See the [module documentation](self).
 pub struct Eporner;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Eporner = Eporner;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Eporner";
 
-/// yt-dlp's `_VALID_URL`: `(?:(?:hd-porn|embed)/|video-)(?P<id>\w+)`.
+/// The video id, per yt-dlp's `_VALID_URL`
+/// `(?:(?:hd-porn|embed)/|video-)(?P<id>\w+)` on `eporner.com` /
+/// `www.eporner.com`; `None` for other hosts, schemes and paths.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::eporner::video_id;
+/// use telluride::url::Url;
+///
+/// let page = Url::parse("https://www.eporner.com/video-9sUAH3Ps3nU/some-title/").unwrap();
+/// assert_eq!(video_id(&page).as_deref(), Some("9sUAH3Ps3nU"));
+///
+/// let embed = Url::parse("https://www.eporner.com/embed/9sUAH3Ps3nU").unwrap();
+/// assert_eq!(video_id(&embed).as_deref(), Some("9sUAH3Ps3nU"));
+///
+/// assert_eq!(video_id(&Url::parse("https://www.eporner.com/cat/teen/").unwrap()), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<String> {
     if !matches!(url.scheme.as_str(), "http" | "https") {
         return None;
@@ -52,7 +112,17 @@ pub fn video_id(url: &Url) -> Option<String> {
 
 /// The site player's hash calculation (reverse engineered from its `vjs.js` by yt-dlp): every
 /// 8 hex digits of the page hash as a base 36 number, concatenated. Empty for a hash that is
-/// not 32 hex digits.
+/// not 32 hex digits, so a malformed page yields a request the API rejects rather than a panic.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::eporner::calc_hash;
+///
+/// // 0x0000000a = "a", 0x24 = "10", 0 = "0", 0xffffffff = "1z141z3" in base 36.
+/// assert_eq!(calc_hash("0000000a0000002400000000ffffffff"), "a1001z141z3");
+/// assert_eq!(calc_hash("too short"), "");
+/// ```
 pub fn calc_hash(hash: &str) -> String {
     const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     let bytes = hash.as_bytes();
@@ -81,6 +151,7 @@ pub fn calc_hash(hash: &str) -> String {
     out
 }
 
+/// A GET carrying the standard browser headers (the site answers differently to a bare client).
 fn page_request(url: &str) -> Request {
     let mut req = Request::get(url);
     for (k, v) in crate::http::std_headers() {
@@ -89,12 +160,14 @@ fn page_request(url: &str) -> Request {
     req
 }
 
+/// The page's `VideoObject` JSON-LD block, which carries the best metadata.
 fn ld_video_object(page: &str) -> Option<Value> {
     html::json_ld(page)
         .into_iter()
         .find(|v| v.get("@type").and_then(Value::as_str) == Some("VideoObject"))
 }
 
+/// The whole page + xhr flow for one video id (see the module documentation).
 fn extract_video(ctx: &Context<'_>, url: &Url, page_id: &str) -> Result<Extracted> {
     let resp = get_ok(ctx.fetcher, &page_request(&url.to_string()))?;
     // an old numeric `hd-porn` URL redirects to the page of the real id

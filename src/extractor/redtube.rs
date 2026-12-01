@@ -1,10 +1,44 @@
-//! RedTube (`redtube.com`, `.com.br`, regional subdomains and
-//! `embed.redtube.com/?id=`), ported from yt-dlp's `redtube.py`.
+//! RedTube videos: `redtube.com`, `redtube.com.br`, one-label regional
+//! subdomains (`es.redtube.com`) and `embed.redtube.com/?id=ID`.
 //!
-//! The page lists its media in `mediaDefinition: [...]`; the HLS and the
-//! quality-less MP4 entries are endpoints that answer another list. Older
-//! pages use a `sources: {height: url}` object, and the last resort is a
-//! `<source type="video/mp4">` tag.
+//! Ported from yt-dlp's `redtube.py` (`RedTubeIE`; see `docs/PORTED.tsv`).
+//!
+//! # URLs handled
+//!
+//! [`video_id`] returns the numeric id of `https://www.redtube.com/ID`,
+//! `https://es.redtube.com/ID` (any `\w+.` label), `https://redtube.com.br/ID`
+//! and `https://embed.redtube.com/?id=ID`.
+//!
+//! # How extraction works
+//!
+//! Whatever URL came in, the canonical page `https://www.redtube.com/ID` is
+//! fetched. Pages that are removed or private are detected by their markers
+//! and refused. Then, in order:
+//!
+//! 1. an old `sources: {height: url}` object, one format per entry;
+//! 2. `mediaDefinition: [...]` entries. The HLS entries and the MP4 entry
+//!    without a quality are endpoints that answer a second JSON list (fetched
+//!    here); HLS items are expanded into renditions (in parallel), plain items
+//!    become MP4 formats with the quality as id and height;
+//! 3. only if nothing was found, the page's `<source type="video/mp4">`.
+//!
+//! The JSON-LD `VideoObject` wins over scraped fields for title,
+//! description, thumbnail, date and duration, as in yt-dlp.
+//!
+//! The MP4 links often answer 4xx to non-browser clients; they are listed and
+//! the core's central probe (`probe::check_info`) drops the dead ones.
+//!
+//! # What you get
+//!
+//! `ext: mp4`, title, description, thumbnail, `upload_date`, `duration`,
+//! `view_count`, and the formats above. `age_limit` is not modelled.
+//!
+//! # Failures
+//!
+//! `Video ID has been removed`, `Video ID is private`, `Unable to extract
+//! title`, `Unable to extract video URL` (nothing at all found), and yt-dlp's
+//! `No video formats found`. When the site changes, check the
+//! `mediaDefinition` list and its endpoints first.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -19,16 +53,37 @@ use crate::url::Url;
 use crate::util::{html_unescape, parse_duration, str_to_int};
 use serde_json::Value;
 
-/// All RedTube URLs.
+/// The RedTube extractor. See the [module documentation](self).
 pub struct RedTube;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: RedTube = RedTube;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "RedTube";
+/// Canonical origin every video is fetched from, whatever host the URL had.
 const SITE: &str = "https://www.redtube.com";
 
-/// The numeric video id of a watch or embed URL.
+/// The numeric video id of a watch or embed URL, or `None` for other URLs
+/// (other hosts, listing pages, a non-numeric first path segment).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::redtube::video_id;
+/// use telluride::url::Url;
+///
+/// let watch = Url::parse("https://www.redtube.com/66418").unwrap();
+/// assert_eq!(video_id(&watch).as_deref(), Some("66418"));
+///
+/// let regional = Url::parse("https://es.redtube.com/66418").unwrap();
+/// assert_eq!(video_id(&regional).as_deref(), Some("66418"));
+///
+/// let embed = Url::parse("https://embed.redtube.com/?id=1234").unwrap();
+/// assert_eq!(video_id(&embed).as_deref(), Some("1234"));
+///
+/// assert_eq!(video_id(&Url::parse("https://www.redtube.com/hot").unwrap()), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<String> {
     let digits = |s: &str| {
         let d: String = s.chars().take_while(char::is_ascii_digit).collect();
@@ -52,6 +107,7 @@ pub fn video_id(url: &Url) -> Option<String> {
     digits(url.path.trim_start_matches('/'))
 }
 
+/// View count from any of the three layouts the site has used (`.` is a thousands separator in some).
 fn view_count(page: &str) -> Option<u64> {
     let patterns = [
         crate::re!(r"<div[^>]*>Views</div>\s*<div[^>]*>\s*([\d,.]+)"),
@@ -64,6 +120,7 @@ fn view_count(page: &str) -> Option<u64> {
         .and_then(|c| str_to_int(&c[1].replace('.', "")))
 }
 
+/// Title from the heading, the inline script or `og:title`, in that order.
 fn page_title(page: &str) -> Option<String> {
     let heading = crate::re!(
         r#"(?s)<h[1-6][^>]+class="(?:video_title_text|videoTitle|video_title)[^"]*">([^<]+)</h[1-6]>"#

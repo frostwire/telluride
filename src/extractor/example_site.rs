@@ -1,9 +1,40 @@
-//! A minimal, working example of a site extractor and the template for new
-//! ones: `example.invalid` pages carry one `<video src>`; the extractor
-//! reuses the generic scraper but claims only its own host.
+//! A minimal, working example of a site extractor, and the template for new ones.
 //!
-//! Real extractors replace [`ExampleSite::extract`] with the site's own
-//! API/page parsing, ported from yt-dlp (see `skills/telluride-extractor-sync`).
+//! # URLs handled
+//!
+//! Any URL on `example.invalid` or one of its subdomains (a reserved TLD, so it can never
+//! collide with a real site): `https://example.invalid/anything`.
+//!
+//! # How it extracts
+//!
+//! One GET of the page, then [`generic::scrape_page`](super::generic::scrape_page): the page
+//! must carry a media reference (`<video src>`, `og:video`, JSON-LD `contentUrl`, ...). The result
+//! is relabelled with this extractor's name and key. Nothing here is a port of a yt-dlp
+//! extractor, so it has no ledger row.
+//!
+//! # Failure modes
+//!
+//! A page without any media reference gives [`Error::Extractor`] ("no video found on the
+//! page"); a non-2xx answer gives [`Error::Http`].
+//!
+//! # Using it as a template
+//!
+//! Copy the file, rename the struct, change [`key`](Extractor::key) and
+//! [`suitable`](Extractor::suitable), and replace the body of `extract` with the site's own
+//! API or page parsing, ported from yt-dlp. The full checklist (tests, ledger row,
+//! registration) is in the [`extractor`](super) module documentation.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::{example_site::EXTRACTOR, Extractor};
+//! use telluride::url::Url;
+//!
+//! let yes = Url::parse("https://example.invalid/clip/1").unwrap();
+//! let no = Url::parse("https://example.com/clip/1").unwrap();
+//! assert!(EXTRACTOR.suitable(&yes));
+//! assert!(!EXTRACTOR.suitable(&no));
+//! ```
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -12,10 +43,11 @@ use crate::model::Extracted;
 use crate::url::Url;
 
 /// Handles `https://example.invalid/...` (a reserved TLD, so it can never
-/// collide with a real site).
+/// collide with a real site). A unit struct: extractors hold no state.
 pub struct ExampleSite;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`, which looks for exactly this name in every module of
+/// `src/extractor/`.
 pub static EXTRACTOR: ExampleSite = ExampleSite;
 
 impl Extractor for ExampleSite {

@@ -1,5 +1,37 @@
-//! XNXX (`xnxx.com`, `xnxx3.com`), ported from yt-dlp's `xnxx.py`. Same player
-//! as XVideos: the page's script lists the low/high MP4s and the HLS ladder.
+//! XNXX videos (`xnxx.com`, `xnxx3.com`).
+//!
+//! Ported from yt-dlp's `xnxx.py` (`XNXXIE`; see `docs/PORTED.tsv`). The site
+//! runs the same player as [`xvideos`](super::xvideos), so the page is parsed
+//! the same way (`scrape::js_call_arg` for the title and thumbnail calls).
+//!
+//! # URLs handled
+//!
+//! `http`/`https` URLs on `www.xnxx.com`, `video.xnxx.com`, `www.xnxx3.com` or
+//! `video.xnxx3.com` whose path starts with `/video-ID/` or `/videoID/`
+//! (letters and digits), for example `https://www.xnxx.com/video-1l5j5ls2/slug`.
+//! [`Xnxx::suitable`](super::Extractor::suitable) is the only entry point;
+//! the id parser is private.
+//!
+//! # How extraction works
+//!
+//! One page request. The player script calls `setVideoUrlLow('...')`,
+//! `setVideoUrlHigh('...')` and `setVideoHLS('...')`: the first two give
+//! progressive MP4s (ids `low`, `high`), the HLS master is expanded into
+//! renditions (`hls-...`). Protocol-relative URLs get `https:`. Formats are
+//! sorted, then `high` is ranked above `low` (yt-dlp's quality -1/0 and the
+//! HLS ladder at 1). HLS renditions are not probed, as in yt-dlp; the core's
+//! central probe (`probe::check_info`) drops dead direct links.
+//!
+//! # What you get
+//!
+//! Title (`og:title`, falling back to `setVideoTitle`), thumbnail (`og:image`
+//! or `setThumbUrl`/`setThumbUrl169`), `duration` (`og:duration`) and
+//! `view_count`. `age_limit` is not modelled.
+//!
+//! # Failures
+//!
+//! `Unable to extract VideoTitle` (removed video or layout change) and
+//! `No video formats found`.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -10,14 +42,29 @@ use crate::scrape::{
 use crate::url::Url;
 use crate::util::str_to_int;
 
-/// `https://www.xnxx.com/video-ID/slug`, `https://video.xnxx.com/videoNNN/slug`.
+/// The XNXX extractor. See the [module documentation](self).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::{xnxx::EXTRACTOR, Extractor};
+/// use telluride::url::Url;
+///
+/// let video = Url::parse("https://www.xnxx.com/video-1l5j5ls2/some_title").unwrap();
+/// assert!(EXTRACTOR.suitable(&video));
+///
+/// let listing = Url::parse("https://www.xnxx.com/tags/teen").unwrap();
+/// assert!(!EXTRACTOR.suitable(&listing));
+/// ```
 pub struct Xnxx;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Xnxx = Xnxx;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "XNXX";
 
+/// The id after `/video-` or `/video`; hosts are `www.`/`video.` of `xnxx.com`/`xnxx3.com`.
 fn video_id(url: &Url) -> Option<String> {
     if !matches!(url.scheme.as_str(), "http" | "https") {
         return None;

@@ -1,7 +1,42 @@
-//! Tube8 (`tube8.com`). yt-dlp marks its `tube8.py` as broken (`_WORKING = False`) because it
-//! still reads the site's old flashvars, but the site works: a video page is built on the same
-//! engine as YouPorn's, with `"mediaDefinitions"` whose `hls` and `mp4` entries are endpoints
-//! (`/media/hls/?s=...`, `/media/mp4/?s=...`) answering the real per-quality lists.
+//! Tube8 videos (`tube8.com`).
+//!
+//! This is not a port: yt-dlp marks its `tube8.py` as broken
+//! (`_WORKING = False`) because it still reads the site's old flashvars (see
+//! `docs/PORTED.tsv`). The site itself works: a video page is built on the
+//! same engine as YouPorn's, so this extractor is written against a fresh
+//! page and mirrors [`youporn`](super::youporn).
+//!
+//! # URLs handled
+//!
+//! [`video_id`] accepts `tube8.com` and `www.tube8.com` URLs with at least two
+//! path segments whose last one is the numeric id:
+//! `https://www.tube8.com/porn-video/12345678/` and
+//! `https://www.tube8.com/CATEGORY/SLUG/12345678/`.
+//!
+//! # How extraction works
+//!
+//! The page is fetched with the standard browser headers and an
+//! `age_verified=1` cookie. It carries `"mediaDefinitions": [...]` whose
+//! `hls` and `mp4` entries are not media but endpoints
+//! (`/media/hls/?s=...`, `/media/mp4/?s=...`) that answer the real per-quality
+//! lists; the two endpoints are requested in parallel with the same headers.
+//! HLS entries are expanded into renditions (`hls-...`); MP4 entries become
+//! `NNNp` formats. The MP4 links are listed as they come: the core's central
+//! probe (`probe::check_info`) drops the dead ones, as the plain links often
+//! answer 4xx to non-browser clients.
+//!
+//! # What you get
+//!
+//! `ext: mp4`, the formats above, and the `og:title` (without the ` - Tube8`
+//! suffix, falling back to `tube8 ID`), description and thumbnail. Duration,
+//! uploader and counts are not extracted.
+//!
+//! # Failures
+//!
+//! `Video unavailable: no media on the page` when the page has no
+//! `mediaDefinitions` (removed video, or a layout change: look at that
+//! array first), and yt-dlp's `No video formats found` when every endpoint
+//! answers empty.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -14,15 +49,33 @@ use crate::scrape::{
 use crate::url::Url;
 use serde_json::Value;
 
-/// `tube8.com/<category>/<slug>/<id>/` and `tube8.com/porn-video/<id>/`.
+/// The Tube8 extractor. See the [module documentation](self).
 pub struct Tube8;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Tube8 = Tube8;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Tube8";
 
-/// The numeric video id of a Tube8 watch URL.
+/// The numeric video id of a Tube8 watch URL (`/CATEGORY/SLUG/ID/` or
+/// `/porn-video/ID/`); `None` for other hosts, single-segment paths and
+/// non-numeric last segments.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::tube8::video_id;
+/// use telluride::url::Url;
+///
+/// let a = Url::parse("https://www.tube8.com/porn-video/12345678/").unwrap();
+/// assert_eq!(video_id(&a).as_deref(), Some("12345678"));
+///
+/// let b = Url::parse("https://www.tube8.com/teen/some-title/12345678/").unwrap();
+/// assert_eq!(video_id(&b).as_deref(), Some("12345678"));
+///
+/// assert_eq!(video_id(&Url::parse("https://www.tube8.com/cat/teen/").unwrap()), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<String> {
     if url.host != "tube8.com" && url.host != "www.tube8.com" {
         return None;
@@ -32,6 +85,7 @@ pub fn video_id(url: &Url) -> Option<String> {
     (segs.len() >= 2 && last.bytes().all(|b| b.is_ascii_digit())).then(|| (*last).to_string())
 }
 
+/// A GET with the standard browser headers and the age-gate cookie the site expects.
 fn page_request(url: &str) -> Request {
     let mut req = Request::get(url).header("Cookie", "age_verified=1");
     for (k, v) in crate::http::std_headers() {
@@ -40,6 +94,7 @@ fn page_request(url: &str) -> Request {
     req
 }
 
+/// The page + endpoint flow for one video id (see the module documentation).
 fn extract_video(ctx: &Context<'_>, url: &Url, id: &str) -> Result<Extracted> {
     let page = get_ok(ctx.fetcher, &page_request(&url.to_string()))?.text();
     let definitions = search_json(&page, crate::re!(r#""mediaDefinitions"\s*:\s*"#))

@@ -1,12 +1,69 @@
-//! TikTok videos (`tiktok.com/@user/video/ID`, embed and share links, and the
-//! `vm.`/`vt.`/`/t/` short links), ported from yt-dlp's `tiktok.py`.
+//! TikTok videos, slideshows' audio, and short links, read from the post page's embedded JSON.
 //!
-//! The page carries the post as JSON (`__UNIVERSAL_DATA_FOR_REHYDRATION__`);
-//! its media servers refuse requests without the cookies that page set, so
-//! they travel with every format. yt-dlp's other routes are not ported: the
-//! mobile API needs synthetic device fingerprints, and pages that answer with
-//! a bot challenge instead of data (yt-dlp solves it with a scripted browser
-//! fingerprint) fail with "Unable to extract universal data for rehydration".
+//! Ported from yt-dlp's `tiktok.py` (`TikTokIE`, `TikTokVMIE`); see `docs/PORTED.tsv`.
+//!
+//! # URLs handled
+//!
+//! [`classify`] sorts a URL into a [`Target`]:
+//!
+//! * [`Target::Video`] - `https://www.tiktok.com/@USER/video/ID`, `/embed/ID`, `/share/video/ID`
+//!   (also on `www.tiktokv.com`); the user name is optional and not needed to extract;
+//! * [`Target::Short`] - `https://vm.tiktok.com/CODE`, `https://vt.tiktok.com/CODE` and
+//!   `https://www.tiktok.com/t/CODE`, which redirect to a post. The redirect is followed with
+//!   a `HEAD` request and the final URL goes back to the registry.
+//!
+//! Profiles, hashtags, sounds and playlists are not handled.
+//!
+//! # How it extracts
+//!
+//! The post page carries the post as JSON in a `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">`
+//! tag; `__DEFAULT_SCOPE__` / `webapp.video-detail` holds the item. The format logic
+//! (yt-dlp's `_extract_web_formats`) lists, worst to best:
+//!
+//! * every `bitrateInfo` stream (`<codec>_<resolution>_<bitrate>` ids such as
+//!   `bytevc1_1080p_1094429`), with H.264 or H.265 codecs;
+//! * the `playAddr` and `downloadAddr` files (`play`, `download`);
+//! * the music track as an audio-only format (`audio`), which is what slideshows have.
+//!
+//! TikTok's media servers refuse requests without the cookies the page set, so those cookies
+//! and a `Referer` travel with every format in `Info::http_headers`.
+//!
+//! # Limits and failure modes
+//!
+//! yt-dlp's other routes are not ported: the mobile API needs synthetic device fingerprints,
+//! and pages that answer with a bot challenge instead of data (yt-dlp solves it with a
+//! scripted browser fingerprint) fail with `Unable to extract universal data for rehydration`.
+//! Other messages the user may see:
+//!
+//! * `TikTok is requiring login for access to this content` (redirected to `/login`);
+//! * `This post may not be comfortable for some audiences. Log in for access`;
+//! * `You do not have permission to view this post...` (private post);
+//! * `Your IP address is blocked from accessing this post`;
+//! * `Video not available, status code N` (deleted or region-limited).
+//!
+//! # What `Info` contains
+//!
+//! `id`, `title` (the caption, 72 characters at most, or `TikTok video #ID`), `description`,
+//! `uploader` (the unique id), `upload_date`, `view_count`, `duration`, `thumbnail`, formats,
+//! and the `Referer`/`Cookie` headers.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::tiktok::{classify, Target};
+//! use telluride::url::Url;
+//!
+//! let video = Url::parse("https://www.tiktok.com/@someone/video/7123456789012345678").unwrap();
+//! assert_eq!(
+//!     classify(&video),
+//!     Some(Target::Video { user: Some("someone".into()), id: "7123456789012345678".into() })
+//! );
+//!
+//! let short = Url::parse("https://vm.tiktok.com/ZMabc123/").unwrap();
+//! assert_eq!(classify(&short), Some(Target::Short));
+//!
+//! assert_eq!(classify(&Url::parse("https://www.tiktok.com/@someone").unwrap()), None);
+//! ```
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -19,15 +76,16 @@ use crate::scrape::{
 use crate::url::Url;
 use serde_json::Value;
 
-/// TikTok posts.
+/// The extractor for TikTok post and short-link URLs.
 pub struct TikTok;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: TikTok = TikTok;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "TikTok";
 
-/// What a TikTok URL is.
+/// What a TikTok URL is, as returned by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// A post, with the user name when the URL has one.
@@ -41,7 +99,18 @@ pub enum Target {
     Short,
 }
 
-/// Classifies `url` like yt-dlp's `TikTokIE` and `TikTokVMIE` patterns.
+/// Classifies `url` like yt-dlp's `TikTokIE` and `TikTokVMIE` patterns; `None` for anything else
+/// (profiles, other hosts, non-http schemes).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::tiktok::{classify, Target};
+/// use telluride::url::Url;
+///
+/// let embed = Url::parse("https://www.tiktok.com/embed/7123456789").unwrap();
+/// assert_eq!(classify(&embed), Some(Target::Video { user: None, id: "7123456789".into() }));
+/// ```
 pub fn classify(url: &Url) -> Option<Target> {
     if !matches!(url.scheme.as_str(), "http" | "https") {
         return None;
@@ -77,6 +146,7 @@ fn page_url(user: Option<&str>, id: &str) -> String {
 /// The resolutions TikTok names, worst to best (yt-dlp's `QUALITIES`).
 const QUALITIES: [&str; 4] = ["360p", "540p", "720p", "1080p"];
 
+/// TikTok sometimes gives `//host/path` URLs; makes them https.
 fn proto_relative(url: &str) -> String {
     match url.strip_prefix("//") {
         Some(rest) => format!("https://{rest}"),
@@ -84,6 +154,7 @@ fn proto_relative(url: &str) -> String {
     }
 }
 
+/// An unsigned integer at `path`, from a JSON number (float truncated) or numeric string.
 fn int_at(v: &Value, path: &[&str]) -> Option<u64> {
     match json_get(v, path)? {
         Value::Number(n) => n.as_u64().or_else(|| n.as_f64().map(|f| f as u64)),
@@ -236,6 +307,8 @@ fn web_formats(detail: &Value) -> Vec<Format> {
     sort_ranked(items, &["quality", "codec", "size", "br"])
 }
 
+/// Downloads the post page and returns its `__DEFAULT_SCOPE__` data plus the cookies the page set
+/// (needed by the media servers). A redirect to `/login` is an explicit login-required error.
 fn fetch_post(ctx: &Context<'_>, page: &str) -> Result<(Value, Option<String>)> {
     let mut req = Request::get(page);
     for (k, v) in crate::http::std_headers() {
@@ -265,6 +338,7 @@ fn fetch_post(ctx: &Context<'_>, page: &str) -> Result<(Value, Option<String>)> 
     Ok((universal, cookies))
 }
 
+/// Reads the post and maps TikTok's `statusCode` to the matching error message.
 fn extract_video(ctx: &Context<'_>, user: Option<&str>, id: &str) -> Result<Extracted> {
     let page = page_url(user, id);
     let (universal, cookies) = fetch_post(ctx, &page)?;
@@ -296,6 +370,8 @@ fn extract_video(ctx: &Context<'_>, user: Option<&str>, id: &str) -> Result<Extr
     })
 }
 
+/// Builds the [`Info`](crate::model::Info) from the item struct; the headers make the media
+/// servers accept the download.
 fn parse_item(page: &str, id: &str, item: &Value, cookies: Option<String>) -> Result<Extracted> {
     let desc = str_at(item, &["desc"]).unwrap_or_default();
     let title = if desc.is_empty() {
@@ -329,6 +405,8 @@ fn parse_item(page: &str, id: &str, item: &Value, cookies: Option<String>) -> Re
     finish_ordered(KEY, info)
 }
 
+/// Follows a short link (HEAD with a `facebookexternalhit` agent, which gets the redirect without
+/// a bot check) and extracts the post it leads to.
 fn extract_short(ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
     let mut req = Request::get(url.to_string()).header("User-Agent", "facebookexternalhit/1.1");
     req.method = Method::Head;

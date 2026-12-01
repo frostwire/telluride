@@ -1,9 +1,49 @@
-//! XVideos (`xvideos.com`, `xvideos2.com`, `xvideos.es`, embed frames and
-//! `#quickies` links), ported from yt-dlp's `xvideos.py`.
+//! XVideos videos (`xvideos.com`, `xvideos2.com`, `xvideos.es`), embed frames
+//! and `#quickies` links.
 //!
-//! The page's player script carries `setVideoUrlLow/High` (progressive MP4s)
-//! and `setVideoHLS` (the quality ladder). Like yt-dlp, the HLS renditions are
-//! checked before being offered, because some playlists list broken ones.
+//! Ported from yt-dlp's `xvideos.py` (`XVideosIE`, `XVideosQuickiesIE`; see
+//! `docs/PORTED.tsv`). `age_limit` is not modelled.
+//!
+//! # URLs handled
+//!
+//! [`XVideos::suitable`](super::Extractor::suitable) accepts `http`/`https`
+//! URLs shaped like (the id is lowercase letters and digits):
+//!
+//! - `https://www.xvideos.com/video.ID/slug` and `/videoNNN/slug` (also any
+//!   subdomain of `xvideos.com`/`xvideos2.com`, and `xvideos.es`);
+//! - `https://www.xvideos.com/embedframe/ID` (also `flashservice.`) and the
+//!   old `static-hw.xvideos.com/swf/xv-player.swf?id_video=ID`;
+//! - quickies: any `xvideos.com` profile/channel/simple page URL with the
+//!   fragment `#quickies/a/ID`.
+//!
+//! A quickie is rewritten to `https://DOMAIN/videoID/_` (a made-up slug, as
+//! yt-dlp does; a `.` follows `video` when the id is not purely numeric) and
+//! extracted as a normal video page.
+//!
+//! # How extraction works
+//!
+//! One page request. The player script carries `setVideoUrlLow('...')`,
+//! `setVideoUrlHigh('...')` (progressive MP4s, ids `mp4-low` / `mp4-high`) and
+//! `setVideoHLS('...')` (the quality ladder, expanded into `hls-...`
+//! renditions). A legacy `flv_url=` is also honoured. The HLS renditions are
+//! checked with `scrape::check_formats` before being offered, as yt-dlp's
+//! `_check_formats` does, because some playlists list broken ones. The
+//! progressive links are listed as they come: they are often the same URL
+//! and some answer 4xx to non-browsers, so the core's central probe
+//! (`probe::check_info`) drops the dead ones. `mp4-high` is ranked above
+//! `mp4-low`.
+//!
+//! # What you get
+//!
+//! Title (`<title>`, `setVideoTitle` or `og:title`), thumbnail (the 16:9 one;
+//! AVIF is skipped because FrostWire's clients cannot draw it, falling back to
+//! `og:image`), `duration` and the formats above.
+//!
+//! # Failures
+//!
+//! `XVideos said: MESSAGE` for the site's own error box (removed, private or
+//! restricted video), `Unable to extract title`, and `No video formats found`.
+//! When the site changes, look at the `setVideo*` calls first.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -15,14 +55,32 @@ use crate::scrape::{
 use crate::url::{percent_decode, Url};
 use crate::util::{html_unescape, parse_duration};
 
-/// `https://www.xvideos.com/video.ID/slug`, `/videoNNN/slug`, `/embedframe/ID`.
+/// The XVideos extractor. See the [module documentation](self).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::{xvideos::EXTRACTOR, Extractor};
+/// use telluride::url::Url;
+///
+/// let video = Url::parse("https://www.xvideos.com/video.ucuvbkfda4e/some_title").unwrap();
+/// assert!(EXTRACTOR.suitable(&video));
+///
+/// let quickie = Url::parse("https://www.xvideos.com/profiles/someone#quickies/a/12345").unwrap();
+/// assert!(EXTRACTOR.suitable(&quickie));
+///
+/// let other = Url::parse("https://www.xvideos.com/tags/teen").unwrap();
+/// assert!(!EXTRACTOR.suitable(&other));
+/// ```
 pub struct XVideos;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: XVideos = XVideos;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "XVideos";
 
+/// What an XVideos URL names.
 enum Target {
     /// A video page (or embed): the video id.
     Video(String),
@@ -30,6 +88,7 @@ enum Target {
     Quickie { domain: String, id: String },
 }
 
+/// Classifies `url` as a video/embed page or a quickies link; `None` for other URLs.
 fn target(url: &Url) -> Option<Target> {
     if !matches!(url.scheme.as_str(), "http" | "https") {
         return None;
@@ -57,6 +116,7 @@ fn target(url: &Url) -> Option<Target> {
     })
 }
 
+/// Title from `<title>`, the `setVideoTitle` call or `og:title`.
 fn title_of(page: &str) -> Option<String> {
     crate::re!(r"<title>(.+?)\s+-\s+XVID")
         .captures(page)
@@ -75,6 +135,7 @@ fn thumbnail_of(page: &str) -> Option<String> {
         .or_else(|| crate::html::meta_content(page, &["og:image"]))
 }
 
+/// Duration from `og:duration`, else from the page's duration badge.
 fn duration_of(page: &str) -> Option<u64> {
     crate::html::meta_content(page, &["og:duration"])
         .and_then(|d| d.trim().parse::<u64>().ok())
@@ -97,6 +158,7 @@ fn video_calls(page: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The legacy flv link, the progressive MP4s and the (checked) HLS renditions.
 fn formats_of(ctx: &Context<'_>, page: &str) -> Vec<Format> {
     let mut formats = Vec::new();
     if let Some(c) = crate::re!(r"flv_url=(.+?)&").captures(page) {

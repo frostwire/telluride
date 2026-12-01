@@ -1,11 +1,44 @@
 //! Channels, playlists, hashtags and searches (`-p`): flat entry lists.
 //!
-//! Ported from yt-dlp's `_tab.py` / `_search.py`, but instead of mirroring
-//! every renderer path, entries are found by walking the selected tab's JSON
-//! for the renderers that describe a video or playlist
-//! (`videoRenderer`, `playlistVideoRenderer`, `lockupViewModel`,
-//! `shortsLockupViewModel`, ...). YouTube reshuffles the wrappers around them
-//! every few months; the renderers themselves change far less.
+//! Ported from yt-dlp's `_tab.py` / `_search.py`, but instead of mirroring every renderer path,
+//! entries are found by walking the selected tab's JSON for the renderers that describe a
+//! video or playlist (`videoRenderer`, `playlistVideoRenderer`, `lockupViewModel`,
+//! `shortsLockupViewModel`, ...). YouTube reshuffles the wrappers around them every few
+//! months; the renderers themselves change far less.
+//!
+//! # Flow
+//!
+//! 1. [`extract`] maps a [`Target`] to a page URL (a bare channel gets its `/videos` tab,
+//!    see [`with_default_tab`]).
+//! 2. The page is fetched and its `ytInitialData` parsed ([`parse_listing`]); an ERROR alert
+//!    ([`error_alert`]) such as "This channel does not exist." becomes an error, and a
+//!    requested tab the channel lacks is reported by name.
+//! 3. The selected tab's subtree is walked in document order. Shelves (shorts rows, "people
+//!    also watched") are skipped so they are not mistaken for hits. Entries are
+//!    de-duplicated by id.
+//! 4. While fewer than `max` entries are known and a continuation token was met, the next page
+//!    is fetched with the web client (`browse`, or `search` for result pages), up to 20 extra
+//!    pages. A failed continuation just ends the list.
+//!
+//! The resulting [`Playlist`] has the extractor name `YoutubeTab` (or `YoutubeSearchURL`) and
+//! the channel, playlist, hashtag or query as title.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::youtube::tab::{requested_tab, with_default_tab};
+//!
+//! assert_eq!(
+//!     with_default_tab("https://www.youtube.com/@SomeChannel"),
+//!     "https://www.youtube.com/@SomeChannel/videos"
+//! );
+//! // A tab that is already named is left alone.
+//! assert_eq!(
+//!     with_default_tab("https://www.youtube.com/@SomeChannel/shorts"),
+//!     "https://www.youtube.com/@SomeChannel/shorts"
+//! );
+//! assert_eq!(requested_tab("https://www.youtube.com/channel/UCabc/streams").as_deref(), Some("streams"));
+//! ```
 
 use super::clients;
 use super::ids::Target;
@@ -18,10 +51,29 @@ use crate::url::Url;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+/// Extractor name used in error lines.
 const KEY: &str = "youtube";
 
 /// Adds the default `/videos` tab to a bare channel URL (`/@x`, `/channel/UC..`,
 /// `/c/x`, `/user/x`, `/x`), as yt-dlp does. Other URLs are returned as is.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::tab::with_default_tab;
+///
+/// assert_eq!(
+///     with_default_tab("https://www.youtube.com/channel/UCabcdef"),
+///     "https://www.youtube.com/channel/UCabcdef/videos"
+/// );
+/// // Hashtag pages are not channels.
+/// let tag = "https://www.youtube.com/hashtag/rust";
+/// assert_eq!(with_default_tab(tag), tag);
+/// ```
+///
+/// Only channel-like URLs should be passed: any other single-segment path (such as
+/// `/playlist`) is treated as a legacy channel name, so [`extract`] never calls this for
+/// playlists.
 pub fn with_default_tab(url: &str) -> String {
     let Ok(mut u) = Url::parse(url) else {
         return url.to_string();
@@ -40,7 +92,17 @@ pub fn with_default_tab(url: &str) -> String {
     u.to_string()
 }
 
-/// The tab segment a channel URL asks for (`videos`, `shorts`, `streams`...).
+/// The tab segment a channel URL asks for (`videos`, `shorts`, `streams`...), lower-cased;
+/// `None` for a bare channel, a playlist, a hashtag or a search.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::tab::requested_tab;
+///
+/// assert_eq!(requested_tab("https://www.youtube.com/@x/shorts").as_deref(), Some("shorts"));
+/// assert_eq!(requested_tab("https://www.youtube.com/@x"), None);
+/// ```
 pub fn requested_tab(url: &str) -> Option<String> {
     let u = Url::parse(url).ok()?;
     let segs: Vec<&str> = u.path.split('/').filter(|s| !s.is_empty()).collect();
@@ -79,6 +141,7 @@ pub fn extract(fetcher: &dyn Fetcher, target: &Target, max: usize) -> Result<Pla
     }
 }
 
+/// Fetches one listing page and parses it; HTTP errors are [`Error::Http`].
 fn extract_page(fetcher: &dyn Fetcher, url: &str, max: usize, extractor: &str) -> Result<Playlist> {
     let resp = fetcher.fetch(&page::web_request(url))?;
     if resp.status >= 400 {
@@ -144,12 +207,25 @@ pub fn parse_listing(
     })
 }
 
+/// Whether the data has the browse or search skeleton, so an empty list is a real empty
+/// channel and not an unrecognised page.
 fn has_listing_structure(data: &Value) -> bool {
     data.pointer("/contents/twoColumnBrowseResultsRenderer").is_some()
         || data.pointer("/contents/twoColumnSearchResultsRenderer").is_some()
 }
 
-/// The first ERROR alert's text (`This channel does not exist.`).
+/// The first ERROR alert's text (`This channel does not exist.`), if the page has one.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::tab::error_alert;
+/// use serde_json::json;
+///
+/// let data = json!({"alerts": [{"alertRenderer": {"type": "ERROR", "text": {"simpleText": "This channel does not exist."}}}]});
+/// assert_eq!(error_alert(&data).as_deref(), Some("This channel does not exist."));
+/// assert_eq!(error_alert(&json!({})), None);
+/// ```
 pub fn error_alert(data: &Value) -> Option<String> {
     data.get("alerts")?.as_array()?.iter().find_map(|a| {
         let r = a.get("alertRenderer")?;
@@ -159,6 +235,7 @@ pub fn error_alert(data: &Value) -> Option<String> {
     })
 }
 
+/// The tab YouTube marks `selected` (the one whose content the page carries).
 fn selected_tab(data: &Value) -> Option<Value> {
     data.pointer("/contents/twoColumnBrowseResultsRenderer/tabs")?
         .as_array()?
@@ -168,6 +245,8 @@ fn selected_tab(data: &Value) -> Option<Value> {
         .cloned()
 }
 
+/// Whether the selected tab is the one the URL asked for (`live` is `streams`, `home` is
+/// `featured`).
 fn tab_matches(tab: &Value, want: &str) -> bool {
     let url = jv::str_at(tab, "/endpoint/commandMetadata/webCommandMetadata/url").unwrap_or("");
     let id = url.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
@@ -188,6 +267,7 @@ fn content_root<'a>(data: &'a Value, selected: Option<&'a Value>) -> &'a Value {
         .unwrap_or(data)
 }
 
+/// `Channel - Tab`, the playlist title, or the hashtag, falling back to the URL.
 fn listing_title(data: &Value, selected: Option<&Value>, url: &str) -> String {
     if let Some(ch) = jv::str_at(data, "/metadata/channelMetadataRenderer/title") {
         let tab = selected
@@ -207,6 +287,7 @@ fn listing_title(data: &Value, selected: Option<&Value>, url: &str) -> String {
         .unwrap_or_else(|| url.to_string())
 }
 
+/// Capitalises each word (`VIDEOS` and `videos` both read `Videos`).
 fn title_case(s: &str) -> String {
     s.split(' ')
         .map(|w| {
@@ -233,6 +314,8 @@ fn collect(
     token
 }
 
+/// The recursive worker of [`collect`]. Recursion depth follows the JSON nesting, which
+/// `serde_json` already bounds (128 levels).
 fn walk(
     node: &Value,
     out: &mut Vec<Entry>,
@@ -271,6 +354,7 @@ fn walk(
     }
 }
 
+/// Renderer keys that describe one video.
 fn is_video_renderer(key: &str) -> bool {
     matches!(
         key,
@@ -283,6 +367,7 @@ fn is_video_renderer(key: &str) -> bool {
     )
 }
 
+/// Appends `entry` unless it is a duplicate or the list is full.
 fn push(out: &mut Vec<Entry>, seen: &mut BTreeSet<String>, max: usize, entry: Option<Entry>) {
     if let Some(e) = entry {
         if out.len() < max && seen.insert(e.id.clone()) {
@@ -305,10 +390,12 @@ fn largest_url(v: &Value, ptr: &str) -> Option<String> {
         .map(|(_, u)| u.to_string())
 }
 
+/// The canonical watch URL of a video id.
 fn watch_url(id: &str) -> String {
     format!("https://www.youtube.com/watch?v={id}")
 }
 
+/// An [`Entry`] with the identity fields set.
 fn entry(id: &str, url: String, title: String) -> Entry {
     Entry {
         id: id.to_string(),
@@ -319,6 +406,8 @@ fn entry(id: &str, url: String, title: String) -> Entry {
     }
 }
 
+/// A `videoRenderer`-family object as an [`Entry`]: id, title, thumbnail, duration and view count
+/// as the renderer shows them. `None` without an id.
 fn video_entry(r: &Value) -> Option<Entry> {
     let id = r.get("videoId")?.as_str()?;
     let reel_title = "/navigationEndpoint/reelWatchEndpoint/overlay/reelPlayerOverlayRenderer/reelPlayerHeaderSupportedRenderers/reelPlayerHeaderRenderer/reelTitleText";
@@ -373,6 +462,7 @@ fn video_entry(r: &Value) -> Option<Entry> {
 
 /// `449,771,505 views` / `1.2M views` / `No views`; `None` for text that is
 /// not a view count (`5 watching`, `2 weeks ago`).
+/// View count from text such as `1.2M views`, via [`jv::parse_count`].
 fn views_of(text: &str) -> Option<u64> {
     let first = text.split('•').next().unwrap_or(text).trim();
     first
@@ -382,6 +472,7 @@ fn views_of(text: &str) -> Option<u64> {
         .flatten()
 }
 
+/// A `lockupViewModel` (the newer card layout) as a video or playlist [`Entry`].
 fn lockup_entry(v: &Value) -> Option<Entry> {
     let id = v.get("contentId")?.as_str()?;
     let kind = v.get("contentType").and_then(Value::as_str).unwrap_or("");
@@ -409,6 +500,7 @@ fn lockup_entry(v: &Value) -> Option<Entry> {
     }
 }
 
+/// The duration badge of a lockup, as seconds.
 fn lockup_duration(v: &Value) -> Option<u64> {
     let overlays = v
         .pointer("/contentImage/thumbnailViewModel/overlays")?
@@ -425,6 +517,7 @@ fn lockup_duration(v: &Value) -> Option<u64> {
     })
 }
 
+/// The view count in a lockup's metadata rows.
 fn lockup_views(v: &Value) -> Option<u64> {
     let ptr = "/metadata/lockupMetadataViewModel/metadata/contentMetadataViewModel/metadataRows";
     v.pointer(ptr)?.as_array()?.iter().find_map(|row| {
@@ -438,6 +531,7 @@ fn lockup_views(v: &Value) -> Option<u64> {
     })
 }
 
+/// A `shortsLockupViewModel` as an [`Entry`].
 fn shorts_entry(v: &Value) -> Option<Entry> {
     let id = jv::str_at(v, "/onTap/innertubeCommand/reelWatchEndpoint/videoId")?;
     let title = jv::str_at(v, "/overlayMetadata/primaryText/content")
@@ -450,6 +544,7 @@ fn shorts_entry(v: &Value) -> Option<Entry> {
     Some(e)
 }
 
+/// A playlist card as an [`Entry`] pointing at the playlist page.
 fn playlist_entry(r: &Value) -> Option<Entry> {
     let id = r.get("playlistId")?.as_str()?;
     let title = r.get("title").and_then(jv::text).unwrap_or_default();

@@ -1,10 +1,61 @@
-//! YouPorn (`youporn.com`), ported from yt-dlp's `youporn.py`: watch/embed
-//! pages and the category, channel, collection, tag and pornstar listings
-//! (`-p`). The site-wide listings (`/browse/...`, `/recommended`, the home
-//! page) are not ported.
+//! YouPorn videos and listings (`youporn.com`).
 //!
-//! A watch page carries `playervars: {mediaDefinitions: [...]}` whose HLS and
-//! MP4 entries are endpoints answering the real per-quality lists.
+//! Ported from yt-dlp's `youporn.py` (`YouPornIE` and the category, channel,
+//! collection, tag and pornstar list extractors; see `docs/PORTED.tsv`). The
+//! site-wide listings (`YouPornVideosIE`: `/browse/...`, `/recommended`, the
+//! home page) are not ported.
+//!
+//! # URLs handled
+//!
+//! [`classify`] accepts `youporn.com` and `www.youporn.com` and returns a
+//! [`Kind`]:
+//!
+//! - `/watch/ID[/slug]` and `/embed/ID[/slug]`: [`Kind::Video`];
+//! - `/category/SLUG[/SORT]`, `/channel/SLUG[/SORT]`,
+//!   `/collections/videos/ID[/SORT]`, `/porntags/SLUG[/SORT]`,
+//!   `/pornstar/SLUG[/SORT]`: [`Kind::List`], with the sort segment limited to
+//!   the values each listing accepts (for example `popular`, `views`,
+//!   `rating`, `time`, `duration`).
+//!
+//! # How extraction works
+//!
+//! **Video.** The canonical page `https://www.youporn.com/watch/ID` is
+//! fetched with the standard browser headers and an `age_verified=1` cookie.
+//! A page without `watch-container` is unavailable and the text of
+//! `#mainContent` becomes the error. The player data is
+//! `playervars: {mediaDefinitions: [...]}`, whose `hls` and `mp4` entries
+//! are endpoints that answer the real per-quality lists; both are requested
+//! in parallel. The real HLS master playlists (those without a boolean
+//! `defaultQuality`; all of them if none qualifies) are expanded into
+//! renditions; MP4 entries become formats with height and bitrate taken from
+//! the quality and from paths like `/720p_1500k_505835/`. The plain MP4 links
+//! often answer 410 Gone while HLS works: they are listed and the core's
+//! central probe (`probe::check_info`) drops the dead ones.
+//! The JSON-LD `VideoObject` supplies the metadata, with page scraping as
+//! fallback.
+//!
+//! **Listing.** Pages are walked through the `#next` link, collecting the
+//! links whose class is `video-title` (yt-dlp's name) or `video-title-text`
+//! (what current pages use: upstream's pattern matches nothing now, so
+//! yt-dlp's `-p` paginates forever on an empty list). An empty page, a repeated
+//! page, a `?page=N` URL (which asks for that page only) or
+//! `Context::max_entries` ends the walk; duplicate ids are removed. The title
+//! is built like yt-dlp's (`Category foo videos by rating (page=2)`).
+//!
+//! # What you get
+//!
+//! Video: `ext: mp4`, title, description (SEO boilerplate is dropped),
+//! thumbnail, `duration`, `uploader`, `upload_date`, `view_count` (read from
+//! `data-value`, or from the `feature-actionViews` block current pages use,
+//! including `181K` style counts). Listing: a playlist of entries (id, title,
+//! page URL).
+//!
+//! # Failures
+//!
+//! `YouPorn says: MESSAGE` or `Video unavailable`, `Unable to extract player
+//! vars`, `Unable to extract title`, `No video formats found`; the first
+//! listing page failing is an HTTP error, a later one just ends the listing.
+//! When the site changes check `playervars` and the link class first.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -20,20 +71,21 @@ use crate::util::{html_unescape, parse_duration, str_to_int};
 use serde_json::Value;
 use std::collections::HashSet;
 
-/// All YouPorn URLs.
+/// The YouPorn extractor. See the [module documentation](self).
 pub struct YouPorn;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: YouPorn = YouPorn;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "YouPorn";
 
-/// What a URL asks for.
+/// What a YouPorn URL asks for, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// One video.
+    /// One video; carries the numeric id.
     Video(String),
-    /// A paginated listing.
+    /// A paginated listing (category, channel, collection, tag or pornstar).
     List {
         /// yt-dlp's `type` group: `category`, `channel`, `collection`, `tag`, `pornstar`.
         page_type: &'static str,
@@ -44,7 +96,29 @@ pub enum Kind {
     },
 }
 
-/// Applies yt-dlp's seven `_VALID_URL`s (the site-wide listing is not ported).
+/// Applies yt-dlp's seven `_VALID_URL`s (the site-wide listing is not
+/// ported). `None` for other hosts, unknown paths and sort segments a listing
+/// does not accept.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youporn::{classify, Kind};
+/// use telluride::url::Url;
+///
+/// let video = Url::parse("https://www.youporn.com/watch/16290308/some-title/").unwrap();
+/// assert_eq!(classify(&video), Some(Kind::Video("16290308".into())));
+///
+/// let list = Url::parse("https://www.youporn.com/category/teen/rating/").unwrap();
+/// assert_eq!(
+///     classify(&list),
+///     Some(Kind::List { page_type: "category", id: "teen".into(), sort: Some("rating".into()) })
+/// );
+///
+/// // `bogus` is not a sort order of category listings.
+/// let bad = Url::parse("https://www.youporn.com/category/teen/bogus/").unwrap();
+/// assert_eq!(classify(&bad), None);
+/// ```
 pub fn classify(url: &Url) -> Option<Kind> {
     if url.host != "youporn.com" && url.host != "www.youporn.com" {
         return None;
@@ -105,6 +179,7 @@ pub fn classify(url: &Url) -> Option<Kind> {
     }
 }
 
+/// A GET with the standard browser headers and the age-gate cookie the site expects.
 fn page_request(url: &str) -> Request {
     let mut req = Request::get(url).header("Cookie", "age_verified=1");
     for (k, v) in crate::http::std_headers() {
@@ -113,6 +188,7 @@ fn page_request(url: &str) -> Request {
     req
 }
 
+/// First capture group (of either quote style) of the first pattern that matches.
 fn first_capture(page: &str, patterns: &[&regex::Regex]) -> Option<String> {
     patterns.iter().find_map(|re| {
         re.captures(page)
@@ -121,6 +197,7 @@ fn first_capture(page: &str, patterns: &[&regex::Regex]) -> Option<String> {
     })
 }
 
+/// The page + endpoints flow for one video id (see the module documentation).
 fn extract_video(ctx: &Context<'_>, url: &Url, id: &str) -> Result<Extracted> {
     let page = get_ok(
         ctx.fetcher,
@@ -347,7 +424,7 @@ fn element_by_id(page: &str, id: &str) -> Option<String> {
     Some(page[start..].to_string())
 }
 
-/// Every `video-title` link of a listing page, as flat entries.
+/// Every `video-title` / `video-title-text` link of a listing page, as flat entries.
 fn page_entries(page: &str, base: &Url) -> Vec<Entry> {
     let anchor = crate::re!(r"(?s)<a\b([^>]*)>(.*?)</a>");
     anchor
@@ -375,6 +452,7 @@ fn page_entries(page: &str, base: &Url) -> Vec<Entry> {
         .collect()
 }
 
+/// Walks a listing through its `#next` links; see the module documentation for the stop conditions.
 fn extract_list(
     ctx: &Context<'_>,
     url: &Url,
@@ -458,6 +536,7 @@ fn extract_list(
     }))
 }
 
+/// Uppercases the first character (for listing titles).
 fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     c.next()

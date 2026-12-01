@@ -1,7 +1,47 @@
-//! OK.ru videos (`ok.ru/video/ID`, `ok.ru/videoembed/ID`, `/live/ID`), ported
-//! from yt-dlp's `odnoklassniki.py`. The page embeds a `data-options` JSON
-//! with the player's metadata, including one MP4 URL per quality; the HLS and
-//! DASH manifests are listed as single manifest formats.
+//! OK.ru (Odnoklassniki) videos: `ok.ru/video/ID`, `ok.ru/videoembed/ID`,
+//! `ok.ru/live/ID` and the `odnoklassniki.ru` twin.
+//!
+//! Ported from yt-dlp's `odnoklassniki.py` (`OdnoklassnikiIE`; see
+//! `docs/PORTED.tsv`). Subtitles are skipped.
+//!
+//! # URLs handled
+//!
+//! [`video_id`] returns `(id, is_embed)` for `http`/`https` URLs on `ok.ru`,
+//! `odnoklassniki.ru` (with or without `www.`) shaped like `/video/ID`,
+//! `/videoembed/ID`, `/live/ID`, `/web-api/video/moviePlayer/ID` or
+//! `/dk?...st.mvId=ID`. Ids are digits (and `-`).
+//!
+//! # How extraction works
+//!
+//! 1. `GET https://ok.ru/video/ID` (or `/videoembed/ID` for embed URLs). The
+//!    site's own error box (`vp_video_stub_txt`) and the "Access to this
+//!    video is restricted" marker are turned into errors.
+//! 2. The player is configured by a `data-options` JSON attribute
+//!    ([`player_options`]; HTML-unescaped). An external player (`isExternalPlayer`)
+//!    or a `USER_YOUTUBE` provider is handed back to the registry through
+//!    `scrape::delegate`, which is how YouTube-backed posts resolve.
+//! 3. The metadata is `flashvars.metadata`, or POSTed from
+//!    `flashvars.metadataUrl` with the page location.
+//! 4. Formats: the DASH/WebM/HLS manifests the metadata names are expanded in
+//!    parallel; the `videos[]` entries are progressive MP4s whose heights are
+//!    inferred from the quality names (`mobile` 144 .. `ultra` 2160) and which
+//!    are ordered by their `type=` digit; an `rtmpUrl` becomes an `flv`
+//!    format.
+//!
+//! # What you get
+//!
+//! Title, thumbnail (`poster`), `duration`, `uploader` (author name),
+//! `upload_date` from the `ya:ovs:upload_date` meta tag, and the formats
+//! above; `webpage_url` is `https://ok.ru/video/ID`.
+//!
+//! # Failures
+//!
+//! The site's own message (removed, blocked, ...), `This video is
+//! restricted: account authentication is required`, `Unable to extract
+//! player`, `Unable to extract the player metadata`, `Unable to extract
+//! title`, and `This video is paid, subscribe to download it` when payment
+//! info is present and no format is. When the page changes, check
+//! `data-options` and `flashvars` first.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -16,17 +56,35 @@ use crate::url::{percent_decode, Url};
 use crate::util::{html_unescape, unified_date};
 use serde_json::Value;
 
-/// `https://ok.ru/video/ID` and friends, also `odnoklassniki.ru`.
+/// The OK.ru extractor. See the [module documentation](self).
 pub struct OkRu;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: OkRu = OkRu;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Odnoklassniki";
 /// yt-dlp's `qualities(...)` order of the `type=` digit, worst first.
 const QUALITY_ORDER: &str = "40123567";
 
-/// `(id, is_embed)` per yt-dlp's `_VALID_URL`.
+/// `(id, is_embed)` per yt-dlp's `_VALID_URL`; `is_embed` is true for
+/// `/videoembed/` URLs, which are fetched from the embed endpoint. `None` for
+/// other URLs.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::okru::video_id;
+/// use telluride::url::Url;
+///
+/// let page = Url::parse("https://ok.ru/video/20079905452").unwrap();
+/// assert_eq!(video_id(&page), Some(("20079905452".to_string(), false)));
+///
+/// let embed = Url::parse("https://www.ok.ru/videoembed/20079905452").unwrap();
+/// assert_eq!(video_id(&embed), Some(("20079905452".to_string(), true)));
+///
+/// assert_eq!(video_id(&Url::parse("https://ok.ru/group/123").unwrap()), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<(String, bool)> {
     let s = url.to_string();
     let c = crate::re!(r"^https?://(?:www\.)?(?:odnoklassniki|ok)\.ru/(?:video(embed)?/|web-api/video/moviePlayer/|live/|dk\?.*?st\.mvId=)([\d-]+)")
@@ -34,7 +92,19 @@ pub fn video_id(url: &Url) -> Option<(String, bool)> {
     Some((c[2].to_string(), c.get(1).is_some()))
 }
 
-/// The player options JSON: `data-options="{...ID...}"` (either quote style).
+/// The player options JSON: `data-options="{...ID...}"` (either quote style),
+/// HTML-unescaped and parsed. The attribute must mention `id`, which skips the
+/// other players on the page (related videos). `None` when absent or invalid.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::okru::player_options;
+///
+/// let page = r#"<div data-options="{&quot;a&quot;:&quot;123&quot;}"></div>"#;
+/// assert_eq!(player_options(page, "123").unwrap()["a"], "123");
+/// assert!(player_options(page, "999").is_none());
+/// ```
 pub fn player_options(page: &str, id: &str) -> Option<Value> {
     let id = regex::escape(id);
     let re = regex::Regex::new(&format!(
@@ -46,6 +116,7 @@ pub fn player_options(page: &str, id: &str) -> Option<Value> {
     parse_json(&html_unescape(raw)).ok()
 }
 
+/// Heights yt-dlp assigns to the quality names of `videos[]`.
 fn height_of(name: &str) -> Option<u32> {
     Some(match name {
         "mobile" => 144,
@@ -60,6 +131,7 @@ fn height_of(name: &str) -> Option<u32> {
     })
 }
 
+/// Position of the URL's `type=` digit in [`QUALITY_ORDER`]; higher is better.
 fn quality_rank(url: &str) -> usize {
     crate::re!(r"\btype[/=](\d)")
         .captures(url)
@@ -67,6 +139,7 @@ fn quality_rank(url: &str) -> usize {
         .unwrap_or(0)
 }
 
+/// The progressive MP4s of `videos[]`, worst to best.
 fn mp4_formats(metadata: &Value) -> Vec<Format> {
     let mut formats: Vec<Format> = metadata
         .get("videos")
@@ -87,6 +160,7 @@ fn mp4_formats(metadata: &Value) -> Vec<Format> {
     formats
 }
 
+/// DASH, WebM-DASH and HLS manifests named by the metadata, expanded in parallel.
 fn manifest_formats(fetcher: &dyn Fetcher, metadata: &Value) -> Vec<Format> {
     let url_of = |key: &str| str_at(metadata, &[key]).and_then(|u| url_or_none(&u));
     // Every manifest the page names is fetched at the same time, the answers kept in this order.
@@ -113,12 +187,14 @@ fn manifest_formats(fetcher: &dyn Fetcher, metadata: &Value) -> Vec<Format> {
     .collect()
 }
 
+/// The site's own error text when the page is a "video unavailable" stub.
 fn page_error(page: &str) -> Option<String> {
     let c = crate::re!(r#"(?s)class="[^"]*\bvp_video_stub_txt\b[^"]*"[^>]*>(.*?)</div>"#).captures(page)?;
     let text = crate::scrape::clean_html(&c[1]);
     (!text.is_empty()).then_some(text)
 }
 
+/// `flashvars.metadata`, or the JSON POSTed from `flashvars.metadataUrl`.
 fn load_metadata(ctx: &Context<'_>, flashvars: &Value) -> Result<Value> {
     if let Some(m) = flashvars.get("metadata").filter(|m| m.is_object()) {
         return Ok(m.clone());

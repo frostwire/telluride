@@ -1,7 +1,44 @@
-//! BitChute (`bitchute.com`), ported from yt-dlp's `bitchute.py` (single
-//! videos; channel and playlist pages are not ported). The beta JSON API
-//! answers the media URL, which is then probed with HEAD across the known
-//! seed hosts, as yt-dlp does.
+//! BitChute videos (`bitchute.com`).
+//!
+//! Ported from yt-dlp's `bitchute.py` (single videos only; channel and
+//! playlist pages are not ported; see `docs/PORTED.tsv`).
+//!
+//! # URLs handled
+//!
+//! [`video_id`] accepts `http`/`https` URLs on `bitchute.com`, `www.` or
+//! `old.`: `/video/ID`, `/embed/ID` and `/torrent/X/ID`, for example
+//! `https://www.bitchute.com/video/UGlrF9o9b-Q/`.
+//!
+//! # How extraction works
+//!
+//! BitChute's beta JSON API (`https://api.bitchute.com/api/beta/`, POST with
+//! `{"video_id": ID}`):
+//!
+//! 1. `video/media` returns `media_url`. A `.m3u8` URL (live) is expanded as
+//!    HLS. Otherwise the file lives on one of a set of `seedNN.bitchute.com`
+//!    hosts, and the one named in the URL is often down, so
+//!    [`candidate_urls`] lists the same path on every known seed host and a
+//!    HEAD request picks the first that answers below 400 (its
+//!    `Content-Length` becomes `filesize`). This HEAD probe is the one
+//!    deliberate exception to "extractors do not probe": it chooses a host,
+//!    it does not validate the final link.
+//! 2. `video` supplies the title, description, thumbnail, publish date,
+//!    duration and view count; `channel` the uploader name. Both are
+//!    best-effort: when they fail, the id is the title.
+//!
+//! # What you get
+//!
+//! One progressive format (or HLS renditions), id, title, description,
+//! thumbnail, `upload_date`, `duration`, `view_count`, `uploader`, and
+//! `webpage_url` normalised to `https://www.bitchute.com/video/ID/`.
+//!
+//! # Failures
+//!
+//! A 403 whose error reason mentions a location is reported as
+//! `... This video is geo-restricted`; other non-2xx answers are
+//! [`Error::Http`]; no reachable seed gives `Video is unavailable. Please
+//! make sure this video is playable in the browser before reporting this
+//! issue.` The seed host list is the likeliest thing to go stale.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -12,20 +49,38 @@ use crate::url::Url;
 use crate::util::{parse_duration, unified_date};
 use serde_json::{json, Value};
 
-/// `https://www.bitchute.com/video/ID` and `/embed/ID`, `/torrent/X/ID`.
+/// The BitChute extractor. See the [module documentation](self).
 pub struct BitChute;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: BitChute = BitChute;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "BitChute";
+/// Base of the beta JSON API.
 const API: &str = "https://api.bitchute.com/api/beta/";
+/// Known `seedNN` storage hosts, copied from yt-dlp, tried when the one in the media URL is dead.
 const SEED_HOSTS: [&str; 16] = [
     "seed122", "seed125", "seed126", "seed128", "seed132", "seed150", "seed151", "seed152",
     "seed153", "seed167", "seed171", "seed177", "seed305", "seed307", "seedp29xb", "zb10-7gsop1v78",
 ];
 
-/// The video id, as yt-dlp's `_VALID_URL` captures it.
+/// The video id, as yt-dlp's `_VALID_URL` captures it; `None` for other URLs.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::bitchute::video_id;
+/// use telluride::url::Url;
+///
+/// let url = Url::parse("https://www.bitchute.com/video/UGlrF9o9b-Q/").unwrap();
+/// assert_eq!(video_id(&url).as_deref(), Some("UGlrF9o9b-Q"));
+///
+/// let embed = Url::parse("https://old.bitchute.com/embed/UGlrF9o9b-Q").unwrap();
+/// assert_eq!(video_id(&embed).as_deref(), Some("UGlrF9o9b-Q"));
+///
+/// assert_eq!(video_id(&Url::parse("https://www.bitchute.com/channel/x/").unwrap()), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<String> {
     let s = url.to_string();
     crate::re!(r"^https?://(?:(?:www|old)\.)?bitchute\.com/(?:video|embed|torrent/[^/?#]+)/([^/?#&]+)")
@@ -33,12 +88,14 @@ pub fn video_id(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
+/// POST `data` as JSON to an API endpoint, returning the status and the body when it is JSON.
 fn call_api(fetcher: &dyn Fetcher, endpoint: &str, data: &Value) -> Result<(u16, Option<Value>)> {
     let req = Request::post_json(format!("{API}{endpoint}"), &data.to_string())
         .header("Accept", "application/json");
     json_with_status(fetcher, &req)
 }
 
+/// [`call_api`] that turns a geo-block (403 with a location reason) and any non-2xx into an error.
 fn call_api_ok(fetcher: &dyn Fetcher, endpoint: &str, data: &Value) -> Result<Value> {
     let (status, body) = call_api(fetcher, endpoint, data)?;
     if status == 403 {
@@ -64,7 +121,20 @@ fn call_api_ok(fetcher: &dyn Fetcher, endpoint: &str, data: &Value) -> Result<Va
 }
 
 /// The URLs worth probing: the media URL itself and, for `seedNN` hosts, the
-/// same path on every other known seed (deduplicated, original first).
+/// same path on every other known seed (deduplicated, original first). Media
+/// URLs on other hosts yield just themselves.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::bitchute::candidate_urls;
+///
+/// let urls = candidate_urls("https://seed122.bitchute.com/abc/file.mp4");
+/// assert_eq!(urls[0], "https://seed122.bitchute.com/abc/file.mp4");
+/// assert!(urls.contains(&"https://seed125.bitchute.com/abc/file.mp4".to_string()));
+///
+/// assert_eq!(candidate_urls("https://cdn.example.com/a.mp4").len(), 1);
+/// ```
 pub fn candidate_urls(media_url: &str) -> Vec<String> {
     let re = crate::re!(r"^(https?://)(seed\d+)(\.bitchute\.com)");
     let mut out: Vec<String> = vec![media_url.to_string()];
@@ -80,6 +150,7 @@ pub fn candidate_urls(media_url: &str) -> Vec<String> {
     out
 }
 
+/// HEAD `url`: `Some(content_length)` when it answers below 400, `None` otherwise.
 fn probe(fetcher: &dyn Fetcher, url: &str) -> Option<Option<u64>> {
     let mut req = Request::get(url);
     req.method = Method::Head;

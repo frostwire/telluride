@@ -1,17 +1,82 @@
-//! PornHub (`pornhub.com`, `.net`, `.org`, premium, the onion mirror and
-//! Thumbzilla), ported from yt-dlp's `pornhub.py`: video pages, the
-//! user/model/channel/pornstar/category listings (`-p`) and `/playlist/` pages.
+//! PornHub videos, listings and playlists: `pornhub.com`, `.net`, `.org`,
+//! the `pornhubpremium` twins, the onion mirror and Thumbzilla.
 //!
-//! A video page carries `var flashvars_N = {..., mediaDefinitions: [...]}`
-//! with HLS manifests and a `get_media` endpoint that lists the MP4 qualities.
-//! That endpoint answers an empty list unless the request returns the session
-//! cookie the page set, so the page's `Set-Cookie` lines are replayed. Older
-//! pages assemble the URLs from obfuscated `media_`/`quality_` JavaScript
-//! variables (string concatenation only, no engine needed).
+//! Ported from yt-dlp's `pornhub.py` (`PornHubIE`, `PornHubUserIE`,
+//! `PornHubPagedVideoListIE`, `PornHubUserVideosUploadIE`, `PornHubPlaylistIE`,
+//! all folded into this one extractor; see `docs/PORTED.tsv`).
 //!
-//! yt-dlp also logs in with a netrc account and, for pages that answer a
-//! JavaScript cookie challenge, drives PhantomJS; neither is ported: the
-//! challenge is reported as an error.
+//! # URLs handled
+//!
+//! [`classify`] returns a [`Kind`] (the host is normalised to the mirror's
+//! domain without `www.`; the onion address maps to `pornhub.com`):
+//!
+//! - `/view_video.php?viewkey=KEY`, `/video/show?viewkey=KEY`,
+//!   `/embed/KEY` and `thumbzilla.com/video/KEY/...`: [`Kind::Video`]. View
+//!   keys are lowercase letters and digits.
+//! - `/playlist/ID`: [`Kind::Playlist`].
+//! - `/users/NAME`, `/channels/NAME`, `/model/NAME`, `/pornstar/NAME` (a bare
+//!   profile lists its `/videos`, keeping an explicit `?page=`; `.../videos`
+//!   and `.../videos/upload` are kept) and any other path (categories,
+//!   `/video?o=mv`, ...): [`Kind::Listing`].
+//!
+//! Anything on a PornHub host that is not a video, embed or playlist is thus a
+//! listing: `suitable` is deliberately broad on those hosts.
+//!
+//! # How extraction works
+//!
+//! **Video.** The page `https://www.HOST/view_video.php?viewkey=KEY` is
+//! fetched with the age-gate cookies (yt-dlp's `_set_age_cookies` plus
+//! `platform=pc`) and the standard browser headers. A redirect to a different
+//! view key means "deleted or requires login". The page's session cookies
+//! (`ss` in particular) are kept: the `get_media` endpoint answers an empty
+//! list unless the request carries them. Then:
+//!
+//! 1. `var flashvars_N = {...}`: `mediaDefinitions` lists HLS/DASH manifests
+//!    and one or more `/video/get_media` endpoints (fetched with the session
+//!    cookies; each answers the MP4 qualities); `image_url` and
+//!    `video_duration` give thumbnail and duration.
+//! 2. Older pages assemble URLs from obfuscated `media_*`/`quality_*`
+//!    JavaScript variables ([`extract_js_vars`], string concatenation only, no
+//!    JS engine); the mobile/TV variant of the page (`platform=tv`) names one
+//!    `mediastring`; `downloadBtn` links are added.
+//! 3. Manifests are expanded with the site's `Origin`/`Referer` headers.
+//!    When plain file links are on offer, HLS playlists are not fetched now:
+//!    they would list the same qualities one round trip later, so they are
+//!    stored in `Info::deferred_playlists` (never serialized) and the core
+//!    expands them only if a plain file turns out dead (`app::extract_video`).
+//!    A master playlist that cannot be fetched (the site refuses it
+//!    intermittently with HTTP 410) stays as the bare manifest URL, ranked
+//!    below real formats, and the downloader can still fetch its fragments.
+//!
+//! The uploader comes from the `From:` block, the 2026 `usernameWrap` markup
+//! (upstream's block is gone) or `MODEL_PROFILE`; the date from the file
+//! paths (`/YYYYMM/DD/`) or the JSON-LD.
+//!
+//! **Listing.** Pages `?page=N` are collected from links carrying a
+//! `viewkey` and a `title` inside the main `container` (the drop-down menu
+//! before it is skipped) until a page is empty, the page has no
+//! `page_next`/`rel=next`/`moreDataBtn`, an explicit `?page=` was given, or
+//! `Context::max_entries` is reached. A 404 on a pornstar's `/videos` falls back to
+//! the main page. **Playlist.** The page's `playlistId`, `itemsCount` and
+//! `token` drive `/playlist/viewChunked` (36 videos on the first page, 40 per
+//! chunk).
+//!
+//! # What you get
+//!
+//! Video: title (`twitter:title`, `<h1>`, ...), formats, thumbnail, duration,
+//! `uploader`, `upload_date`, `view_count` (short counts such as `2.8M`
+//! are understood) and `http_headers` with the site `Origin`/`Referer`.
+//! Listing/playlist: a playlist titled with the id.
+//!
+//! # Failures
+//!
+//! `PornHub said: MESSAGE` (removed or unavailable), a geo-restriction error,
+//! `Video ID is locked`, `Redirection detected; ...`, `Unable to extract
+//! title` and `Unable to extract the media URL`. The site's JavaScript
+//! cookie challenge (a `RNKEY` page) is reported as `The site answered with
+//! a JavaScript challenge page, which Telluride cannot solve`: yt-dlp drives
+//! PhantomJS for it, and that is not ported (nor is its netrc login). The
+//! TLS-impersonating requests of upstream are plain requests here.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -27,12 +92,13 @@ use crate::util::{cookie_header, html_unescape, unified_date};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
-/// All PornHub URLs.
+/// The PornHub extractor. See the [module documentation](self).
 pub struct Pornhub;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Pornhub = Pornhub;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "PornHub";
 
 /// yt-dlp's `_set_age_cookies` plus the `platform` cookie of the page variant.
@@ -42,7 +108,7 @@ fn base_cookies(platform: &str) -> String {
     )
 }
 
-/// What a URL asks for.
+/// What a PornHub URL asks for, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Kind {
     /// One video: the mirror host (`pornhub.com`, ...) and the view key.
@@ -72,6 +138,7 @@ pub enum Kind {
     },
 }
 
+/// The Tor mirror's address; it is treated as `pornhub.com`.
 const ONION: &str = "pornhubvybmsymdol4iibwgwtkpwmeyd6luq2gxajgjzfjvotyt5zhyd.onion";
 
 /// The mirror a host belongs to: `pornhub.com`, `pornhubpremium.net`, ...; the
@@ -91,11 +158,42 @@ fn site_host(url: &Url) -> Option<String> {
     None
 }
 
+/// View keys are lowercase letters and digits.
 fn is_view_key(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
 }
 
-/// Applies yt-dlp's five `_VALID_URL`s, most specific first.
+/// Applies yt-dlp's five `_VALID_URL`s, most specific first. `None` only for
+/// hosts that are not PornHub (or Thumbzilla), malformed view keys and the
+/// empty path; every other path on a PornHub host is a listing.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::pornhub::{classify, Kind};
+/// use telluride::url::Url;
+///
+/// let video = Url::parse("https://www.pornhub.com/view_video.php?viewkey=ph5a1234abcd").unwrap();
+/// assert_eq!(
+///     classify(&video),
+///     Some(Kind::Video { host: "pornhub.com".into(), id: "ph5a1234abcd".into() })
+/// );
+///
+/// let playlist = Url::parse("https://www.pornhub.com/playlist/12345").unwrap();
+/// assert!(matches!(classify(&playlist), Some(Kind::Playlist { .. })));
+///
+/// // A bare profile lists its /videos.
+/// let model = Url::parse("https://www.pornhub.com/model/someone").unwrap();
+/// match classify(&model) {
+///     Some(Kind::Listing { url, id, .. }) => {
+///         assert_eq!(url, "https://www.pornhub.com/model/someone/videos");
+///         assert_eq!(id, "someone");
+///     }
+///     other => panic!("unexpected {other:?}"),
+/// }
+///
+/// assert_eq!(classify(&Url::parse("https://example.com/view_video.php?viewkey=a").unwrap()), None);
+/// ```
 pub fn classify(url: &Url) -> Option<Kind> {
     if url.host_is("thumbzilla.com") {
         let rest = url.path.strip_prefix("/video/")?;
@@ -167,7 +265,7 @@ pub fn classify(url: &Url) -> Option<Kind> {
     })
 }
 
-/// `url` with its `page` query parameter set to `num`.
+/// `url` with its `page` query parameter set to `num` (any fragment and earlier `page=` dropped).
 fn with_page(url: &str, num: u64) -> String {
     let url = url.split('#').next().unwrap_or(url);
     let (base, query) = url.split_once('?').unwrap_or((url, ""));
@@ -180,6 +278,7 @@ fn with_page(url: &str, num: u64) -> String {
     format!("{base}?{}", pairs.join("&"))
 }
 
+/// The `page=N` of a listing URL, when it has one.
 fn page_of(url: &str) -> Option<u64> {
     let query = url.split_once('?')?.1;
     query
@@ -188,6 +287,7 @@ fn page_of(url: &str) -> Option<u64> {
         .and_then(|v| v.parse().ok())
 }
 
+/// The `Origin`/`Referer` the CDN and `get_media` expect, for a mirror host.
 fn headers_for(host: &str) -> [(&'static str, String); 2] {
     [
         ("Origin", format!("https://www.{host}")),
@@ -195,6 +295,7 @@ fn headers_for(host: &str) -> [(&'static str, String); 2] {
     ]
 }
 
+/// A GET with the given cookies and the standard browser headers.
 fn page_request(url: &str, cookies: &str) -> Request {
     let mut req = Request::get(url).header("Cookie", cookies);
     for (k, v) in std_headers() {
@@ -203,6 +304,7 @@ fn page_request(url: &str, cookies: &str) -> Request {
     req
 }
 
+/// A JSON number or numeric string as `u32`.
 fn int_of(v: &Value) -> Option<u32> {
     match v {
         Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
@@ -224,6 +326,18 @@ fn remove_quotes(s: &str) -> String {
 
 /// yt-dlp's `extract_js_vars`: `var a="x"+"y"; b=a+"z"` becomes `{a: xy, b: xyz}`
 /// (concatenation, `/* comments */`, quotes and references to earlier names only).
+/// Anything it does not understand yields a literal, never an error, so hostile
+/// pages cannot make it fail.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::pornhub::extract_js_vars;
+///
+/// let vars = extract_js_vars(r#"var a="x"+"y"; b=a+/* hidden */"z""#);
+/// assert_eq!(vars["a"], "xy");
+/// assert_eq!(vars["b"], "xyz");
+/// ```
 pub fn extract_js_vars(assignments: &str) -> BTreeMap<String, String> {
     fn value(input: &str, vars: &BTreeMap<String, String>) -> String {
         let no_comments = crate::re!(r"(?s)/\*.*?\*/").replace_all(input, "");
@@ -263,6 +377,7 @@ fn session_cookies(resp: &Response, platform: &str) -> String {
     }
 }
 
+/// Fetches the video page for `platform` (`pc` or `tv`); refuses a redirect to another view key.
 fn download_video_page(
     fetcher: &dyn Fetcher,
     host: &str,
@@ -281,6 +396,7 @@ fn download_video_page(
     Ok((resp.text(), session_cookies(&resp, platform)))
 }
 
+/// The error a page announces instead of a video (JS challenge, removal notice, geo-block), if any.
 fn page_error(page: &str, id: &str) -> Option<Error> {
     let challenge = crate::re!(
         r#"<body\b[^>]+\bonload=["']go\(\)|document\.cookie\s*=\s*["']RNKEY=|document\.location\.reload\(true\)"#
@@ -313,6 +429,7 @@ fn page_error(page: &str, id: &str) -> Option<Error> {
     None
 }
 
+/// Title from `twitter:title`, the `<h1>`, `data-video-title` or `shareTitle`.
 fn video_title(page: &str) -> Option<String> {
     if let Some(t) = html::meta_content(page, &["twitter:title"]) {
         return Some(t);
@@ -443,6 +560,7 @@ fn count(page: &str, re: &regex::Regex) -> Option<u64> {
     cleaned.parse().ok()
 }
 
+/// The video flow described in the module documentation.
 fn extract_video(ctx: &Context<'_>, url: &Url, host: &str, id: &str) -> Result<Extracted> {
     let (page, cookies) = download_video_page(ctx.fetcher, host, id, "pc")?;
     if let Some(e) = page_error(&page, id) {
@@ -632,6 +750,7 @@ fn page_entries(page: &str, host: &str) -> Vec<Entry> {
         .collect()
 }
 
+/// Whether the listing page offers a next page.
 fn has_more(page: &str) -> bool {
     crate::re!(
         r#"<li[^>]+\bclass=["']page_next|<link[^>]+\brel=["']next|<button[^>]+\bid=["']moreDataBtn"#
@@ -639,6 +758,7 @@ fn has_more(page: &str) -> bool {
     .is_match(page)
 }
 
+/// A listing: `?page=N` pages until empty, explicit page, or `max_entries`.
 fn extract_listing(ctx: &Context<'_>, host: &str, url: &str, id: &str) -> Result<Extracted> {
     let cookies = base_cookies("pc");
     let page = page_of(url);
@@ -673,6 +793,7 @@ fn extract_listing(ctx: &Context<'_>, host: &str, url: &str, id: &str) -> Result
     finish_playlist(ctx, id, entries)
 }
 
+/// Deduplicates by id, truncates to `max_entries` and wraps the entries as a playlist titled `id`.
 fn finish_playlist(ctx: &Context<'_>, id: &str, mut entries: Vec<Entry>) -> Result<Extracted> {
     let mut seen = HashSet::new();
     entries.retain(|e| seen.insert(e.id.clone()));
@@ -685,6 +806,7 @@ fn finish_playlist(ctx: &Context<'_>, id: &str, mut entries: Vec<Entry>) -> Resu
     }))
 }
 
+/// A `/playlist/ID` page: first page, then the `viewChunked` pages.
 fn extract_playlist(ctx: &Context<'_>, host: &str, url: &str, id: &str) -> Result<Extracted> {
     let cookies = base_cookies("pc");
     let first = get_ok(ctx.fetcher, &page_request(url, &cookies))?.text();

@@ -1,6 +1,34 @@
-//! VidLii (`vidlii.com/watch?v=ID`), ported from yt-dlp's `vidlii.py`: the
-//! watch page names its MP4 sources in the player bootstrap script; each is
-//! probed with HEAD before it is offered.
+//! VidLii videos: `vidlii.com/watch?v=ID` and `vidlii.com/embed?v=ID`.
+//!
+//! Ported from yt-dlp's `vidlii.py` (`VidLiiIE`; see `docs/PORTED.tsv`).
+//!
+//! # URLs handled
+//!
+//! [`video_id`] accepts `http`/`https` URLs on `vidlii.com` (also `www.`) with
+//! path `/watch` or `/embed` and a `v=` parameter holding an 11 character id
+//! of letters, digits, `_` and `-`. The page is always fetched as
+//! `https://www.vidlii.com/watch?v=ID`.
+//!
+//! # How extraction works
+//!
+//! The watch page's player bootstrap names the video files as
+//! `src: "..."` (or single-quoted) entries ([`page_sources`]); relative ones
+//! are resolved against the page. The pattern also catches `hdsrc`, exactly as
+//! yt-dlp's regex does. The height comes from the file name (`NNN.mp4`,
+//! default 360). Each source is probed with a HEAD request and only reachable
+//! ones are offered; this mirrors yt-dlp's own `_check_formats` here, and
+//! it is the one place this extractor makes extra requests.
+//!
+//! # What you get
+//!
+//! `NNNp` MP4 formats, title (`<h1>`, falling back to `<title>`), description,
+//! thumbnail, `uploader`, `upload_date`, `duration` and `view_count`, each
+//! from the first of several page patterns that matches.
+//!
+//! # Failures
+//!
+//! `Unable to extract title` (page layout changed or video removed) and
+//! yt-dlp's `No video formats found` when no source answers the probe.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -11,15 +39,31 @@ use crate::scrape::{finish, format_from_url, new_info, text_date, url_or_none};
 use crate::url::Url;
 use crate::util::{clean_text, html_unescape, str_to_int};
 
-/// VidLii watch and embed URLs.
+/// The VidLii extractor. See the [module documentation](self).
 pub struct VidLii;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: VidLii = VidLii;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "VidLii";
 
-/// The 11-character video id, per yt-dlp's `_VALID_URL`.
+/// The 11-character video id, per yt-dlp's `_VALID_URL`; `None` for other URLs.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::vidlii::video_id;
+/// use telluride::url::Url;
+///
+/// let watch = Url::parse("https://www.vidlii.com/watch?v=tJluaH4BJ3v").unwrap();
+/// assert_eq!(video_id(&watch).as_deref(), Some("tJluaH4BJ3v"));
+///
+/// let embed = Url::parse("https://vidlii.com/embed?v=tJluaH4BJ3v").unwrap();
+/// assert_eq!(video_id(&embed).as_deref(), Some("tJluaH4BJ3v"));
+///
+/// assert_eq!(video_id(&Url::parse("https://www.vidlii.com/user/x").unwrap()), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<String> {
     let s = url.to_string();
     crate::re!(r"^https?://(?:www\.)?vidlii\.com/(?:watch|embed)\?.*?\bv=([0-9A-Za-z_-]{11})")
@@ -27,14 +71,25 @@ pub fn video_id(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
+/// HEAD `url`: true when the answer is below 400.
 fn reachable(fetcher: &dyn Fetcher, url: &str) -> bool {
     let mut req = Request::get(url);
     req.method = Method::Head;
     fetcher.fetch(&req).is_ok_and(|r| r.status < 400)
 }
 
-/// Every `src: "..."` / `src: '...'` of the page (the pattern also matches
-/// inside `hdsrc`, exactly as yt-dlp's does; unreachable ones are dropped).
+/// Every `src: "..."` / `src: '...'` of the page, in page order (the pattern
+/// also matches inside `hdsrc`, exactly as yt-dlp's does; unreachable ones are
+/// dropped later by the caller).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::vidlii::page_sources;
+///
+/// let page = r#"src: "https://cdn.example/a/360.mp4", hdsrc: '/hd/720.mp4'"#;
+/// assert_eq!(page_sources(page), ["https://cdn.example/a/360.mp4", "/hd/720.mp4"]);
+/// ```
 pub fn page_sources(page: &str) -> Vec<String> {
     let double = crate::re!(r#"src\s*:\s*"((?:https?://)?[^"]+)""#);
     let single = crate::re!(r"src\s*:\s*'((?:https?://)?[^']+)'");
@@ -47,6 +102,7 @@ pub fn page_sources(page: &str) -> Vec<String> {
     found.into_iter().map(|(_, s)| s).collect()
 }
 
+/// First non-empty trimmed capture of the first pattern that matches.
 fn first<'a>(patterns: &[&regex::Regex], page: &'a str) -> Option<&'a str> {
     crate::util::search_regex(patterns, page).map(str::trim).filter(|s| !s.is_empty())
 }

@@ -1,9 +1,67 @@
-//! PeerTube videos, accounts, channels and playlists on the instances yt-dlp
-//! knows, ported from yt-dlp's `peertube.py` (`PeerTubeIE`,
-//! `PeerTubePlaylistIE`). Every instance speaks the same REST API
-//! (`/api/v1/videos/ID`); the instance list is yt-dlp's (about 1300 hosts).
-//! The `peertube:HOST:ID` pseudo-URL, subtitles and video passwords are not
-//! ported.
+//! PeerTube videos, accounts, channels and playlists on the instances yt-dlp knows.
+//!
+//! Ported from yt-dlp's `peertube.py` (`PeerTubeIE`, `PeerTubePlaylistIE`); see
+//! `docs/PORTED.tsv`.
+//!
+//! PeerTube is a federation of independent servers that all speak the same REST API, so one
+//! extractor serves them all, but only for hosts on the built-in list (see [`is_instance`] and
+//! the private `instances` module): `suitable` must be decided offline from the URL alone, and
+//! a PeerTube URL on an unlisted host is indistinguishable from any other web page. Such pages
+//! fall through to the generic scraper.
+//!
+//! # URLs handled
+//!
+//! On a listed host only ([`classify`] returns a [`Kind`]):
+//!
+//! * [`Kind::Video`] - `https://HOST/w/ID`, `/videos/watch/ID`, `/videos/embed/ID`,
+//!   `/api/v1/videos/ID`, where `ID` is a 22-character short id or a UUID;
+//! * [`Kind::List`] - `/a/ACCOUNT` (account), `/c/CHANNEL` (channel) and `/w/p/PLAYLIST`
+//!   (playlist).
+//!
+//! The `peertube:HOST:ID` pseudo-URL, subtitles and password-protected videos are not ported.
+//!
+//! # How it extracts
+//!
+//! * **Video**: `GET https://HOST/api/v1/videos/ID`. The formats are the HLS playlists of
+//!   `streamingPlaylists` (expanded into variants) plus every web-video and playlist file
+//!   with its resolution label, size and frame rate. A description of 250 characters or more
+//!   is truncated by the API, so the full text is fetched from `.../description`. The
+//!   webpage URL is normalised to `https://HOST/videos/watch/ID`.
+//! * **List**: pages of 30 videos from `/api/v1/<collection>/NAME/videos` (newest first,
+//!   NSFW included), up to `max_entries` entries or 50 pages, as a [`Playlist`] whose
+//!   entries point at `https://HOST/w/ID`.
+//!
+//! # Failure modes
+//!
+//! A removed or private video gives the API's 404/403 as [`Error::Http`];
+//! a video without any file gives `No video formats found`; a title-less answer gives
+//! `[PeerTube] Unable to extract title`. Instances that are down or block the client surface as
+//! [`Error::Network`].
+//!
+//! # What `Info` contains
+//!
+//! `id`, `title`, `description`, `thumbnail`, `upload_date`, `uploader` (the account's display
+//! name), `duration`, `view_count` and the formats (audio-only files have `vcodec` `none`).
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::peertube::{classify, is_instance, Kind};
+//! use telluride::url::Url;
+//!
+//! assert!(is_instance("bitcointv.com"));
+//! assert!(!is_instance("not-a-peertube.example"));
+//!
+//! let video = Url::parse("https://bitcointv.com/w/9wLTaGeJYPrfPdRVVdYKsZ").unwrap();
+//! assert!(matches!(classify(&video), Some(Kind::Video { .. })));
+//!
+//! let channel = Url::parse("https://bitcointv.com/c/somechannel/videos").unwrap();
+//! assert!(matches!(classify(&channel), Some(Kind::List { collection: "video-channels", .. })));
+//!
+//! // Same shape of URL, unknown host: not ours.
+//! let other = Url::parse("https://not-a-peertube.example/w/9wLTaGeJYPrfPdRVVdYKsZ").unwrap();
+//! assert_eq!(classify(&other), None);
+//! ```
 
 mod instances;
 
@@ -19,32 +77,70 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// PeerTube pages on known instances.
+/// The extractor for PeerTube pages on the instances in the built-in list.
 pub struct PeerTube;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: PeerTube = PeerTube;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "PeerTube";
+/// Videos requested per listing page (the API's `count`).
 const PAGE_SIZE: usize = 30;
 /// Listings are cut after this many pages.
 const MAX_PAGES: usize = 50;
 
-/// Which PeerTube page a URL is.
+/// Which PeerTube page a URL is, as returned by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Kind {
     /// `https://HOST/w/ID`, `/videos/watch/ID`, `/videos/embed/ID`, `/api/vN/videos/ID`.
-    Video { host: String, id: String },
+    Video {
+        /// The instance host (lower case).
+        host: String,
+        /// Short id or UUID of the video.
+        id: String,
+    },
     /// `/a/ACCOUNT`, `/c/CHANNEL` or `/w/p/PLAYLIST`: (host, API collection, name).
-    List { host: String, collection: &'static str, name: String },
+    List {
+        /// The instance host (lower case).
+        host: String,
+        /// API collection: `accounts`, `video-channels` or `video-playlists`.
+        collection: &'static str,
+        /// Account, channel or playlist name as in the URL.
+        name: String,
+    },
 }
 
-/// True when `host` is a PeerTube instance yt-dlp knows.
+/// True when `host` is a PeerTube instance yt-dlp knows (case-insensitive; a binary search over
+/// the sorted list, so it is cheap enough for `suitable`).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::peertube::is_instance;
+///
+/// assert!(is_instance("BitcoinTV.com"));
+/// assert!(!is_instance("youtube.com"));
+/// ```
 pub fn is_instance(host: &str) -> bool {
     instances::INSTANCES.binary_search(&host.to_ascii_lowercase().as_str()).is_ok()
 }
 
-/// Classifies `url` with yt-dlp's two `_VALID_URL`s.
+/// Classifies `url` with yt-dlp's two `_VALID_URL`s. `None` unless the host is a known instance
+/// and the path is a video, account, channel or playlist page.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::peertube::{classify, Kind};
+/// use telluride::url::Url;
+///
+/// let u = Url::parse("https://bitcointv.com/a/someone").unwrap();
+/// assert_eq!(
+///     classify(&u),
+///     Some(Kind::List { host: "bitcointv.com".into(), collection: "accounts", name: "someone".into() })
+/// );
+/// ```
 pub fn classify(url: &Url) -> Option<Kind> {
     if !matches!(url.scheme.as_str(), "http" | "https") || !is_instance(&url.host) {
         return None;
@@ -63,10 +159,13 @@ pub fn classify(url: &Url) -> Option<Kind> {
     Some(Kind::List { host, collection, name: c[2].to_string() })
 }
 
+/// The height in a resolution label such as `720p` (also `1280x720` style labels via the caller).
 fn resolution_height(label: &str) -> Option<u32> {
     crate::re!(r"(\d+)p").captures(label).and_then(|c| c[1].parse().ok())
 }
 
+/// Formats from API `files` entries: height/width from the resolution label, size, frame rate;
+/// the pseudo-resolution `0p` is an audio-only file.
 fn file_formats(files: &[Value]) -> Vec<Format> {
     files
         .iter()
@@ -92,10 +191,12 @@ fn file_formats(files: &[Value]) -> Vec<Format> {
         .collect()
 }
 
+/// URL of an API v1 endpoint on `host`.
 fn api(host: &str, path: &str) -> String {
     format!("https://{host}/api/v1/{path}")
 }
 
+/// One video through the REST API; see the module docs for what is collected.
 fn extract_video(ctx: &Context<'_>, host: &str, id: &str) -> Result<Extracted> {
     let video = get_json(ctx.fetcher, &Request::get(api(host, &format!("videos/{id}"))))?;
     let title = str_at(&video, &["name"]).ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
@@ -138,6 +239,8 @@ fn extract_video(ctx: &Context<'_>, host: &str, id: &str) -> Result<Extracted> {
     finish(KEY, info)
 }
 
+/// An account, channel or playlist as a [`Playlist`], paged until `max_entries`, the end of the
+/// listing or [`MAX_PAGES`]. A missing collection title falls back to the name in the URL.
 fn extract_list(ctx: &Context<'_>, host: &str, collection: &str, name: &str) -> Result<Extracted> {
     let info = get_json(ctx.fetcher, &Request::get(api(host, &format!("{collection}/{name}")))).unwrap_or(Value::Null);
     let mut entries = Vec::new();

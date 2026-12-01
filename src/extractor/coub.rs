@@ -1,6 +1,35 @@
-//! Coub (`coub.com`), ported from yt-dlp's `coub.py`. Coub serves looped
-//! muted video and a separate audio track, so formats are video-only and
-//! audio-only pairs, exactly as yt-dlp lists them.
+//! Coub (`coub.com`) looped clips.
+//!
+//! Ported from yt-dlp's `coub.py` (`CoubIE`; see `docs/PORTED.tsv`). The
+//! `coub:` URL scheme is not supported.
+//!
+//! # URLs handled
+//!
+//! [`video_id`] accepts `https://coub.com/view/ID`, `/embed/ID`,
+//! `/coubs/ID` and the legacy Flash player URL
+//! `https://c-cdn.coub.com/fb-player.swf?...coubID=ID`. The id is lowercase
+//! letters and digits.
+//!
+//! # How extraction works
+//!
+//! One request to the public API, `https://coub.com/api/v2/coubs/ID.json`.
+//! A Coub is a muted looping video plus a separate audio track, so the
+//! formats are not merged: `file_versions.html5.video.{low,med,high,higher}`
+//! become video-only formats (`html5-video-QUALITY`),
+//! `file_versions.html5.audio.*` audio-only ones (`html5-audio-QUALITY`),
+//! and the `iphone` and `mobile.audio_url` links are added as extras.
+//!
+//! # What you get
+//!
+//! Title, thumbnail (`picture`), `duration`, `upload_date`, `uploader`
+//! (channel title) and `view_count`, with those video-only/audio-only formats
+//! (`filesize` from the API's `size`).
+//!
+//! # Failures
+//!
+//! A non-JSON answer is [`Error::Http`] with the status (404 for removed
+//! coubs); a JSON `error` field becomes `coub said: ...`; a record without a
+//! title is `Unable to extract title`.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -13,16 +42,33 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// `https://coub.com/view/ID`, `/embed/ID`, `/coubs/ID`.
+/// The Coub extractor. See the [module documentation](self).
 pub struct Coub;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Coub = Coub;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Coub";
+/// The html5 quality ladder the API offers, worst to best.
 const QUALITIES: [&str; 4] = ["low", "med", "high", "higher"];
 
-/// The coub id, as yt-dlp's `_VALID_URL` captures it.
+/// The coub id, as yt-dlp's `_VALID_URL` captures it; `None` for other URLs.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::coub::video_id;
+/// use telluride::url::Url;
+///
+/// let url = Url::parse("http://coub.com/view/5hgox").unwrap();
+/// assert_eq!(video_id(&url).as_deref(), Some("5hgox"));
+///
+/// let embed = Url::parse("https://coub.com/embed/5hgox?muted=true").unwrap();
+/// assert_eq!(video_id(&embed).as_deref(), Some("5hgox"));
+///
+/// assert_eq!(video_id(&Url::parse("https://coub.com/community/art").unwrap()), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<String> {
     let s = url.to_string();
     crate::re!(r"^https?://(?:coub\.com/(?:view|embed|coubs)/|c-cdn\.coub\.com/fb-player\.swf\?.*\bcoub(?:ID|id)=)([\da-z]+)")
@@ -30,6 +76,7 @@ pub fn video_id(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
+/// Video-only and audio-only formats of `file_versions.html5`.
 fn html5_formats(file_versions: &Value) -> Vec<Format> {
     let mut out = Vec::new();
     for kind in ["video", "audio"] {
@@ -57,6 +104,7 @@ fn html5_formats(file_versions: &Value) -> Vec<Format> {
     out
 }
 
+/// The `iphone` combined file and the mobile audio link, when present.
 fn extra_formats(file_versions: &Value) -> Vec<Format> {
     let mut out = Vec::new();
     if let Some(u) = str_at(file_versions, &["iphone", "url"]) {

@@ -1,7 +1,44 @@
-//! Rutube videos (`rutube.ru/video/ID`, `/play/embed/ID`), ported from
-//! yt-dlp's `rutube.py` (`RutubeIE`, `RutubeEmbedIE`). The `play/options`
-//! API lists the HLS balancers; each is a master playlist expanded into
-//! renditions. Channels, tags, persons and playlists are not ported.
+//! Rutube videos: `rutube.ru/video/ID`, `/live/video/ID`,
+//! `/play/embed/ID` and private-link videos.
+//!
+//! Ported from yt-dlp's `rutube.py` (`RutubeIE`, `RutubeEmbedIE`; see
+//! `docs/PORTED.tsv`). Channels, tags, persons and playlists are not ported.
+//!
+//! # URLs handled
+//!
+//! [`video_id`] returns `(id, is_numeric_embed)` for `http`/`https` URLs on
+//! `rutube.ru` (no `www.`):
+//!
+//! - `https://rutube.ru/video/32HEXCHARS/`, `/video/private/32HEX?p=KEY`,
+//!   `/live/video/32HEX`, `/embed/32HEX`, `/play/embed/32HEX`: the 32
+//!   character id is the video id;
+//! - `https://rutube.ru/play/embed/22234617` (or `/video/embed/NUMBER`): a
+//!   numeric embed id that the API must resolve to the real one.
+//!
+//! # How extraction works
+//!
+//! Two JSON calls, both with `format=json` and any other query parameters of
+//! the URL carried over (this is how the private key `p=` reaches the API):
+//! `https://rutube.ru/api/play/options/ID/` and
+//! `https://rutube.ru/api/video/ID/`. For a known id they are independent and
+//! run together; for a numeric embed id the options come first and name the
+//! `effective_video`. `video_balancer` maps format ids (typically `m3u8`,
+//! `default`) to URLs; every `.m3u8` is expanded into renditions named after
+//! the balancer key, other URLs are kept as is. `live_streams.hls[]` entries
+//! are expanded as well.
+//!
+//! # What you get
+//!
+//! `webpage_url` is `https://rutube.ru/video/ID/`; title, description,
+//! thumbnail, `duration`, `uploader` (author name), `upload_date` (from
+//! `created_ts`), `view_count` (`hits`).
+//!
+//! # Failures
+//!
+//! `Unable to resolve the embedded video id`, `Unable to extract title`,
+//! API HTTP errors (geo-blocked or removed videos answer 4xx with a JSON
+//! body; geo-blocking is common for Rutube from abroad), and `No video
+//! formats found` when the balancer is empty.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -12,15 +49,33 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// Rutube video and embed URLs.
+/// The Rutube extractor. See the [module documentation](self).
 pub struct Rutube;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Rutube = Rutube;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Rutube";
 
-/// `(id, is_numeric_embed)`; the numeric embed id is resolved through the API.
+/// `(id, is_numeric_embed)`; the numeric embed id is resolved through the
+/// API before the video can be requested. `None` for other URLs.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::rutube::video_id;
+/// use telluride::url::Url;
+///
+/// let id = "3eac3b4561676c17df9132a9a1e62e3e";
+/// let page = Url::parse(&format!("https://rutube.ru/video/{id}/")).unwrap();
+/// assert_eq!(video_id(&page), Some((id.to_string(), false)));
+///
+/// let numeric = Url::parse("https://rutube.ru/play/embed/22234617").unwrap();
+/// assert_eq!(video_id(&numeric), Some(("22234617".to_string(), true)));
+///
+/// assert_eq!(video_id(&Url::parse("https://rutube.ru/channel/1/").unwrap()), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<(String, bool)> {
     let s = url.to_string();
     if let Some(c) = crate::re!(r"^https?://rutube\.ru/(?:(?:live/)?video(?:/private)?|(?:play/)?embed)/([\da-z]{32})").captures(&s) {
@@ -31,6 +86,7 @@ pub fn video_id(url: &Url) -> Option<(String, bool)> {
         .map(|c| (c[1].to_string(), true))
 }
 
+/// `base?format=json&...` with the URL's own query parameters carried over (the private-video key `p=` among them).
 fn with_query(base: &str, url: &Url) -> String {
     let mut parts = vec!["format=json".to_string()];
     if let Some(q) = &url.query {

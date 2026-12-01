@@ -1,10 +1,61 @@
-//! Vimeo videos (`vimeo.com/ID`, `player.vimeo.com/video/ID`), ported from
-//! yt-dlp's `vimeo.py` (`_parse_config` and the player-config path of
-//! `VimeoIE`). The public player config is fetched for any embeddable video;
-//! yt-dlp's own `vimeo.com/ID` route needs a login today, so this one is more
-//! permissive. Progressive files are direct formats; the HLS and DASH CDN
-//! manifests are listed as single manifest formats. Password-protected,
-//! rented and live-event videos, channels, albums and users are not ported.
+//! Vimeo videos, through the public player configuration.
+//!
+//! Ported from yt-dlp's `vimeo.py` (`_parse_config` and the player-config path of `VimeoIE`);
+//! see `docs/PORTED.tsv`.
+//!
+//! # URLs handled
+//!
+//! * `https://vimeo.com/76979871` and `https://www.vimeo.com/76979871`;
+//! * unlisted videos with a hash: `https://vimeo.com/76979871/8272103f6e`;
+//! * `https://player.vimeo.com/video/76979871` (the embed URL).
+//!
+//! Not handled (`suitable` is false): `event/`, `ondemand/`, `.../review/...` pages, and
+//! channel, album and showcase listings.
+//!
+//! # How it extracts
+//!
+//! One GET of `https://player.vimeo.com/video/ID/config` (with `?h=HASH` for unlisted videos and
+//! a `Referer` of `vimeo.com`). Its `video` object has the title, owner, duration and
+//! thumbnails; its `files` object lists the formats:
+//!
+//! * **progressive** MP4 files become direct HTTP formats (`http-<quality>`);
+//! * **HLS** and **DASH** CDN manifests are expanded into their variant streams, one set per
+//!   CDN (`hls-<cdn>`, `dash-<cdn>`); a manifest under `/sep/video/` is listed both muxed and
+//!   with separate tracks (`_sep`).
+//!
+//! yt-dlp's own `vimeo.com/ID` route needs a login today; this port always uses the player
+//! config, so it is more permissive and works for any embeddable video.
+//!
+//! # Failure modes
+//!
+//! Password-protected, rented, members-only and domain-restricted videos answer the config with
+//! a JSON `message`, which is returned as `[Vimeo] <message>`. A video without files gives
+//! `No video formats found`. Live events are not ported.
+//!
+//! # What `Info` contains
+//!
+//! `id`, `title`, `uploader` (owner name), `duration`, `thumbnail` (the largest listed),
+//! `webpage_url` `https://vimeo.com/ID`, and the formats above sorted worst to best.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::vimeo::{video_id, EXTRACTOR};
+//! use telluride::extractor::Extractor;
+//! use telluride::url::Url;
+//!
+//! let plain = Url::parse("https://vimeo.com/76979871").unwrap();
+//! assert_eq!(video_id(&plain), Some(("76979871".into(), None)));
+//!
+//! let unlisted = Url::parse("https://vimeo.com/76979871/8272103f6e").unwrap();
+//! assert_eq!(video_id(&unlisted), Some(("76979871".into(), Some("8272103f6e".into()))));
+//!
+//! let embed = Url::parse("https://player.vimeo.com/video/76979871").unwrap();
+//! assert!(EXTRACTOR.suitable(&embed));
+//!
+//! let album = Url::parse("https://vimeo.com/album/123").unwrap();
+//! assert!(!EXTRACTOR.suitable(&album));
+//! ```
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -17,16 +68,30 @@ use crate::scrape::{
 use crate::url::Url;
 use serde_json::Value;
 
-/// Vimeo video URLs.
+/// The extractor for Vimeo video and player URLs.
 pub struct Vimeo;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: Vimeo = Vimeo;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "Vimeo";
 
-/// `(video id, unlisted hash)` per yt-dlp's `_VALID_URL` (the `user…` and
-/// `moogaloop` branches excepted).
+/// Returns `(video id, unlisted hash)` for a Vimeo video URL, per yt-dlp's `_VALID_URL` (the
+/// `user...` and `moogaloop` branches excepted), or `None` for any other URL, including events,
+/// on-demand pages, review links and channel/album/showcase listings.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::vimeo::video_id;
+/// use telluride::url::Url;
+///
+/// let u = Url::parse("https://vimeo.com/channels/staffpicks/76979871").unwrap();
+/// assert_eq!(video_id(&u), Some(("76979871".into(), None)));
+/// let not_vimeo = Url::parse("https://example.com/76979871").unwrap();
+/// assert_eq!(video_id(&not_vimeo), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<(String, Option<String>)> {
     if !matches!(url.scheme.as_str(), "http" | "https") {
         return None;
@@ -46,6 +111,8 @@ pub fn video_id(url: &Url) -> Option<(String, Option<String>)> {
     Some((c[1].to_string(), c.get(2).map(|m| m.as_str().to_string())))
 }
 
+/// Builds the format list from the config's `files` object: progressive MP4s plus every HLS and
+/// DASH manifest of every CDN. Manifest fetch failures only drop that manifest's formats.
 fn config_formats(fetcher: &dyn Fetcher, files: &Value) -> Vec<crate::model::Format> {
     let mut out = Vec::new();
     for f in files.get("progressive").and_then(Value::as_array).into_iter().flatten() {
@@ -92,6 +159,8 @@ fn separated_manifests(manifest: &str) -> Vec<(&'static str, String)> {
     }
 }
 
+/// Some DASH manifests are announced as a JSON document (`json=1`) whose `url` is the real
+/// manifest; follows it once and falls back to the announced URL.
 fn resolve_dash(fetcher: &dyn Fetcher, url: &str) -> String {
     if !url.contains("json=1") {
         return url.to_string();

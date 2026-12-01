@@ -1,7 +1,47 @@
-//! Pinterest pins (`pinterest.com/pin/ID`, any country domain), ported from
-//! yt-dlp's `pinterest.py` (`PinterestIE`). The unauthenticated `PinResource`
-//! answers the MP4 files and HLS playlist of video pins, or the embedded
-//! external video's URL (delegated). Boards and collections are not ported.
+//! Pinterest video pins, through the unauthenticated pin resource API.
+//!
+//! Ported from yt-dlp's `pinterest.py` (`PinterestIE`); see `docs/PORTED.tsv`.
+//!
+//! # URLs handled
+//!
+//! `https://www.pinterest.com/pin/ID/` and the same on any country domain (`pinterest.de`,
+//! `pinterest.co.uk`, `br.pinterest.com`, ...), with an optional slug (`/pin/some-title--ID/`).
+//! Boards and collections are not handled.
+//!
+//! # How it extracts
+//!
+//! One GET of `https://www.pinterest.com/resource/PinResource/get/` with the pin id in the
+//! `data` query parameter. The answer's `videos.video_list` (or the first video block of a
+//! story pin) lists the files: MP4s become direct formats, HLS playlists are expanded into
+//! their variants. A pin that embeds an external player (and was not uploaded by the user) is
+//! delegated to the extractor for that embed's URL.
+//!
+//! # Failure modes
+//!
+//! A removed or private pin, or one without video, gives `Unable to extract the pin data` or
+//! `No video formats found`. Pinterest may also answer `403`/`429` to datacenter addresses;
+//! that surfaces as [`Error::Http`].
+//!
+//! # What `Info` contains
+//!
+//! `id`, `title` (title, grid title or the id), `description`, `uploader` (the attributed
+//! account's full name), `upload_date`, `duration`, the original image as `thumbnail`, and
+//! `webpage_url` `https://www.pinterest.com/pin/ID/`.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::pinterest::{pin_id, EXTRACTOR};
+//! use telluride::extractor::Extractor;
+//! use telluride::url::Url;
+//!
+//! let u = Url::parse("https://www.pinterest.de/pin/my-clip--1234567890/").unwrap();
+//! assert_eq!(pin_id(&u).as_deref(), Some("1234567890"));
+//! assert!(EXTRACTOR.suitable(&u));
+//!
+//! let board = Url::parse("https://www.pinterest.com/someone/some-board/").unwrap();
+//! assert!(!EXTRACTOR.suitable(&board));
+//! ```
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -13,15 +53,26 @@ use crate::scrape::{
 use crate::url::{percent_encode, Url};
 use serde_json::{json, Value};
 
-/// Pinterest pin URLs.
+/// The extractor for Pinterest pin URLs on any country domain.
 pub struct Pinterest;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: Pinterest = Pinterest;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "Pinterest";
 
-/// The pin id, per yt-dlp's `_VALID_URL`.
+/// The numeric pin id of a pin URL, per yt-dlp's `_VALID_URL`; `None` for any other URL.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::pinterest::pin_id;
+/// use telluride::url::Url;
+///
+/// let u = Url::parse("https://pinterest.com/pin/987654321/").unwrap();
+/// assert_eq!(pin_id(&u).as_deref(), Some("987654321"));
+/// ```
 pub fn pin_id(url: &Url) -> Option<String> {
     let s = url.to_string();
     crate::re!(r"^https?://(?:[^/]+\.)?pinterest\.(?:com|fr|de|ch|jp|cl|ca|it|co\.uk|nz|ru|com\.au|at|pt|co\.kr|es|com\.mx|dk|ph|th|com\.uy|co|nl|info|kr|ie|vn|com\.vn|ec|mx|in|pe|co\.at|hu|co\.in|co\.nz|id|com\.ec|com\.py|tw|be|uk|com\.bo|com\.pe)/pin/(?:[\w-]+--)?(\d+)")
@@ -29,6 +80,8 @@ pub fn pin_id(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
+/// The `video_list` map (format id to file) of a pin: the plain video field, or the first video
+/// block of a story pin's pages.
 fn video_list(data: &Value) -> Option<&serde_json::Map<String, Value>> {
     json_get(data, &["videos", "video_list"]).and_then(Value::as_object).or_else(|| {
         let pages = json_get(data, &["story_pin_data", "pages"])?.as_array()?;

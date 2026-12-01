@@ -1,10 +1,68 @@
-//! SoundCloud tracks and sets (`soundcloud.com/USER/TRACK`, `/USER/sets/SET`),
-//! ported from yt-dlp's `soundcloud.py` (`SoundcloudIE`, `SoundcloudSetIE`).
-//! The API needs a public `client_id` that the site's own JavaScript carries;
-//! it is scraped on every extraction. Each transcoding is resolved to its
-//! stream URL (HLS playlists today, progressive MP3 for some tracks). User
-//! pages, likes, reposts and stations are not ported; DRM (`ctr-`/`cbc-`)
-//! transcodings are skipped.
+//! SoundCloud tracks, sets (playlists/albums) and user listings on
+//! `soundcloud.com`.
+//!
+//! Ported from yt-dlp's `soundcloud.py` (`SoundcloudIE`, `SoundcloudSetIE`;
+//! see `docs/PORTED.tsv`). Beyond the ledger's note, user pages
+//! (`SoundcloudUserIE`) are also handled, by [`Target::User`]. Likes of
+//! other kinds, stations and search are not.
+//!
+//! # URLs handled
+//!
+//! [`classify`] returns a [`Target`]:
+//!
+//! - `https://soundcloud.com/USER/TRACK[/SECRET]` (also `m.` and `www.`),
+//!   with the private-link token as the optional third segment:
+//!   [`Target::Track`];
+//! - `https://api(-v2).soundcloud.com/tracks/ID[?secret_token=T]`, also the
+//!   `soundcloud%3Atracks%3AID` form: [`Target::TrackId`];
+//! - `https://soundcloud.com/USER/sets/SLUG[/SECRET]`: [`Target::Set`];
+//! - `https://soundcloud.com/USER[/tracks|albums|sets|reposts|likes|spotlight|comments]`:
+//!   [`Target::User`].
+//!
+//! Reserved words (`tracks`, `sets`, ... after the user) are never taken for a
+//! track slug, and `stations/track...` is refused.
+//!
+//! # How extraction works
+//!
+//! 1. A public `client_id` is required by `https://api-v2.soundcloud.com/`.
+//!    It is not documented anywhere but the site's own JavaScript carries
+//!    it: [`scrape_client_id`] fetches the home page and searches its
+//!    `<script src>` bundles, last to first, for `client_id:"<32 chars>"`.
+//!    The id is cached on disk (the same per-user cache directory as the
+//!    YouTube challenge solver, key `soundcloud/client_id`) but only when
+//!    the fetcher is the real network (`Fetcher::persist_cache`); tests and
+//!    builds without the `js` feature never store anything. A cached id that
+//!    the API refuses (401/403) is replaced by a fresh scrape and the call is
+//!    retried once.
+//! 2. `resolve?url=https://soundcloud.com/PATH` turns a page URL into the
+//!    track, set or user record (`tracks/ID` for [`Target::TrackId`]).
+//! 3. Each entry of `media.transcodings` is one more API call that returns the
+//!    real stream URL (`url` + `client_id` [+ `secret_token`]); they are
+//!    asked in parallel. Only the combinations yt-dlp requests by default are
+//!    kept (`http_aac`, `hls_aac`, `http_opus`, `hls_opus`, `http_mp3`,
+//!    `hls_mp3`); the adaptive `abr` presets are skipped. DRM transcodings
+//!    (`ctr-`/`cbc-` protocols) are dropped and remembered so the error can
+//!    say so. Snippets are marked `_preview` in the format id.
+//! 4. Sets list their tracks; for private sets whose tracks come stripped
+//!    down, the full records are fetched with the playlist secret token. User
+//!    pages walk `next_href` pages of 200 items (at most 50 pages) until
+//!    `Context::max_entries` entries are collected.
+//!
+//! # What you get
+//!
+//! Track: audio-only formats (HLS ones with protocol `m3u8_native`), title,
+//! `uploader`, description, `duration`, `view_count`, `upload_date`, and the
+//! artwork upscaled to 500x500 as thumbnail. Set/user: a playlist (a user
+//! playlist is titled `NAME (Tracks)` etc.).
+//!
+//! # Failures
+//!
+//! `Unable to extract client id` (the site's bundles changed: this is the
+//! first thing to check when everything fails); `This video is DRM
+//! protected`; `This video is not available from your location due to geo
+//! restriction` (policy `BLOCK`); `Unable to extract the track id`; the API's
+//! own errors for unavailable sets; plus [`Error::Http`] for 404 (removed
+//! tracks) and a persistent 401/403 after the retry.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -17,32 +75,86 @@ use crate::url::{percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// SoundCloud track and set URLs.
+/// The SoundCloud extractor. See the [module documentation](self).
 pub struct SoundCloud;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: SoundCloud = SoundCloud;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Soundcloud";
+/// Base of the v2 API.
 const API: &str = "https://api-v2.soundcloud.com/";
+/// Origin of the site; page URLs given to `resolve` are built on it.
 const BASE: &str = "https://soundcloud.com/";
 /// Formats yt-dlp requests by default (`protocol_preset`).
 const DEFAULT_FORMATS: [&str; 6] = ["http_aac", "hls_aac", "http_opus", "hls_opus", "http_mp3", "hls_mp3"];
 
-/// What a SoundCloud URL names.
+/// What a SoundCloud URL names, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
-    /// `uploader/title[/secret token]`
-    Track { path: String, token: Option<String> },
-    /// `api(-v2).soundcloud.com/tracks/ID[?secret_token=...]`
-    TrackId { id: String, token: Option<String> },
-    /// `uploader/sets/slug[/secret token]`
-    Set { path: String, token: Option<String> },
-    /// `uploader` or `uploader/tracks|albums|sets|reposts|likes|spotlight|comments`
-    User { user: String, resource: String },
+    /// A track page, `uploader/title[/secret token]`: `path` is that path
+    /// as given to `resolve`, `token` the private-link token if present.
+    Track {
+        /// The `uploader/title` path (without the secret token).
+        path: String,
+        /// The private-link token, when the URL carried one.
+        token: Option<String>,
+    },
+    /// An API track URL, `api(-v2).soundcloud.com/tracks/ID[?secret_token=...]`.
+    TrackId {
+        /// The numeric track id.
+        id: String,
+        /// The `secret_token` query value, when present.
+        token: Option<String>,
+    },
+    /// A set (playlist or album), `uploader/sets/slug[/secret token]`; `path`
+    /// includes the token, `token` is the private-link token if present.
+    Set {
+        /// The `uploader/sets/slug[/token]` path as given.
+        path: String,
+        /// The private-link token, when the URL carried one.
+        token: Option<String>,
+    },
+    /// A user page, `uploader` or
+    /// `uploader/tracks|albums|sets|reposts|likes|spotlight|comments`;
+    /// `resource` is that word, or `all` for the bare profile.
+    User {
+        /// The uploader's permalink.
+        user: String,
+        /// Which listing was asked for (`tracks`, `albums`, ...) or `all`.
+        resource: String,
+    },
 }
 
-/// Classifies `url` with yt-dlp's two `_VALID_URL`s (lookaheads spelled out).
+/// Classifies `url` with yt-dlp's `_VALID_URL`s (lookaheads spelled out):
+/// API track ids first, then sets, then user pages, then tracks. `None` for
+/// other hosts, `stations/track...` and listing words used as a track slug.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::soundcloud::{classify, Target};
+/// use telluride::url::Url;
+///
+/// let track = Url::parse("https://soundcloud.com/forss/flickermood").unwrap();
+/// assert_eq!(
+///     classify(&track),
+///     Some(Target::Track { path: "forss/flickermood".into(), token: None })
+/// );
+///
+/// let private = Url::parse("https://soundcloud.com/user/song/s-AbCdE").unwrap();
+/// assert!(matches!(classify(&private), Some(Target::Track { token: Some(_), .. })));
+///
+/// let set = Url::parse("https://soundcloud.com/the-concept-band/sets/the-royal-concept-ep").unwrap();
+/// assert!(matches!(classify(&set), Some(Target::Set { .. })));
+///
+/// let user = Url::parse("https://soundcloud.com/forss/tracks").unwrap();
+/// assert_eq!(classify(&user), Some(Target::User { user: "forss".into(), resource: "tracks".into() }));
+///
+/// let api = Url::parse("https://api-v2.soundcloud.com/tracks/123456").unwrap();
+/// assert_eq!(classify(&api), Some(Target::TrackId { id: "123456".into(), token: None }));
+/// ```
 pub fn classify(url: &Url) -> Option<Target> {
     let s = url.to_string();
     if let Some(c) = crate::re!(r"^https?://api(?:-v2)?\.soundcloud\.com/tracks/(?:soundcloud%3Atracks%3A)?(\d+)(?:/?\?secret_token=([^&]+))?").captures(&s) {
@@ -86,7 +198,13 @@ pub fn classify(url: &Url) -> Option<Target> {
 }
 
 /// The `client_id` the site's scripts carry: the first of its `<script src>`
-/// files, last to first, that contains `client_id:"<32 chars>"`.
+/// files, last to first, that contains `client_id:"<32 chars>"`. Nothing is
+/// cached here; the extractor keeps its own on-disk copy between runs.
+///
+/// # Errors
+/// [`Error::Http`]/[`Error::Network`] when the home page cannot be fetched;
+/// [`Error::Extractor`] (`Unable to extract client id`) when no script carries
+/// one (the site changed its bundles).
 pub fn scrape_client_id(fetcher: &dyn Fetcher) -> Result<String> {
     let home = get_ok(fetcher, &Request::get(BASE))?.text();
     let srcs: Vec<String> = crate::re!(r#"<script[^>]+src="([^"]+)""#)
@@ -128,7 +246,8 @@ fn fresh_client_id(fetcher: &dyn Fetcher) -> Result<String> {
     Ok(id)
 }
 
-/// A kept `client_id` plus retry-once-on-401/403 API access.
+/// A `client_id` (swappable behind a mutex because tracks are resolved in parallel)
+/// plus retry-once-on-401/403 API access.
 struct Api<'a> {
     fetcher: &'a dyn Fetcher,
     client_id: std::sync::Mutex<String>,
@@ -165,6 +284,8 @@ impl Api<'_> {
     }
 }
 
+/// One `media.transcodings` entry as a format: skips DRM (flagging `has_drm`), `abr` and
+/// non-default presets, then asks the API for the real stream URL.
 fn transcoding_format(api: &Api<'_>, t: &Value, secret: Option<&str>, has_drm: &mut bool) -> Option<Format> {
     let format_url = url_or_none(&str_at(t, &["url"])?)?;
     let preset = str_at(t, &["preset"])?;
@@ -225,12 +346,14 @@ fn transcoding_format(api: &Api<'_>, t: &Value, secret: Option<&str>, has_drm: &
     Some(f)
 }
 
+/// Artwork (or the avatar) upscaled to the 500x500 variant.
 fn thumbnail(info: &Value) -> Option<String> {
     let art = str_at(info, &["artwork_url"]).or_else(|| str_at(info, &["user", "avatar_url"]))?;
     let url = url_or_none(&art)?;
     Some(crate::re!(r"-[0-9a-z]+\.(?:jpg|png)").replace(&url, "-t500x500.jpg").into_owned())
 }
 
+/// A resolved track record as a video, with the DRM and geo-block errors worded like yt-dlp.
 fn track_info(api: &Api<'_>, info: &Value, secret: Option<&str>) -> Result<Extracted> {
     let id = match json_get(info, &["id"]) {
         Some(Value::Number(n)) => n.to_string(),
@@ -272,6 +395,7 @@ fn track_info(api: &Api<'_>, info: &Value, secret: Option<&str>) -> Result<Extra
     finish(KEY, out)
 }
 
+/// A resolved set as a playlist; private sets are re-fetched with the playlist secret token.
 fn set_playlist(api: &Api<'_>, ctx: &Context<'_>, set: &Value, token: Option<&str>) -> Result<Extracted> {
     let id = json_get(set, &["id"]).map(|v| v.to_string().trim_matches('"').to_string()).unwrap_or_default();
     let mut tracks: Vec<Value> = set.get("tracks").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -331,6 +455,7 @@ fn user_endpoint(resource: &str, id: &str) -> Option<String> {
 /// Listing pages are cut after this many pages of 200 items.
 const MAX_PAGES: usize = 50;
 
+/// A user page: resolve the user, then walk the listing pages up to `max_entries`.
 fn user_playlist(api: &Api<'_>, ctx: &Context<'_>, user: &str, resource: &str) -> Result<Extracted> {
     let info = api.get(&format!("{API}resolve?url={BASE}{user}"), &[])?;
     let id = json_get(&info, &["id"]).map(|v| v.to_string().trim_matches('"').to_string()).ok_or_else(|| Error::extractor(KEY, "Unable to resolve the user"))?;

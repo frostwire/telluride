@@ -1,7 +1,43 @@
-//! Spreaker episodes and shows (`spreaker.com/episode/...`,
-//! `api.spreaker.com/episode/ID`, `spreaker.com/podcast/NAME--ID`), ported
-//! from yt-dlp's `spreaker.py` (`SpreakerIE`, `SpreakerShowIE`). Every
-//! episode is one MP3 download URL. User and search listings are not ported.
+//! Spreaker episodes and shows on `spreaker.com` and `api.spreaker.com`.
+//!
+//! Ported from yt-dlp's `spreaker.py` (`SpreakerIE`, `SpreakerShowIE`; see
+//! `docs/PORTED.tsv`). User and search listings are not ported.
+//!
+//! # URLs handled
+//!
+//! [`classify`] returns a [`Target`]:
+//!
+//! - episodes: `https://www.spreaker.com/episode/TITLE--ID` (the id is the
+//!   trailing digits), `https://api.spreaker.com/episode/ID`,
+//!   `/download/episode/ID`, `/v2/episodes/ID`;
+//! - shows: `https://www.spreaker.com/podcast/NAME--ID`,
+//!   `https://api.spreaker.com/show/ID`,
+//!   `https://www.spreaker.com/show/ID/episodes/feed`.
+//!
+//! A `key` query parameter (private episodes and shows) is carried to the
+//! API.
+//!
+//! # How extraction works
+//!
+//! - Episode: `GET https://api.spreaker.com/v2/episodes/ID[?key=K]`; the
+//!   record's `download_url` is the MP3 (one audio-only `mp3` format).
+//! - Show: pages of `https://api.spreaker.com/show/ID/episodes?page=N&max_per_page=100`
+//!   are read until `last_page`, an empty page or `Context::max_entries`;
+//!   at most 50 pages. Episodes without a title or download URL are skipped.
+//!
+//! # What you get
+//!
+//! Episode: title, description, `upload_date` (`published_at`), `uploader`
+//! (author's full name), `duration` (milliseconds converted to seconds,
+//! `duration` or `length`), `view_count`, thumbnail. Show: a playlist whose
+//! title is the show id (the API's page does not give a name here) and whose
+//! entries link to the episodes' site URLs.
+//!
+//! # Failures
+//!
+//! `Unable to find the episode in the API answer` (private, removed or
+//! wrong key), `Unable to extract title`, `Unable to extract the download
+//! url`, and API HTTP errors.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -12,26 +48,46 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// Spreaker episode and show URLs.
+/// The Spreaker extractor. See the [module documentation](self).
 pub struct Spreaker;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Spreaker = Spreaker;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Spreaker";
 /// A show's feed is cut after this many pages of 100 episodes.
 const MAX_PAGES: usize = 50;
 
-/// What a Spreaker URL names.
+/// What a Spreaker URL names, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
-    /// An episode id, plus the `key` query value of private episodes.
+    /// An episode: its numeric id, plus the `key` query value of private episodes.
     Episode(String, Option<String>),
-    /// A show id.
+    /// A show: its numeric id, plus the `key` query value of private shows.
     Show(String, Option<String>),
 }
 
-/// Classifies `url` with yt-dlp's `_VALID_URL`s of both extractors.
+/// Classifies `url` with yt-dlp's `_VALID_URL`s of both extractors (episodes
+/// first). `None` for other URLs.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::spreaker::{classify, Target};
+/// use telluride::url::Url;
+///
+/// let ep = Url::parse("https://www.spreaker.com/episode/the-title--12345678").unwrap();
+/// assert_eq!(classify(&ep), Some(Target::Episode("12345678".into(), None)));
+///
+/// let private = Url::parse("https://api.spreaker.com/v2/episodes/42?key=abc").unwrap();
+/// assert_eq!(classify(&private), Some(Target::Episode("42".into(), Some("abc".into()))));
+///
+/// let show = Url::parse("https://www.spreaker.com/podcast/some-show--987").unwrap();
+/// assert_eq!(classify(&show), Some(Target::Show("987".into(), None)));
+///
+/// assert_eq!(classify(&Url::parse("https://www.spreaker.com/user/x").unwrap()), None);
+/// ```
 pub fn classify(url: &Url) -> Option<Target> {
     let s = url.to_string();
     let key = url.query_param("key");
@@ -55,6 +111,7 @@ pub fn classify(url: &Url) -> Option<Target> {
     None
 }
 
+/// An episode record as an [`Info`](crate::model::Info) (not yet sorted or checked for formats).
 fn episode_info(data: &Value, episode_id: Option<&str>) -> Result<crate::model::Info> {
     let title = str_at(data, &["title"]).ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
     let download = str_at(data, &["download_url"]).and_then(|u| url_or_none(&u)).ok_or_else(|| Error::extractor(KEY, "Unable to extract the download url"))?;
@@ -79,6 +136,7 @@ fn episode_info(data: &Value, episode_id: Option<&str>) -> Result<crate::model::
     Ok(info)
 }
 
+/// A show as a playlist: pages of 100 episodes until the end or `max_entries`.
 fn extract_show(ctx: &Context<'_>, show_id: &str, key: Option<&str>) -> Result<Extracted> {
     let mut entries = Vec::new();
     for page in 1..=MAX_PAGES {

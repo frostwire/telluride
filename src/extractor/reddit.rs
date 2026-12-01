@@ -1,14 +1,63 @@
-//! Reddit (`reddit.com` posts, `v.redd.it` videos, `redd.it` short links),
-//! ported from yt-dlp's `reddit.py`.
+//! Reddit posts, `v.redd.it` videos and `redd.it` short links.
 //!
-//! A post is read from its public `.json`; Reddit-hosted video becomes the
-//! `fallback` file plus the HLS and DASH renditions, text posts with embedded
-//! videos become a playlist, and an external link is handed to whichever
-//! extractor owns it. Reddit refuses logged-out clients on many networks
-//! ("blocked by network security"); yt-dlp answers that with "Account
-//! authentication is required" and so does this. The `v.redd.it` manifests
-//! need no login, so a bare `v.redd.it/<id>` link (not a yt-dlp URL form) is
-//! handled directly.
+//! Ported from yt-dlp's `reddit.py` (`RedditIE`); see `docs/PORTED.tsv`.
+//!
+//! # URLs handled
+//!
+//! * `https://www.reddit.com/r/SUB/comments/ID/title/` (also `old.`, `new.`, `np.`, ... and
+//!   `redditmedia.com`, and `/user/NAME/comments/ID`);
+//! * `https://redd.it/ID` short links;
+//! * `https://v.redd.it/ID`: not a yt-dlp URL form, added here because the video manifests need
+//!   no login. See [`classify`] and [`Target`].
+//!
+//! Subreddit and user listings are not handled.
+//!
+//! # How it extracts
+//!
+//! A post is read from its public JSON (`https://www.reddit.com/<slug>/.json`). Before that one
+//! request goes to `old.reddit.com` to pick up the anonymous `loid` session cookie (without it
+//! the API answers 403; failing to get it is not fatal), and the over-18 / gated-subreddit
+//! opt-in cookies yt-dlp sends are added. Then, by what the post is:
+//!
+//! * **Reddit-hosted video** (`reddit_video`, possibly from a crosspost parent): the `fallback`
+//!   MP4 (video only, no audio track) plus the HLS and DASH renditions from `v.redd.it`, which
+//!   carry the audio. The `f=hd,subsAll` HLS query is applied as yt-dlp does.
+//! * **A text post with embedded videos** (`media_metadata` items of kind `RedditVideo`): a
+//!   [`Playlist`] with one entry per video, each pointing at its `v.redd.it` URL.
+//! * **A link to another site**: delegated to the extractor that owns the link, then the
+//!   result is relabelled with the post's title, uploader and date.
+//! * `v.redd.it` URLs skip the JSON and read the manifests directly.
+//!
+//! # Limits and failure modes
+//!
+//! Reddit refuses logged-out clients on many networks ("blocked by network security"). As in
+//! yt-dlp the answer is `[Reddit] Account authentication is required`; quarantined and private
+//! subreddits have their own messages. A video still being transcoded gives `This video is
+//! processing`. Telluride never logs in.
+//!
+//! # What `Info` contains
+//!
+//! `id` (the `v.redd.it` id for hosted video), a title of at most 72 characters, `uploader`
+//! (author), `description` (the self text), `upload_date`, `duration`, `thumbnail` (the preview
+//! image) and the formats sorted worst to best.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::reddit::{classify, Target};
+//! use telluride::url::Url;
+//!
+//! let post = Url::parse("https://www.reddit.com/r/videos/comments/6rrwyj/title_here/").unwrap();
+//! assert_eq!(
+//!     classify(&post),
+//!     Some(Target::Post { slug: "r/videos/comments/6rrwyj".into(), id: "6rrwyj".into() })
+//! );
+//!
+//! let media = Url::parse("https://v.redd.it/abc123xyz/DASHPlaylist.mpd").unwrap();
+//! assert_eq!(classify(&media), Some(Target::Media("abc123xyz".into())));
+//!
+//! assert_eq!(classify(&Url::parse("https://www.reddit.com/r/videos/").unwrap()), None);
+//! ```
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -22,18 +71,19 @@ use crate::url::{percent_encode, Url};
 use crate::util::html_unescape;
 use serde_json::Value;
 
-/// Reddit posts and videos.
+/// The extractor for Reddit posts, `v.redd.it` videos and `redd.it` links.
 pub struct Reddit;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: Reddit = Reddit;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "Reddit";
 
 /// Opt in to age-restricted and "gated" subreddits, as yt-dlp does.
 const OPT_IN_COOKIES: &str = "over18=1; _options=%7B%22pref_gated_sr_optin%22%3A%20true%7D";
 
-/// What a Reddit URL points at.
+/// What a Reddit URL points at, as returned by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// A post: yt-dlp's `slug` (`r/videos/comments/6rrwyj`) and `id`.
@@ -47,8 +97,22 @@ pub enum Target {
     Media(String),
 }
 
-/// Classifies `url` the way yt-dlp's `_VALID_URL` does, plus `v.redd.it` and
-/// `redd.it`.
+/// Classifies `url` the way yt-dlp's `_VALID_URL` does, plus `v.redd.it` and `redd.it`.
+/// Returns `None` for anything that is not a post or video link (listings, other hosts,
+/// non-http schemes).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::reddit::{classify, Target};
+/// use telluride::url::Url;
+///
+/// let short = Url::parse("https://redd.it/6rrwyj").unwrap();
+/// assert_eq!(
+///     classify(&short),
+///     Some(Target::Post { slug: "comments/6rrwyj".into(), id: "6rrwyj".into() })
+/// );
+/// ```
 pub fn classify(url: &Url) -> Option<Target> {
     if !matches!(url.scheme.as_str(), "http" | "https") {
         return None;
@@ -77,8 +141,8 @@ pub fn classify(url: &Url) -> Option<Target> {
         })
 }
 
-/// `url` with its `f` query parameter replaced (or added), like
-/// `update_url_query`.
+/// `url` with its `f` query parameter replaced (or added), like `update_url_query`. The HLS
+/// playlist only lists subtitle tracks when `f` asks for `subsAll`.
 fn with_query_f(url: &str, f: &str) -> String {
     let (base, query) = url.split_once('?').unwrap_or((url, ""));
     let mut pairs: Vec<(String, String)> = query
@@ -100,6 +164,7 @@ fn with_query_f(url: &str, f: &str) -> String {
     format!("{base}?{}", query.join("&"))
 }
 
+/// A non-empty string field with HTML entities decoded (Reddit escapes `&` in URLs as `&amp;`).
 fn unescaped(v: &Value, path: &[&str]) -> Option<String> {
     str_at(v, path)
         .filter(|s| !s.is_empty())
@@ -144,6 +209,8 @@ fn manifest_formats(
     formats
 }
 
+/// The progressive `fallback` MP4 of a hosted video. It has no audio track (`acodec` `none`);
+/// the audio comes with the HLS and DASH renditions.
 fn fallback_format(rv: &Value) -> Option<Format> {
     let url = unescaped(rv, &["fallback_url"])?;
     let mut f = crate::scrape::format_from_url("fallback", &url);
@@ -240,11 +307,13 @@ fn embedded_videos(page_url: &str, title: &str, data: &Value) -> Result<Extracte
     }))
 }
 
+/// The first preview image's source URL, decoded.
 fn thumbnail(data: &Value) -> Option<String> {
     let image = data.get("preview")?.get("images")?.as_array()?.first()?;
     unescaped(image, &["source", "url"])
 }
 
+/// A post URL: embedded videos, Reddit-hosted video, or a link delegated to another extractor.
 fn extract_post(ctx: &Context<'_>, url: &Url, slug: &str, id: &str) -> Result<Extracted> {
     let data = post_data(ctx, slug)?;
     let post_title = str_at(&data, &["title"]).unwrap_or_default();
@@ -312,6 +381,7 @@ fn extract_post(ctx: &Context<'_>, url: &Url, slug: &str, id: &str) -> Result<Ex
     Ok(result)
 }
 
+/// A bare `v.redd.it` link: only the HLS/DASH manifests are known, so the id doubles as title.
 fn extract_media(ctx: &Context<'_>, id: &str) -> Result<Extracted> {
     let page = format!("https://v.redd.it/{id}");
     let mut info = new_info(KEY, KEY, id, id, &page);

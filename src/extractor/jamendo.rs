@@ -1,7 +1,43 @@
-//! Jamendo tracks and albums (`jamendo.com/track/ID`, `/album/ID`), ported
-//! from yt-dlp's `jamendo.py`. The site's JSON API wants an `X-Jam-Call`
-//! signature (SHA-1 of the path and a nonce); the audio URLs are fixed
-//! templates per format (MP3, Ogg, FLAC).
+//! Jamendo tracks and albums (`jamendo.com`).
+//!
+//! Ported from yt-dlp's `jamendo.py` (`JamendoIE`, `JamendoAlbumIE`; see
+//! `docs/PORTED.tsv`). Cover-image HEAD checks are skipped.
+//!
+//! # URLs handled
+//!
+//! [`classify`] returns a [`Target`]:
+//!
+//! - `https://www.jamendo.com/track/ID/slug` and the licensing site's
+//!   `https://licensing.jamendo.com/en/track/ID` are [`Target::Track`];
+//! - `https://www.jamendo.com/album/ID/slug` is [`Target::Album`].
+//!
+//! # How extraction works
+//!
+//! The site's JSON API (`https://www.jamendo.com/api/tracks?id[]=ID`, and
+//! `albums`, `artists`) demands an `X-Jam-Call` header: `$` + SHA-1 of the
+//! request path and a nonce + `*` + nonce + `~` ([`jam_call`]; the SHA-1 is
+//! the in-tree one in `scrape`, no dependency). The nonce here comes from the
+//! clock's sub-second nanos, any value works.
+//!
+//! Audio files are not in the API: they are fixed URL templates,
+//! `https://SUB.jamendo.com/?trackid=ID&format=FMT&from=app-97dab294`, one
+//! per format (`mp31`/`mp3l`, `mp32`/`mp3d`, `ogg1`/`ogg`, `flac`), listed
+//! worst to best. The extractor does not check that they exist.
+//!
+//! # What you get
+//!
+//! A track gives four audio-only formats, description, `duration`,
+//! `upload_date` (from `dateCreated`), `view_count` (`listenedAll`), the
+//! largest cover as thumbnail and the artist name (second API call, best
+//! effort) as `uploader`. An album gives a playlist of its tracks' page URLs,
+//! at most `Context::max_entries`.
+//!
+//! # Failures
+//!
+//! `track ID was not found` / `album ID was not found` when the API returns
+//! no object, `Unable to extract title`. Rejected signatures show up as HTTP
+//! errors: if the API starts answering 403, check how the `X-Jam-Call` is
+//! built first.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -11,14 +47,16 @@ use crate::scrape::{finish_ordered, get_json, json_get, new_info, sha1_hex, str_
 use crate::url::Url;
 use serde_json::Value;
 
-/// Jamendo track and album URLs.
+/// The Jamendo extractor. See the [module documentation](self).
 pub struct Jamendo;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Jamendo = Jamendo;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Jamendo";
 /// `(format id, sub domain, ext)`, worst to best as yt-dlp ranks them.
+/// Audio formats offered for every track.
 const FORMATS: [(&str, &str, &str); 4] = [
     ("mp31", "mp3l", "mp3"),
     ("mp32", "mp3d", "mp3"),
@@ -26,16 +64,35 @@ const FORMATS: [(&str, &str, &str); 4] = [
     ("flac", "flac", "flac"),
 ];
 
-/// What a Jamendo URL names.
+/// What a Jamendo URL names, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
-    /// `track/ID`
+    /// A track page; carries the numeric track id.
     Track(String),
-    /// `album/ID`
+    /// An album page; carries the numeric album id.
     Album(String),
 }
 
-/// Classifies `url` with yt-dlp's two `_VALID_URL`s.
+/// Classifies `url` with yt-dlp's two `_VALID_URL`s; `None` for anything
+/// that is neither a track nor an album page.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::jamendo::{classify, Target};
+/// use telluride::url::Url;
+///
+/// let t = Url::parse("https://www.jamendo.com/track/196219/stories-from-emona-i").unwrap();
+/// assert_eq!(classify(&t), Some(Target::Track("196219".into())));
+///
+/// let l = Url::parse("https://licensing.jamendo.com/en/track/1496667/ascetic-needs").unwrap();
+/// assert_eq!(classify(&l), Some(Target::Track("1496667".into())));
+///
+/// let a = Url::parse("https://www.jamendo.com/album/121486/duck-on-cover").unwrap();
+/// assert_eq!(classify(&a), Some(Target::Album("121486".into())));
+///
+/// assert_eq!(classify(&Url::parse("https://www.jamendo.com/artist/5").unwrap()), None);
+/// ```
 pub fn classify(url: &Url) -> Option<Target> {
     let s = url.to_string();
     if let Some(c) = crate::re!(r"^https?://(?:licensing\.jamendo\.com/[^/]+|(?:www\.)?jamendo\.com)/track/(\d+)").captures(&s) {
@@ -46,11 +103,23 @@ pub fn classify(url: &Url) -> Option<Target> {
         .map(|c| Target::Album(c[1].to_string()))
 }
 
-/// The `X-Jam-Call` header value for `path` and `nonce`.
+/// The `X-Jam-Call` header value for `path` and `nonce`:
+/// `$` + SHA-1 hex of `path + nonce` + `*` + `nonce` + `~`.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::jamendo::jam_call;
+///
+/// let h = jam_call("/api/tracks", "0.123456789");
+/// assert!(h.starts_with('$') && h.ends_with("*0.123456789~"));
+/// assert_eq!(h.len(), 1 + 40 + 1 + "0.123456789".len() + 1);
+/// ```
 pub fn jam_call(path: &str, nonce: &str) -> String {
     format!("${}*{nonce}~", sha1_hex(format!("{path}{nonce}").as_bytes()))
 }
 
+/// A throwaway nonce shaped like the site's `Math.random()`; the server only checks the hash.
 fn nonce() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -58,6 +127,7 @@ fn nonce() -> String {
     format!("0.{nanos:09}")
 }
 
+/// Signed GET of one record (`/api/{resource}s?id[]=ID`); errors when the API returns no object.
 fn call_api(ctx: &Context<'_>, resource: &str, id: &str) -> Result<Value> {
     let path = format!("/api/{resource}s");
     let req = Request::get(format!("https://www.jamendo.com{path}?id%5B%5D={id}")).header("X-Jam-Call", &jam_call(&path, &nonce()));
@@ -69,6 +139,7 @@ fn call_api(ctx: &Context<'_>, resource: &str, id: &str) -> Result<Value> {
         .ok_or_else(|| Error::extractor(KEY, format!("{resource} {id} was not found")))
 }
 
+/// A track: fixed-template formats plus metadata (and the artist name, best effort).
 fn extract_track(ctx: &Context<'_>, id: &str, page: &str) -> Result<Extracted> {
     let track = call_api(ctx, "track", id)?;
     let title = str_at(&track, &["name"]).ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
@@ -102,6 +173,7 @@ fn extract_track(ctx: &Context<'_>, id: &str, page: &str) -> Result<Extracted> {
     finish_ordered(KEY, info)
 }
 
+/// An album as a playlist of track page URLs.
 fn extract_album(ctx: &Context<'_>, id: &str) -> Result<Extracted> {
     let album = call_api(ctx, "album", id)?;
     let name = str_at(&album, &["name"]);

@@ -1,8 +1,41 @@
-//! Vidyard players (`play.vidyard.com/ID`, `share.vidyard.com/watch/ID`,
-//! `*.hubs.vidyard.com/watch/ID`), ported from yt-dlp's `vidyard.py`
-//! (`VidyardIE`). The player JSON lists MP4 files and HLS playlists; the CDN
-//! wants a `Referer` of `https://play.vidyard.com/`. Videos with several
-//! chapters yield their first chapter.
+//! Vidyard players: `play.vidyard.com/ID`, `share.vidyard.com/watch/ID`,
+//! `embed.vidyard.com/share/ID` and `*.hubs.vidyard.com/watch/ID`.
+//!
+//! Ported from yt-dlp's `vidyard.py` (`VidyardIE`; see `docs/PORTED.tsv`).
+//! Multi-chapter videos (which yt-dlp returns as a playlist) give only their
+//! first chapter.
+//!
+//! # URLs handled
+//!
+//! [`video_id`] takes the id (letters, digits, `_`, `-`) from
+//! `https://SUB[.hubs].vidyard.com/watch/ID`,
+//! `https://embed.vidyard.com/share/ID` or `https://share.vidyard.com/share/ID`,
+//! and `https://play.vidyard.com/ID` (also `/player/ID`).
+//!
+//! # How extraction works
+//!
+//! 1. `GET https://play.vidyard.com/player/ID.json`; the first of
+//!    `payload.chapters` is the video. Its `facadeUuid` is the id reported.
+//! 2. `GET https://play.vidyard.com/video/FACADE` gives a better name,
+//!    duration and thumbnail; if it fails the chapter's own fields are used.
+//! 3. `sources.hls` (the `auto` profile master, or every listed playlist) is
+//!    expanded into renditions; other source kinds (`mp4`, `webm`, ...) become
+//!    `http-KIND-PROFILE` formats whose height comes from the profile
+//!    (`720p`). Duplicate URLs are dropped (the first wins).
+//!
+//! The CDN refuses requests without `Referer: https://play.vidyard.com/`, so
+//! it is sent for the playlists and recorded in every format's
+//! `http_headers` for the downloader.
+//!
+//! # What you get
+//!
+//! Title, HTML-unescaped description, `duration`, thumbnail and the formats
+//! above. No uploader or date.
+//!
+//! # Failures
+//!
+//! `Unable to find the video in the player data` (unknown or private id: the
+//! player JSON has no chapters) and `No video formats found`.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -14,16 +47,33 @@ use crate::scrape::{
 use crate::url::Url;
 use serde_json::Value;
 
-/// Vidyard watch, share and player URLs.
+/// The Vidyard extractor. See the [module documentation](self).
 pub struct Vidyard;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Vidyard = Vidyard;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Vidyard";
+/// The `Referer` the CDN insists on, for playlists and for the downloader.
 const REFERER: &str = "https://play.vidyard.com/";
 
-/// The video's uuid, per yt-dlp's three `_VALID_URL`s.
+/// The video's uuid, per yt-dlp's three `_VALID_URL`s; `None` for other URLs.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::vidyard::video_id;
+/// use telluride::url::Url;
+///
+/// let watch = Url::parse("https://share.vidyard.com/watch/PYqVdCiYwXdwEo3MEvVuo6?").unwrap();
+/// assert_eq!(video_id(&watch).as_deref(), Some("PYqVdCiYwXdwEo3MEvVuo6"));
+///
+/// let player = Url::parse("https://play.vidyard.com/PYqVdCiYwXdwEo3MEvVuo6.html").unwrap();
+/// assert_eq!(video_id(&player).as_deref(), Some("PYqVdCiYwXdwEo3MEvVuo6"));
+///
+/// assert_eq!(video_id(&Url::parse("https://www.vidyard.com/").unwrap()), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<String> {
     let s = url.to_string();
     for re in [
@@ -38,6 +88,7 @@ pub fn video_id(url: &Url) -> Option<String> {
     None
 }
 
+/// HLS renditions plus the plain sources of one chapter, deduplicated by URL, each carrying the `Referer`.
 fn formats_of(ctx: &Context<'_>, sources: &Value) -> Vec<Format> {
     let mut out = Vec::new();
     let hls = sources.get("hls").and_then(Value::as_array).cloned().unwrap_or_default();

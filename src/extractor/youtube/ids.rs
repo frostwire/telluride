@@ -1,12 +1,32 @@
 //! URL shapes and ids: which YouTube page is this, and what is its id.
 //!
-//! Ported from the `_VALID_URL` patterns of yt-dlp's `YoutubeIE`,
-//! `YoutubeTabIE`, `YoutubePlaylistIE` and `YoutubeSearchURLIE`, written as
-//! plain path logic instead of one giant regex (faster and fuzzable).
+//! Ported from the `_VALID_URL` patterns of yt-dlp's `YoutubeIE`, `YoutubeTabIE`,
+//! `YoutubePlaylistIE` and `YoutubeSearchURLIE`, written as plain path logic instead of one
+//! giant regex (faster, and fuzzable). [`classify`] is what `Youtube::suitable` runs for
+//! every URL the registry sees, so it is offline and allocation-light.
+//!
+//! The module also holds the small id helpers the rest of the extractor needs: the
+//! 11-character video id, playlist ids, and the id, variant and signature timestamp of a player
+//! script URL.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::youtube::ids::{classify, extract_id, Target};
+//! use telluride::url::Url;
+//!
+//! assert_eq!(extract_id("https://www.youtube.com/shorts/abcdefghijk").as_deref(), Some("abcdefghijk"));
+//!
+//! let playlist = Url::parse("https://www.youtube.com/playlist?list=PLabcdefghijkl").unwrap();
+//! assert_eq!(classify(&playlist), Some(Target::Playlist("PLabcdefghijkl".into())));
+//!
+//! // Site pages that are not channels are not ours.
+//! assert_eq!(classify(&Url::parse("https://www.youtube.com/feed/history").unwrap()), None);
+//! ```
 
 use crate::url::Url;
 
-/// What a YouTube URL points at.
+/// What a YouTube URL points at, as returned by [`classify`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     /// One video (watch, shorts, embed, youtu.be, music, live).
@@ -64,6 +84,16 @@ const RESERVED: &[&str] = &[
 
 /// True for `youtube.com` and its subdomains, `youtube-nocookie.com`,
 /// `youtubekids.com`, `youtu.be` and `youtube.googleapis.com`.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::ids::is_youtube_host;
+/// use telluride::url::Url;
+///
+/// assert!(is_youtube_host(&Url::parse("https://music.youtube.com/watch?v=x").unwrap()));
+/// assert!(!is_youtube_host(&Url::parse("https://notyoutube.com/").unwrap()));
+/// ```
 pub fn is_youtube_host(url: &Url) -> bool {
     ["youtube.com", "youtube-nocookie.com", "youtubekids.com"]
         .iter()
@@ -73,7 +103,18 @@ pub fn is_youtube_host(url: &Url) -> bool {
 }
 
 /// The first 11 characters of `s` when they form a YouTube video id
-/// (`[0-9A-Za-z_-]`), like yt-dlp's `(?P<id>[0-9A-Za-z_-]{11})`.
+/// (`[0-9A-Za-z_-]`), like yt-dlp's `(?P<id>[0-9A-Za-z_-]{11})`. Trailing text (as in a
+/// pasted `...ID&t=5`) is ignored.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::ids::video_id_prefix;
+///
+/// assert_eq!(video_id_prefix("dQw4w9WgXcQ&t=1").as_deref(), Some("dQw4w9WgXcQ"));
+/// assert_eq!(video_id_prefix("short"), None);
+/// assert_eq!(video_id_prefix("has space!!"), None);
+/// ```
 pub fn video_id_prefix(s: &str) -> Option<String> {
     let id: String = s.chars().take(11).collect();
     (id.chars().count() == 11
@@ -85,6 +126,16 @@ pub fn video_id_prefix(s: &str) -> Option<String> {
 
 /// A playlist id: known prefixes then 10+ id characters, or `WL`/`LL`/`LM`/`RDMM`
 /// (yt-dlp's `_PLAYLIST_ID_RE`).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::ids::is_playlist_id;
+///
+/// assert!(is_playlist_id("PLabcdefghijkl"));
+/// assert!(is_playlist_id("WL"));
+/// assert!(!is_playlist_id("PLshort"));
+/// ```
 pub fn is_playlist_id(s: &str) -> bool {
     if matches!(s, "WL" | "LL" | "LM" | "RDMM") {
         return true;
@@ -104,6 +155,22 @@ pub fn is_playlist_id(s: &str) -> bool {
 /// A `watch?v=ID&list=PL..` URL is a **video**: `-m` wants the video, and
 /// that is what `telluride.py` did (`noplaylist`). Use `playlist?list=` for
 /// the playlist.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::ids::{classify, Target};
+/// use telluride::url::Url;
+///
+/// let both = Url::parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabcdefghijkl").unwrap();
+/// assert_eq!(classify(&both), Some(Target::Video("dQw4w9WgXcQ".into())));
+///
+/// let search = Url::parse("https://www.youtube.com/results?search_query=rust+lang").unwrap();
+/// assert_eq!(classify(&search), Some(Target::Search("rust lang".into())));
+///
+/// let handle = Url::parse("https://www.youtube.com/@SomeChannel/videos").unwrap();
+/// assert!(matches!(classify(&handle), Some(Target::Tab(_))));
+/// ```
 pub fn classify(url: &Url) -> Option<Target> {
     if !is_youtube_host(url) {
         return None;
@@ -153,6 +220,7 @@ fn form_param(url: &Url, key: &str) -> Option<String> {
     })
 }
 
+/// The first non-empty path segment, decoded (the id of a `youtu.be` link).
 fn first_segment(url: &Url) -> Option<String> {
     url.path
         .split('/')
@@ -193,7 +261,18 @@ fn tab_url(url: &Url) -> String {
     u.to_string()
 }
 
-/// The video id of any video URL shape, or `None`.
+/// The video id of any video URL shape, or `None` (also for unparsable strings and for
+/// playlist, channel and search URLs).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::ids::extract_id;
+///
+/// assert_eq!(extract_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ").as_deref(), Some("dQw4w9WgXcQ"));
+/// assert_eq!(extract_id("https://www.youtube.com/embed/dQw4w9WgXcQ").as_deref(), Some("dQw4w9WgXcQ"));
+/// assert_eq!(extract_id("not a url"), None);
+/// ```
 pub fn extract_id(url: &str) -> Option<String> {
     match classify(&Url::parse(url).ok()?)? {
         Target::Video(id) => Some(id),
@@ -202,7 +281,18 @@ pub fn extract_id(url: &str) -> Option<String> {
 }
 
 /// The 8+ hex-digit id of a player URL such as
-/// `/s/player/b485e332/player_es6.vflset/en_US/base.js`.
+/// `/s/player/b485e332/player_es6.vflset/en_US/base.js`. It names the player build, and keys
+/// every cache of solved challenges.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::ids::player_id;
+///
+/// let url = "https://www.youtube.com/s/player/b485e332/player_es6.vflset/en_US/base.js";
+/// assert_eq!(player_id(url).as_deref(), Some("b485e332"));
+/// assert_eq!(player_id("https://example.com/base.js"), None);
+/// ```
 pub fn player_id(player_url: &str) -> Option<String> {
     let rest = &player_url[player_url.find("/s/player/")? + "/s/player/".len()..];
     let id = &rest[..rest.find('/')?];
@@ -210,7 +300,17 @@ pub fn player_id(player_url: &str) -> Option<String> {
 }
 
 /// The path after `/s/player/<id>/` (the "variant"), e.g.
-/// `player_es6.vflset/en_US/base.js`.
+/// `player_es6.vflset/en_US/base.js`. The same player id ships several variants (classic, es6,
+/// TV); only some run in the solver.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::ids::player_variant;
+///
+/// let url = "https://www.youtube.com/s/player/b485e332/player_es6.vflset/en_US/base.js";
+/// assert_eq!(player_variant(url).as_deref(), Some("player_es6.vflset/en_US/base.js"));
+/// ```
 pub fn player_variant(player_url: &str) -> Option<String> {
     let id = player_id(player_url)?;
     let marker = format!("/s/player/{id}/");
@@ -219,7 +319,17 @@ pub fn player_variant(player_url: &str) -> Option<String> {
     (end > 0).then(|| rest[..end].to_string())
 }
 
-/// The `signatureTimestamp` (`sts`) a player script declares.
+/// The `signatureTimestamp` (`sts`) a player script declares: five digits that tell the
+/// `player` API which player the signature cipher in its answer must match.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::ids::signature_timestamp;
+///
+/// assert_eq!(signature_timestamp("a={signatureTimestamp:20458,b:1}"), Some(20458));
+/// assert_eq!(signature_timestamp("nothing here"), None);
+/// ```
 pub fn signature_timestamp(player_js: &str) -> Option<u64> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {

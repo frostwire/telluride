@@ -1,17 +1,33 @@
 //! InnerTube client identities.
 //!
-//! YouTube hands out different stream lists to different "clients". Most now
-//! demand a Proof-of-Origin token (PO token) that only a real browser can
-//! mint; the two that still return plain downloadable URLs without a token or
-//! a login are the ones yt-dlp enables by default and the ones we use:
+//! YouTube hands out different stream lists to different "clients" (the apps that talk to its
+//! private InnerTube API). Most now demand a Proof-of-Origin token (PO token) that only a
+//! real browser can mint; the two that still return plain downloadable URLs without a token
+//! or a login are the ones yt-dlp enables by default and the ones we use:
 //!
-//! * `tv_samsung` (Samsung Tizen TV app): direct URLs, muxed itag 18, but
-//!   every URL carries an `n` throttling challenge, so it needs the JS solver.
-//! * `visionos` (Apple Vision Pro app): direct URLs with no `n` and no cipher,
-//!   plus the HLS manifest; works with no JS engine at all.
+//! * `tv_samsung` (Samsung Tizen TV app): direct URLs, muxed itag 18, but every URL carries
+//!   an `n` throttling challenge, so it needs the JS solver.
+//! * `visionos` (Apple Vision Pro app): direct URLs with no `n` and no cipher, plus the HLS
+//!   manifest; works with no JS engine at all.
 //!
-//! `web_embedded` is kept as the age-gate fallback. Values are ported from
-//! yt-dlp's `INNERTUBE_CLIENTS` (`extractor/youtube/_base.py`).
+//! `web_embedded` is kept as the age-gate fallback, `ios_producer` (with it) for "made for
+//! kids" videos, and `web` only for its page and listing continuations. Values (versions,
+//! user agents, device fields) are ported from yt-dlp's `INNERTUBE_CLIENTS`
+//! (`extractor/youtube/_base.py`); when YouTube retires one the symptom is a client whose
+//! answers are all `UNPLAYABLE` or 400, and the fix is a sync with yt-dlp.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::youtube::clients::{STREAM_CLIENTS, TV_SAMSUNG, VISIONOS};
+//!
+//! assert_eq!(STREAM_CLIENTS, &[VISIONOS, TV_SAMSUNG]);
+//!
+//! // A player request is a JSON POST carrying the client's identity.
+//! let req = VISIONOS.player_request("dQw4w9WgXcQ", Some(20458), None);
+//! assert!(req.url.starts_with("https://www.youtube.com/youtubei/v1/player"));
+//! assert_eq!(req.headers.get("X-YouTube-Client-Name").map(String::as_str), Some("101"));
+//! ```
 
 use crate::http::{Request, USER_AGENT};
 use serde_json::{json, Map, Value};
@@ -126,7 +142,8 @@ pub const WEB: Client = Client {
     embedded: false,
 };
 
-/// The clients that produce downloadable formats, in priority order.
+/// The clients that produce downloadable formats, in priority order (the first to offer a
+/// stream wins when several do).
 pub const STREAM_CLIENTS: &[Client] = &[VISIONOS, TV_SAMSUNG];
 
 /// Tried for age-gated videos.
@@ -139,7 +156,9 @@ pub const KIDS_CLIENTS: &[Client] = &[IOS_PRODUCER, WEB_EMBEDDED];
 pub const API_HOST: &str = "www.youtube.com";
 
 impl Client {
-    /// The `context` object of an InnerTube request.
+    /// The `context` object of an InnerTube request: the client identity, English, UTC, and for
+/// embedded clients a `thirdParty.embedUrl` (a placeholder host; the embedded player requires
+/// some embedding page).
     pub fn context(&self) -> Value {
         let mut client = Map::new();
         client.insert("clientName".into(), json!(self.client_name));
@@ -164,7 +183,8 @@ impl Client {
         Value::Object(ctx)
     }
 
-    /// Request headers every InnerTube call of this client carries.
+    /// A POST to `youtubei/v1/<endpoint>` carrying this client's identity headers and, when known,
+/// the visitor id YouTube issued (which keeps requests out of bot checks).
     pub fn api_request(&self, endpoint: &str, body: &Value, visitor_data: Option<&str>) -> Request {
         let url = format!("https://{API_HOST}/youtubei/v1/{endpoint}?prettyPrint=false");
         let mut req = Request::post_json(url, &body.to_string())

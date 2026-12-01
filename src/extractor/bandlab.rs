@@ -1,8 +1,43 @@
-//! BandLab tracks, posts and revisions (`bandlab.com/track|post|revision/ID`,
-//! `bandlab.com/embed/?id=ID`), ported from yt-dlp's `bandlab.py`
-//! (`BandlabIE`). A post leads to its revision, whose mixdown is the audio
-//! file; video posts and plain tracks carry their URL directly. Albums and
-//! playlists are not ported.
+//! BandLab tracks, posts, revisions and embeds on `bandlab.com`.
+//!
+//! Ported from yt-dlp's `bandlab.py` (`BandlabIE`; see `docs/PORTED.tsv`).
+//! `BandlabPlaylistIE` (albums and playlists) is not ported.
+//!
+//! # URLs handled
+//!
+//! [`classify`] returns `(id, kind)` where kind is the URL's own word:
+//!
+//! - `https://www.bandlab.com/track/ID`, `/post/ID`, `/revision/ID` with an id
+//!   of hex digits, `-` and `_`;
+//! - `https://www.bandlab.com/embed/?id=ID` (kind `embed`).
+//!
+//! The `revId`/`id` query parameters and `sharedKey` (private shares) are
+//! honoured.
+//!
+//! # How extraction works
+//!
+//! Everything goes through the JSON API `https://www.bandlab.com/api/v1.3/`,
+//! called with the web client's headers (`x-client-id: BandLab-Web`,
+//! `x-client-version`, `referer`). Unless the URL already names a revision,
+//! `posts/ID` is fetched first; a post that has a revision (inline, or by
+//! `revisionId`) continues to `revisions/ID?edit=false`, whose
+//! `mixdown.file` is the audio (an m4a). A post without a revision is
+//! handled by its `type`: `Track` (`track.sample.audioUrl`) or `Video`
+//! (`video.url`).
+//!
+//! # What you get
+//!
+//! One format: audio-only for revisions and tracks, a video file for video
+//! posts (title is the caption cut to 72 characters). Plus `uploader`,
+//! `view_count`, `upload_date`, `duration`, thumbnail and description where
+//! the record has them.
+//!
+//! # Failures
+//!
+//! `No video formats found` when the record has no media URL, `Could not
+//! extract data for post type ...` for post types other than Track/Video, and
+//! HTTP errors from the API (private or deleted posts answer 4xx). If it
+//! breaks, check the API version in the path and the client-id headers first.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -13,15 +48,35 @@ use crate::url::{percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// BandLab page URLs.
+/// The BandLab extractor. See the [module documentation](self).
 pub struct BandLab;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: BandLab = BandLab;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Bandlab";
 
-/// `(id, url type)` per yt-dlp's two `_VALID_URL`s (`embed` for embeds).
+/// `(id, url type)` per yt-dlp's two `_VALID_URL`s; the type is `track`,
+/// `post`, `revision` or `embed`. `None` for other URLs.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::bandlab::classify;
+/// use telluride::url::Url;
+///
+/// let post = Url::parse("https://www.bandlab.com/post/21e88cd7-8282-ee11-a4a7-00155d4cb0e1").unwrap();
+/// assert_eq!(
+///     classify(&post),
+///     Some(("21e88cd7-8282-ee11-a4a7-00155d4cb0e1".to_string(), "post".to_string()))
+/// );
+///
+/// let embed = Url::parse("https://www.bandlab.com/embed/?id=ab12-cd34").unwrap();
+/// assert_eq!(classify(&embed), Some(("ab12-cd34".to_string(), "embed".to_string())));
+///
+/// assert_eq!(classify(&Url::parse("https://www.bandlab.com/someartist").unwrap()), None);
+/// ```
 pub fn classify(url: &Url) -> Option<(String, String)> {
     let s = url.to_string();
     if let Some(c) = crate::re!(r"^https?://(?:www\.)?bandlab\.com/(track|post|revision)/([\da-f_-]+)").captures(&s) {
@@ -31,6 +86,7 @@ pub fn classify(url: &Url) -> Option<(String, String)> {
     Some((c[1].to_string(), "embed".to_string()))
 }
 
+/// GET `api/v1.3/{endpoint}/{id}` with the headers the web client sends.
 fn call_api(ctx: &Context<'_>, endpoint: &str, id: &str, query: &str) -> Result<Value> {
     let url = if query.is_empty() {
         format!("https://www.bandlab.com/api/v1.3/{endpoint}/{id}")
@@ -45,6 +101,7 @@ fn call_api(ctx: &Context<'_>, endpoint: &str, id: &str, query: &str) -> Result<
     get_json(ctx.fetcher, &req)
 }
 
+/// Common audio result shared by revisions and tracks.
 fn base_info(data: &Value, id: &str, title: Option<String>, url: &str, audio: Option<String>) -> Result<Extracted> {
     let audio = audio.ok_or_else(|| Error::extractor(KEY, "No video formats found"))?;
     let mut f = format_from_url("0", &audio);
@@ -66,6 +123,7 @@ fn truncated_caption(caption: &str) -> String {
     }
 }
 
+/// A revision record: the mixdown file is the audio.
 fn revision_result(rev: &Value, url: &str) -> Result<Extracted> {
     let id = str_at(rev, &["revisionId"]).or_else(|| str_at(rev, &["id"])).ok_or_else(|| Error::extractor(KEY, "Unable to extract the revision id"))?;
     let audio = str_at(rev, &["mixdown", "file"]).and_then(|u| url_or_none(&u));
@@ -78,6 +136,7 @@ fn revision_result(rev: &Value, url: &str) -> Result<Extracted> {
     Ok(out)
 }
 
+/// A post without a revision: a `Track` sample or a `Video`.
 fn post_result(post: &Value, url: &str) -> Result<Extracted> {
     let id = str_at(post, &["revisionId"]).or_else(|| str_at(post, &["id"])).ok_or_else(|| Error::extractor(KEY, "Unable to extract the post id"))?;
     match str_at(post, &["type"]).as_deref() {

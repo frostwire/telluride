@@ -1,18 +1,75 @@
-//! Instagram posts and reels (`instagram.com/p|tv|reel|reels/CODE`), ported
-//! from yt-dlp's `instagram.py` (`InstagramIE`).
+//! Instagram posts and reels, read from the post page's embedded JSON.
 //!
-//! **What is ported, and what is deliberately not.** yt-dlp has three ways in:
-//! the logged-in `media/ID/info` API (needs the `sessionid` cookie), a logged-out
-//! GraphQL call (needs a CSRF/LSD session set up from the home page *and* TLS
-//! impersonation of Chrome, which yt-dlp refuses to attempt without it), and a
-//! plain fetch of the post page whose embedded `data-sjs` JSON carries the
-//! media. Telluride has no login and does not impersonate a browser, so only the
-//! last route is ported. It works for public posts and reels as long as the page
-//! request carries yt-dlp's standard headers (`Request::page`); a bare request
-//! gets Instagram's empty app shell and the usual "empty media response" error.
-//! The parsing of the media object is complete (formats, DASH manifest,
-//! carousels).
-//! See `SITES.md`.
+//! Ported from yt-dlp's `instagram.py` (`InstagramIE`); see `docs/PORTED.tsv`. The media-object
+//! helpers ([`media_formats`], [`media_thumbnail`], [`page_blobs`], [`find_video_media`]) are
+//! shared with [`threads`](super::threads), which is Meta's sibling site with the same page shape.
+//!
+//! # URLs handled
+//!
+//! `https://www.instagram.com/p/CODE/`, `/tv/CODE`, `/reel/CODE`, `/reels/CODE`, each
+//! optionally behind a user segment (`/USER/p/CODE`, where `USER` is not `share`). The audio
+//! pages (`/reels/audio/...`), profiles, stories and `share` redirects are not handled.
+//!
+//! # How it extracts
+//!
+//! yt-dlp has three ways in: the logged-in `media/ID/info` API (needs the `sessionid`
+//! cookie), a logged-out GraphQL call (needs a CSRF/LSD session from the home page *and* TLS
+//! impersonation of Chrome, which yt-dlp itself refuses to attempt without it), and a plain
+//! fetch of the post page whose embedded `data-sjs` JSON carries the media. Telluride has no
+//! login and does not impersonate a browser, so **only the last route is ported**.
+//!
+//! 1. GET `https://www.instagram.com/p/CODE` with the standard browser headers
+//!    ([`Request::page`](crate::http::Request::page)); a bare `Accept: */*` request gets
+//!    Instagram's empty app shell.
+//! 2. [`product_from_page`] finds the `xig_polaris_media.if_not_gated_logged_out` object in the
+//!    page's `data-sjs` blobs.
+//! 3. [`extract_product`] turns it into an [`Info`](crate::model::Info): [`media_formats`] lists
+//!    the `video_versions` files plus the DASH manifest's representations (`dash-*`).
+//!
+//! A carousel is a playlist in yt-dlp; here the first item that has a video is returned (title
+//! `Post by USER`), because items have no page of their own to resolve.
+//!
+//! # Limits and failure modes
+//!
+//! It works for public posts and reels, for as long as Instagram serves the data to
+//! anonymous browsers. Otherwise:
+//!
+//! * redirected to the login page: `The webpage request was redirected to the login page. You
+//!   have exceeded the rate-limit for accessing posts anonymously, or this post needs an
+//!   account`;
+//! * a page without the media object: `Instagram sent an empty media response...` (or `This
+//!   content is only available for registered users who follow this account` for long
+//!   private-post codes);
+//! * a post with no video: `There is no video in this post`.
+//!
+//! # What `Info` contains
+//!
+//! `id` (the shortcode derived from the numeric media id), `title` (Instagram's title, else
+//! `Video by USER`), `description` (caption), `uploader` (full name), `duration`, `view_count`,
+//! `upload_date`, `thumbnail`, formats, and a `Referer` of `https://www.instagram.com/` the CDN
+//! expects. The page walk is capped at two million JSON nodes (`MAX_SEARCH_NODES`).
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::instagram::{pk_to_shortcode, shortcode, EXTRACTOR};
+//! use telluride::extractor::Extractor;
+//! use telluride::url::Url;
+//!
+//! let reel = Url::parse("https://www.instagram.com/reel/Cabc123/?igsh=xyz").unwrap();
+//! assert_eq!(shortcode(&reel).as_deref(), Some("Cabc123"));
+//! assert!(EXTRACTOR.suitable(&reel));
+//!
+//! let with_user = Url::parse("https://www.instagram.com/someone/p/Cabc123/").unwrap();
+//! assert_eq!(shortcode(&with_user).as_deref(), Some("Cabc123"));
+//!
+//! let profile = Url::parse("https://www.instagram.com/someone/").unwrap();
+//! assert!(!EXTRACTOR.suitable(&profile));
+//!
+//! // Media ids are base-64 numbers in Instagram's own alphabet.
+//! assert_eq!(pk_to_shortcode(0), "A");
+//! assert_eq!(pk_to_shortcode(64), "BA");
+//! ```
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -26,20 +83,36 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// Instagram post and reel URLs.
+/// The extractor for Instagram post and reel URLs.
 pub struct Instagram;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: Instagram = Instagram;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "Instagram";
+/// The `extractor` name reported in the output.
 const NAME: &str = "instagram";
+/// Instagram's shortcode alphabet (URL-safe base 64), digit values 0 to 63.
 const ENCODING_CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 /// The most JSON nodes visited while looking for the media object.
 const MAX_SEARCH_NODES: usize = 2_000_000;
 
 /// The shortcode of a post URL, per yt-dlp's `_VALID_URL`
 /// `instagram.com(/USER)?/(p|tv|reel|reels(not /audio/))/CODE` (`USER` is not `share`).
+/// `None` for any other URL.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::instagram::shortcode;
+/// use telluride::url::Url;
+///
+/// let u = Url::parse("https://instagram.com/tv/Bxyz_-9").unwrap();
+/// assert_eq!(shortcode(&u).as_deref(), Some("Bxyz_-9"));
+/// let audio = Url::parse("https://www.instagram.com/reels/audio/123/").unwrap();
+/// assert_eq!(shortcode(&audio), None);
+/// ```
 pub fn shortcode(url: &Url) -> Option<String> {
     if !(url.host_is("instagram.com") || url.host_is("www.instagram.com")) {
         return None;
@@ -68,7 +141,19 @@ pub fn shortcode(url: &Url) -> Option<String> {
     None
 }
 
-/// yt-dlp's `_pk_to_id`: the numeric media id as an Instagram shortcode.
+/// yt-dlp's `_pk_to_id`: the numeric media id as an Instagram shortcode (base 64 over
+/// `ENCODING_CHARS`). The extractor reports this as the video `id`, so it matches what
+/// the URL's code spells.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::instagram::pk_to_shortcode;
+///
+/// assert_eq!(pk_to_shortcode(1), "B");
+/// assert_eq!(pk_to_shortcode(63), "_");
+/// assert_eq!(pk_to_shortcode(64), "BA");
+/// ```
 pub fn pk_to_shortcode(pk: u64) -> String {
     if pk == 0 {
         return (ENCODING_CHARS[0] as char).to_string();
@@ -83,6 +168,7 @@ pub fn pk_to_shortcode(pk: u64) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The numeric media id (`pk`), which may be a number or a `"<pk>_<owner>"` string.
 fn pk_of(media: &Value) -> Option<u64> {
     match media.get("pk")? {
         Value::Number(n) => n.as_u64(),
@@ -107,7 +193,8 @@ fn is_login_redirect(final_url: &str) -> bool {
 
 /// The first `if_not_gated_logged_out` object under an `xig_polaris_media` key
 /// anywhere in `root` (yt-dlp walks a fixed `__bbox` path; searching is the
-/// same lookup without hard-coding Instagram's nesting).
+/// same lookup without hard-coding Instagram's nesting). Iterative and bounded by
+/// [`MAX_SEARCH_NODES`] so a hostile page cannot exhaust the stack or the clock.
 fn find_product(root: &Value) -> Option<&Value> {
     let mut stack = vec![root];
     let mut visited = 0usize;
@@ -134,7 +221,18 @@ fn find_product(root: &Value) -> Option<&Value> {
     None
 }
 
-/// The product object inside the post page's `data-sjs` script blobs.
+/// The product (post) object inside the page's `data-sjs` script blobs, or `None` when the page
+/// does not carry one (login shell, empty app shell, gated post).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::instagram::product_from_page;
+///
+/// let page = r#"<script type="application/json" data-sjs>{"x":{"xig_polaris_media":{"if_not_gated_logged_out":{"pk":"1"}}}}</script>"#;
+/// assert!(product_from_page(page).is_some());
+/// assert!(product_from_page("<html></html>").is_none());
+/// ```
 pub fn product_from_page(page: &str) -> Option<Value> {
     page_blobs(page)
         .iter()
@@ -169,7 +267,16 @@ pub fn find_video_media(root: &Value) -> Option<&Value> {
     None
 }
 
-/// Every `data-sjs` script's JSON in a page.
+/// Every `data-sjs` script's JSON in a page; blocks that are not valid JSON are skipped.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::instagram::page_blobs;
+///
+/// let blobs = page_blobs(r#"<script data-sjs>{"a":1}</script><script data-sjs>{broken</script>"#);
+/// assert_eq!(blobs.len(), 1);
+/// ```
 pub fn page_blobs(page: &str) -> Vec<Value> {
     let re = crate::re!(r#"(?s)<script\b[^>]+\bdata-sjs>(\{.+?\})</script>"#);
     re.captures_iter(page)
@@ -177,7 +284,25 @@ pub fn page_blobs(page: &str) -> Vec<Value> {
         .collect()
 }
 
-/// Formats and thumbnails of one media object (yt-dlp `_extract_product_media`).
+/// Formats of one media object (yt-dlp `_extract_product_media`): every `video_versions` file,
+/// plus the representations of its DASH manifest (`dash-*`). The video codec from the media
+/// object is applied to the files, and a media object that says `has_audio: false` marks them
+/// audio-less. Empty when the media has no video.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::instagram::media_formats;
+///
+/// let media = serde_json::json!({
+///     "video_versions": [{"id": "hd", "url": "https://cdn.example/v.mp4", "width": 720, "height": 1280}],
+///     "has_audio": false
+/// });
+/// let formats = media_formats(&media);
+/// assert_eq!(formats.len(), 1);
+/// assert_eq!(formats[0].height, Some(1280));
+/// assert!(!formats[0].has_audio());
+/// ```
 pub fn media_formats(media: &Value) -> Vec<crate::model::Format> {
     let has_audio_false = media.get("has_audio").and_then(Value::as_bool) == Some(false);
     let vcodec = str_at(media, &["video_codec"]);
@@ -223,6 +348,15 @@ pub fn media_formats(media: &Value) -> Vec<crate::model::Format> {
 }
 
 /// The best (first listed) thumbnail candidate of a media object.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::instagram::media_thumbnail;
+///
+/// let media = serde_json::json!({"image_versions2": {"candidates": [{"url": "https://cdn.example/t.jpg"}]}});
+/// assert_eq!(media_thumbnail(&media).as_deref(), Some("https://cdn.example/t.jpg"));
+/// ```
 pub fn media_thumbnail(media: &Value) -> Option<String> {
     media
         .get("image_versions2")?
@@ -232,13 +366,38 @@ pub fn media_thumbnail(media: &Value) -> Option<String> {
         .find_map(|c| str_at(c, &["url"]).and_then(|u| url_or_none(&u)))
 }
 
-/// Builds the answer from a product object (yt-dlp `_extract_product`).
+/// Builds the answer from a product object (yt-dlp `_extract_product`). `shortcode` is the
+/// fallback id and `page_url` becomes `webpage_url`.
 ///
 /// A carousel is a playlist in yt-dlp; here its first item that has video is
 /// returned (`Post by USER`), since items have no page of their own to resolve.
 ///
 /// # Errors
 /// [`Error::Extractor`] when the post holds no video.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::instagram::extract_product;
+/// use telluride::model::Extracted;
+///
+/// let product = serde_json::json!({
+///     "pk": "1",
+///     "user": {"username": "someone"},
+///     "video_versions": [{"id": "hd", "url": "https://cdn.example/v.mp4"}]
+/// });
+/// match extract_product(&product, "Cabc123", "https://www.instagram.com/p/Cabc123").unwrap() {
+///     Extracted::Video(info) => {
+///         assert_eq!(info.title, "Video by someone");
+///         assert_eq!(info.id, "B");
+///     }
+///     Extracted::Playlist(_) => unreachable!(),
+/// }
+///
+/// // No video in the post: an error, not a panic.
+/// let photo = serde_json::json!({"pk": "1"});
+/// assert!(extract_product(&photo, "Cabc123", "https://www.instagram.com/p/Cabc123").is_err());
+/// ```
 pub fn extract_product(product: &Value, shortcode: &str, page_url: &str) -> Result<Extracted> {
     let username = str_at(product, &["user", "username"]);
     let carousel: Vec<&Value> = product

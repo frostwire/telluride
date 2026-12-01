@@ -1,6 +1,49 @@
-//! Solving the `n` and `sig` challenges: answers from the disk cache when we
-//! have them, otherwise the JS solver over the player (itself cached in its
-//! preprocessed form, which turns a 2.3 s cold solve into 0.2 s).
+//! Solving the `n` and `sig` challenges of YouTube stream URLs.
+//!
+//! # What is being solved
+//!
+//! * The **`n` parameter** of a stream URL is a throttling challenge: googlevideo serves a
+//!   URL whose `n` was not transformed by the player's own JavaScript at a crawl or answers
+//!   403. The transformation lives in the obfuscated player script (`base.js`).
+//! * A **`signatureCipher`** stream has no URL, only a scrambled signature `s`; the player
+//!   script holds the permutation that unscrambles it. All signatures of one length share one
+//!   permutation, so the solver is asked once per length and the result is kept as an index
+//!   list ([`Solved::sig`]).
+//!
+//! # How
+//!
+//! [`solve`] first answers from the disk cache ([`Cache`]): solved `n` values and signature
+//! permutations are keyed by player id, so a repeat run needs no player at all. Whatever is
+//! still missing goes to the embedded QuickJS solver ([`crate::js`]):
+//!
+//! 1. with the **preprocessed player** of an earlier run (the solver's own digest of
+//!    `base.js`, keyed by player id and solver version): no parse, about 0.2 s;
+//! 2. otherwise with the **raw player**, downloaded ([`fetch_player`]) from the URL the page
+//!    named, then the `es6` and TV variants of the same player ([`player_candidates`], as the
+//!    classic `player_ias` build does not run in the sandbox). A cold solve takes about
+//!    2.3 s, after which the preprocessed form is cached and only the last three are kept.
+//!
+//! The solver never fails the extraction: unsolved challenges stay absent from the result and
+//! the caller drops their formats. Failures of the solver itself (memory limit, deadline) are
+//! contained in [`crate::js`] and read here as "no answer". Answers that the player marks
+//! with its own failure prefix (`enhanced_except_`) are discarded rather than cached.
+//!
+//! Without the `js` feature there is no solver and no cache: [`Cache`] is a stub that stores
+//! nothing and [`solve`] returns an empty [`Solved`].
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::youtube::challenges::{player_candidates, player_url_for_id};
+//!
+//! let url = player_url_for_id("b485e332");
+//! assert_eq!(url, "https://www.youtube.com/s/player/b485e332/player_es6.vflset/en_US/base.js");
+//!
+//! // The page's own URL comes first, then the other builds of the same player.
+//! let candidates = player_candidates(&url);
+//! assert_eq!(candidates[0], url);
+//! assert!(candidates.len() > 1);
+//! ```
 
 use super::formats::{Challenges, Solved};
 
@@ -40,12 +83,22 @@ impl Cache {
 }
 
 /// The `es6` build URL of player `id`: the build that runs in the solver.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::challenges::player_url_for_id;
+///
+/// assert!(player_url_for_id("abcd1234").ends_with("/s/player/abcd1234/player_es6.vflset/en_US/base.js"));
+/// ```
 pub fn player_url_for_id(id: &str) -> String {
     format!("https://www.youtube.com/s/player/{id}/player_es6.vflset/en_US/base.js")
 }
 
 /// The id of the current player according to `iframe_api` (a 1 KB script): the
-/// same lookup yt-dlp falls back to when it has no watch page.
+/// same lookup yt-dlp falls back to when it has no watch page. It is known about 0.2 s after
+/// the request, long before the 1.4 MB watch page arrives, so the player download can start early.
+/// `None` on any failure (this is an optimisation, never required).
 pub fn fetch_iframe_player_id(fetcher: &dyn crate::http::Fetcher) -> Option<String> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {
@@ -59,7 +112,8 @@ pub fn fetch_iframe_player_id(fetcher: &dyn crate::http::Fetcher) -> Option<Stri
     re.captures(&resp.text()).map(|c| c[1].to_string())
 }
 
-/// True when solving would have to download the player script of `id`.
+/// True when solving would have to download the player script of `id` (its preprocessed form
+/// is not cached). Always false without the `js` feature, which never downloads it.
 pub fn needs_download_for_id(cache: &Cache, id: &str) -> bool {
     #[cfg(feature = "js")]
     {
@@ -74,7 +128,7 @@ pub fn needs_download_for_id(cache: &Cache, id: &str) -> bool {
 
 /// True when solving would have to download the player script: nothing in the
 /// cache can answer without it. Used to prefetch it in parallel with the API
-/// calls.
+/// calls. Always false without the `js` feature or for a URL with no player id.
 pub fn needs_player_download(cache: &Cache, player_url: &str) -> bool {
     #[cfg(feature = "js")]
     {
@@ -90,6 +144,8 @@ pub fn needs_player_download(cache: &Cache, player_url: &str) -> bool {
     }
 }
 
+/// Cache key of the preprocessed player: tied to the solver version, since only that bundle
+/// can read it.
 #[cfg(feature = "js")]
 fn preprocessed_key(player_id: &str) -> String {
     format!("{player_id}-ejs{}", crate::js::SOLVER_VERSION)
@@ -97,7 +153,8 @@ fn preprocessed_key(player_id: &str) -> String {
 
 /// The player URLs to try, best first: the one the page named, then the
 /// `es6` and TV builds of the same player (the classic `player_ias` build
-/// does not run in the sandbox).
+/// does not run in the sandbox, so it is tried last). Without a player id only the given URL is
+/// returned.
 pub fn player_candidates(player_url: &str) -> Vec<String> {
     let mut out = vec![player_url.to_string()];
     if let Some(id) = super::ids::player_id(player_url) {
@@ -119,7 +176,8 @@ pub fn player_candidates(player_url: &str) -> Vec<String> {
 /// Solves what it can. Never fails: unsolved challenges simply stay absent
 /// from the result and their formats are dropped by the caller.
 ///
-/// `prefetched` is the already downloaded text of `player_url`, if any.
+/// `prefetched` is the already downloaded text of `player_url`, if any. `needs` is what
+/// [`collect_challenges`](super::formats::collect_challenges) found in the responses.
 pub fn solve(
     fetcher: &dyn crate::http::Fetcher,
     cache: &Cache,
@@ -138,18 +196,23 @@ pub fn solve(
     }
 }
 
-/// Downloads a player script; `None` unless it is a plausible player.
+/// Downloads a player script; `None` unless it is a plausible player (over 1000 bytes and
+/// mentioning `_yt_player`), so an error page is never fed to the solver.
 pub fn fetch_player(fetcher: &dyn crate::http::Fetcher, url: &str) -> Option<String> {
     let resp = crate::http::get_ok(fetcher, &super::page::web_request(url)).ok()?;
     let text = resp.text();
     (text.len() > 1000 && text.contains("_yt_player")).then_some(text)
 }
 
+/// The probe string for a signature of `len` characters: code points `0..len`, so the solver's
+/// answer reveals the permutation. Lengths beyond 4096 are refused.
 #[cfg(feature = "js")]
 fn sig_challenge(len: usize) -> Option<String> {
     (len > 0 && len <= 4096).then(|| (0..len as u32).filter_map(char::from_u32).collect())
 }
 
+/// The solver pipeline described in the module docs: cache, then preprocessed player, then raw
+/// player candidates.
 #[cfg(feature = "js")]
 fn js_solve(
     fetcher: &dyn crate::http::Fetcher,
@@ -240,12 +303,14 @@ fn js_solve(
     solved
 }
 
+/// Whether every requested challenge has an answer.
 #[cfg(feature = "js")]
 fn answers_all(solved: &Solved, needs: &Challenges) -> bool {
     needs.n.iter().all(|n| solved.n.contains_key(n))
         && needs.sig_lens.iter().all(|l| solved.sig.contains_key(l))
 }
 
+/// Reads a cached signature permutation back; any malformed entry is a miss.
 #[cfg(feature = "js")]
 fn spec_from_json(v: &serde_json::Value) -> Option<Vec<usize>> {
     v.as_array()?

@@ -1,8 +1,43 @@
-//! Mixcloud cloudcasts (`mixcloud.com/USER/SLUG`), ported from yt-dlp's
-//! `mixcloud.py` (`MixcloudIE`). The GraphQL API hands out XOR-obfuscated
-//! stream URLs; the progressive M4A is a direct format, the HLS and DASH
-//! manifests are kept as single manifest formats. Playlists, users and
-//! stream pages are not ported.
+//! Mixcloud cloudcasts (`mixcloud.com/USER/SLUG`).
+//!
+//! Ported from yt-dlp's `mixcloud.py` (`MixcloudIE` only; see
+//! `docs/PORTED.tsv`). Playlists, user pages, stream pages and comments are
+//! not ported.
+//!
+//! # URLs handled
+//!
+//! [`user_and_slug`] accepts `http`/`https` URLs on `mixcloud.com` (also
+//! `www.`, `beta.`, `m.`) with two path segments:
+//! `https://www.mixcloud.com/USER/SLUG/`. Both are percent-decoded. A second
+//! segment that starts with `stream`, `uploads`, `favorites`, `listens` or
+//! `playlists` is a user's listing, not a cloudcast, and is refused.
+//!
+//! # How extraction works
+//!
+//! One GraphQL request, `https://app.mixcloud.com/graphql?query=...`, built
+//! by [`query`] (`cloudcastLookup(lookup: {username, slug})`). It is sent with
+//! the plain client name `Telluride/49` as `User-Agent`: the Cloudflare in
+//! front of the API rejects browser User-Agents that lack a browser TLS
+//! fingerprint. The stream URLs in `streamInfo` (`url`, `hlsUrl`, `dashUrl`)
+//! are base64 of an XOR with a fixed site key ([`decrypt`]); the progressive
+//! URL is an audio-only `m4a` format, the HLS and DASH manifests are
+//! expanded into renditions (a manifest that cannot be read is kept as a
+//! single format).
+//!
+//! # What you get
+//!
+//! The id is `USER_SLUG`. Title, description, thumbnail, `upload_date`
+//! (`publishDate`), `duration` (`audioLength`), `uploader` (owner's display
+//! name) and `view_count` (plays).
+//!
+//! # Failures
+//!
+//! `Track not found` (no such cloudcast, or the API answered a non-JSON
+//! error), `Track unavailable in your country due to licensing
+//! restrictions`, `You have reached your play limit for this track`,
+//! `Track is restricted`, and `This is an exclusive track: account
+//! authentication is required` (exclusive tracks list no stream). If the
+//! site changes, compare yt-dlp's GraphQL fields and `_DECRYPTION_KEY`.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -16,17 +51,35 @@ use crate::url::{percent_decode, percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// `https://www.mixcloud.com/USER/SLUG/`.
+/// The Mixcloud extractor. See the [module documentation](self).
 pub struct Mixcloud;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Mixcloud = Mixcloud;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Mixcloud";
+/// XOR key the site uses to obfuscate `streamInfo` (copied from yt-dlp).
 const DECRYPTION_KEY: &str = "IFYOUWANTTHEARTISTSTOGETPAIDDONOTDOWNLOADFROMMIXCLOUD";
+/// Second path segments that name a user's listing, not a cloudcast.
 const RESERVED: [&str; 5] = ["stream", "uploads", "favorites", "listens", "playlists"];
 
-/// `(username, slug)`, percent-decoded, per yt-dlp's `_VALID_URL`.
+/// `(username, slug)`, percent-decoded, per yt-dlp's `_VALID_URL`; `None` for
+/// other URLs and for the user listings (`stream`, `uploads`, `favorites`,
+/// `listens`, `playlists`).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::mixcloud::user_and_slug;
+/// use telluride::url::Url;
+///
+/// let url = Url::parse("https://www.mixcloud.com/dj-name/some-mix/").unwrap();
+/// assert_eq!(user_and_slug(&url), Some(("dj-name".into(), "some-mix".into())));
+///
+/// let listing = Url::parse("https://www.mixcloud.com/dj-name/uploads/").unwrap();
+/// assert_eq!(user_and_slug(&listing), None);
+/// ```
 pub fn user_and_slug(url: &Url) -> Option<(String, String)> {
     let s = url.to_string();
     let c = crate::re!(r"^https?://(?:(?:www|beta|m)\.)?mixcloud\.com/([^/]+)/([^/]+)").captures(&s)?;
@@ -36,6 +89,7 @@ pub fn user_and_slug(url: &Url) -> Option<(String, String)> {
     Some((percent_decode(&c[1]), percent_decode(&c[2])))
 }
 
+/// The fields requested for a cloudcast.
 const FIELDS: &str = "audioLength
     description
     favorites { totalCount }
@@ -49,7 +103,18 @@ const FIELDS: &str = "audioLength
     restrictedReason
     id";
 
-/// The GraphQL query for one cloudcast.
+/// The GraphQL query for one cloudcast. Quotes and backslashes in `username`
+/// and `slug` are escaped so a hostile URL cannot break out of the string.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::mixcloud::query;
+///
+/// let q = query("bob", "a\"b");
+/// assert!(q.contains(r#"username: "bob", slug: "a\"b""#));
+/// assert!(q.contains("streamInfo"));
+/// ```
 pub fn query(username: &str, slug: &str) -> String {
     let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
     format!(
@@ -59,13 +124,27 @@ pub fn query(username: &str, slug: &str) -> String {
     )
 }
 
-/// Decrypts a `streamInfo` value: base64, then XOR with the site key.
+/// Decrypts a `streamInfo` value: base64, then XOR with the site key. `None`
+/// when the input is not base64.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::mixcloud::decrypt;
+///
+/// assert_eq!(
+///     decrypt("ITItPyZtbmEnIDogID96LCs1PiQjImo1fix9JQ==").as_deref(),
+///     Some("https://stream.example/a.m4a")
+/// );
+/// assert_eq!(decrypt("not base64!"), None);
+/// ```
 pub fn decrypt(value: &str) -> Option<String> {
     let raw = base64_decode(value)?;
     let plain = xor_cipher(DECRYPTION_KEY.as_bytes(), &raw);
     Some(String::from_utf8_lossy(&plain).into_owned())
 }
 
+/// Decrypts and lists the progressive, HLS and DASH streams.
 fn stream_formats(fetcher: &dyn Fetcher, stream_info: &Value) -> Vec<Format> {
     let mut out = Vec::new();
     for key in ["url", "hlsUrl", "dashUrl"] {

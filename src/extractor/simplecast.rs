@@ -1,8 +1,37 @@
-//! Simplecast episodes (`api.simplecast.com/episodes/UUID`,
-//! `player.simplecast.com/UUID`), ported from yt-dlp's `simplecast.py`
-//! (`SimplecastIE`). The API names the audio file; analytics redirect
-//! prefixes are stripped from it. Podcast and episode pages on
-//! `*.simplecast.com` are not ported.
+//! Simplecast podcast episodes: `api.simplecast.com/episodes/UUID` and
+//! `player.simplecast.com/UUID`.
+//!
+//! Ported from yt-dlp's `simplecast.py` (`SimplecastIE`; see
+//! `docs/PORTED.tsv`). Podcast and episode pages on `*.simplecast.com` (which
+//! yt-dlp resolves with its `SimplecastEpisodeIE`/`SimplecastPodcastIE`) are
+//! not ported.
+//!
+//! # URLs handled
+//!
+//! [`episode_id`] accepts `http`/`https` URLs of the API
+//! (`https://api.simplecast.com/episodes/UUID`) and of the player
+//! (`https://player.simplecast.com/UUID`), where `UUID` is the lowercase
+//! hexadecimal 8-4-4-4-12 form.
+//!
+//! # How extraction works
+//!
+//! One request, `GET https://api.simplecast.com/episodes/UUID`. The audio
+//! file is `audio_file.url` (falling back to `audio_file_url`, then
+//! `enclosure_url`), passed through `scrape::clean_podcast_url` to strip the
+//! analytics redirect prefixes (`chtbl.com`, `pdst.fm`, ...) hosts put in
+//! front of the real file.
+//!
+//! # What you get
+//!
+//! One audio-only format (size from `audio_file.size`), trimmed title and
+//! description, `duration`, `upload_date` (`published_at`), thumbnail,
+//! `uploader` (the podcast's title) and `webpage_url` from `episode_url`
+//! (falling back to the input URL).
+//!
+//! # Failures
+//!
+//! `Unable to extract title`, `Unable to extract the audio url`, and API HTTP
+//! errors (unknown UUID: 404).
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -12,15 +41,32 @@ use crate::scrape::{clean_podcast_url, finish, format_from_url, get_json, new_in
 use crate::url::Url;
 use crate::util::unified_date;
 
-/// Simplecast episode API and player URLs.
+/// The Simplecast extractor. See the [module documentation](self).
 pub struct Simplecast;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Simplecast = Simplecast;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "simplecast";
 
-/// The episode UUID, per yt-dlp's `_VALID_URL`.
+/// The episode UUID, per yt-dlp's `_VALID_URL`; `None` for other URLs and for
+/// ids that are not lowercase 8-4-4-4-12 hexadecimal.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::simplecast::episode_id;
+/// use telluride::url::Url;
+///
+/// let player = Url::parse("https://player.simplecast.com/b6dc49a2-9404-4853-9aa9-9a3b9c6a5cf3").unwrap();
+/// assert_eq!(episode_id(&player).as_deref(), Some("b6dc49a2-9404-4853-9aa9-9a3b9c6a5cf3"));
+///
+/// let api = Url::parse("https://api.simplecast.com/episodes/b6dc49a2-9404-4853-9aa9-9a3b9c6a5cf3").unwrap();
+/// assert!(episode_id(&api).is_some());
+///
+/// assert_eq!(episode_id(&Url::parse("https://player.simplecast.com/not-a-uuid").unwrap()), None);
+/// ```
 pub fn episode_id(url: &Url) -> Option<String> {
     let s = url.to_string();
     crate::re!(r"^https?://(?:api\.simplecast\.com/episodes|player\.simplecast\.com)/([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})")

@@ -1,5 +1,34 @@
-//! Streamable (`streamable.com`), ported from yt-dlp's `streamable.py`.
-//! Uses the ajax API because the public one omits titles and durations.
+//! Streamable videos: `streamable.com/ID`, `/e/ID` and `/s/ID/...`.
+//!
+//! Ported from yt-dlp's `streamable.py` (`StreamableIE`; see
+//! `docs/PORTED.tsv`).
+//!
+//! # URLs handled
+//!
+//! [`video_id`] accepts `http`/`https` URLs on exactly `streamable.com` (not
+//! `www.`) whose path is `/ID`, `/e/ID` (embed) or `/s/ID/...` (share link).
+//! The id is the first run of word characters after the optional `e/`/`s/`.
+//!
+//! # How extraction works
+//!
+//! One request to the ajax API, `https://ajax.streamable.com/videos/ID`,
+//! because the public API omits titles and durations. `status` must be `2`
+//! (ready). Each entry of `files` (`mp4`, `mp4-mobile`, ...) becomes an MP4
+//! format with width, height, size, frame rate (floored), video bitrate and,
+//! when the API knows them, the codec names.
+//!
+//! # What you get
+//!
+//! Title (the Reddit title when the clip came from Reddit), description,
+//! thumbnail, `uploader`, `upload_date` (from `date_added`), `duration`,
+//! `view_count`, and `webpage_url` `https://streamable.com/ID`.
+//!
+//! # Failures
+//!
+//! `This video is currently unavailable. It may still be uploading or
+//! processing.` for any status other than 2 (including removed clips);
+//! `Unable to extract title`; HTTP errors from the API; and yt-dlp's `No
+//! video formats found` for an empty `files`.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -10,15 +39,35 @@ use crate::scrape::{
 };
 use crate::url::Url;
 
-/// `https://streamable.com/ID`, `/e/ID`, `/s/ID/...`.
+/// The Streamable extractor. See the [module documentation](self).
 pub struct Streamable;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Streamable = Streamable;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Streamable";
 
-/// The video id, as yt-dlp's `_VALID_URL` captures it.
+/// The video id, as yt-dlp's `_VALID_URL` captures it; `None` for other hosts
+/// (including `www.streamable.com`), schemes and the empty path.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::streamable::video_id;
+/// use telluride::url::Url;
+///
+/// let page = Url::parse("https://streamable.com/dnd1").unwrap();
+/// assert_eq!(video_id(&page).as_deref(), Some("dnd1"));
+///
+/// let embed = Url::parse("https://streamable.com/e/dnd1").unwrap();
+/// assert_eq!(video_id(&embed).as_deref(), Some("dnd1"));
+///
+/// let share = Url::parse("https://streamable.com/s/dnd1/abcdef").unwrap();
+/// assert_eq!(video_id(&share).as_deref(), Some("dnd1"));
+///
+/// assert_eq!(video_id(&Url::parse("https://example.com/dnd1").unwrap()), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<String> {
     if url.host != "streamable.com" || !matches!(url.scheme.as_str(), "http" | "https") {
         return None;
@@ -28,6 +77,7 @@ pub fn video_id(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
+/// One `files` entry as an MP4 format (frame rate floored, bitrate in kbit/s).
 fn file_format(key: &str, f: &serde_json::Value) -> Option<Format> {
     let url = url_or_none(f.get("url")?.as_str()?)?;
     let mut fmt = crate::scrape::format_from_url(key, &url);

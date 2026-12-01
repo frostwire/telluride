@@ -1,20 +1,166 @@
-//! YouTube: `-m` for watch/shorts/embed/youtu.be/music URLs and `-p` for
-//! channels, playlists and searches.
+//! YouTube: `-m` for watch/shorts/embed/youtu.be/music URLs and `-p` for channels, playlists,
+//! hashtags and searches.
 //!
-//! Ported from yt-dlp's `extractor/youtube/` (see `PORTED.tsv`). The strategy
-//! is the one yt-dlp ships by default:
+//! Ported from yt-dlp's `extractor/youtube/` (`_video.py`, `_base.py`, `_tab.py`, the EJS
+//! challenge solver); the ledger rows in `docs/PORTED.tsv` name the commit each file mirrors.
+//! YouTube is by far the largest and most volatile extractor, so this page is the map of how
+//! the pieces fit.
 //!
-//! 1. Load the watch page once (visitor data, signature timestamp, player URL,
-//!    and the web player response that carries `microformat`).
-//! 2. Call the `player` API as the `tv_samsung` and `visionos` clients, which
-//!    return direct URLs without a PO token or a login. In parallel, start
-//!    downloading the player script if the solver will need it.
-//! 3. Solve the `n` (and `sig`) challenges of the URLs with the embedded
-//!    QuickJS solver, [`crate::js`], or take the answers from the disk cache.
-//! 4. Describe every stream as a [`Format`](crate::model::Format).
+//! # URLs handled
 //!
-//! Without the `js` feature, or when solving fails, the `visionos` formats
-//! (which need no solving) still come back.
+//! [`ids::classify`] turns a URL into a [`Target`]:
+//!
+//! | URL | Target | Mode |
+//! |---|---|---|
+//! | `youtube.com/watch?v=ID`, `/shorts/ID`, `/embed/ID`, `/live/ID`, `/v/ID`, `youtu.be/ID`, `music.youtube.com/watch?v=ID` (also `youtube-nocookie.com`, `youtubekids.com`) | `Video` | `-m` |
+//! | `youtube.com/playlist?list=PL...` | `Playlist` | `-p` |
+//! | `@handle`, `/channel/UC...`, `/c/name`, `/user/name`, `/name`, `/hashtag/tag` | `Tab` | `-p` |
+//! | `youtube.com/results?search_query=...` | `Search` | `-p` |
+//!
+//! A `watch?v=ID&list=PL...` URL is a **video**: `-m` wants the video (the old `telluride.py`
+//! used `noplaylist`); use the `playlist?list=` URL for the playlist.
+//!
+//! # Module map
+//!
+//! | Module | Job |
+//! |---|---|
+//! | [`ids`] | URL shapes, video/playlist/player ids |
+//! | [`clients`] | InnerTube client identities and the `player` request |
+//! | [`page`] | scraping the watch page: `ytcfg`, visitor data, player URL, `sts` |
+//! | [`player`] | parsing player responses; playability problems as yt-dlp-worded errors |
+//! | [`challenges`] | solving `n` and `sig` challenges with the embedded solver, plus caches |
+//! | [`formats`] | `streamingData` to [`Format`](crate::model::Format)s, ordering |
+//! | [`itag`] | the classic itag table (a fallback description of a format id) |
+//! | [`jv`] | tolerant JSON readers (YouTube's text objects, counts, dates) |
+//! | [`tab`] | channels, playlists, hashtags and searches as flat entry lists |
+//!
+//! # How a video is extracted
+//!
+//! YouTube hands out different stream lists to different *clients* (the apps that talk to its
+//! InnerTube API). Most clients now demand a Proof-of-Origin (PO) token that only a real
+//! browser can mint, or serve SABR-only streams that cannot be downloaded as plain files. The
+//! two that still return ordinary downloadable URLs without a PO token or a login are the ones
+//! yt-dlp enables by default, and the ones used here ([`clients::STREAM_CLIENTS`]):
+//!
+//! * **`visionos`** (Apple Vision Pro app): direct URLs, no `n` challenge, no cipher, no
+//!   JavaScript needed. It stays out of bot checks as long as it sends the visitor id that
+//!   the watch page issued.
+//! * **`tv_samsung`** (Samsung Tizen TV app): direct URLs and the muxed itag 18, but every URL
+//!   carries an `n` throttling challenge, so it needs the solver.
+//!
+//! The *full path* ([`extract_video`] with a cold cache) is:
+//!
+//! 1. Load the watch page once, and `iframe_api` in parallel. They give the visitor data, the
+//!    player script URL, the signature timestamp (`sts`) and the web player response with
+//!    `microformat`. As soon as the current player id is known (about 0.2 s) its download
+//!    starts, if the solver will need it, overlapping the page and API calls instead of
+//!    following them.
+//! 2. Call the `player` API as `visionos` and `tv_samsung`, in parallel threads. A client that
+//!    fails is dropped; the first error is remembered in case all fail.
+//! 3. Collect the challenges of every stream URL ([`formats::collect_challenges`]) and solve
+//!    them ([`challenges::solve`]).
+//! 4. Describe every stream as a [`Format`](crate::model::Format)
+//!    ([`formats::build_formats`]) and assemble the [`Info`] from the
+//!    first non-empty value of each field across the responses.
+//!
+//! If no format came out, `fallback_clients` adds a second round: the embedded player
+//! (`web_embedded`) for age gates, and the producer app (`ios_producer` plus embedded) for
+//! "made for kids" videos that `visionos` refuses. If still nothing, the playability
+//! status of the responses becomes a [`Error::Extractor`]
+//! worded like yt-dlp's ([`player::playability_error`]).
+//!
+//! ## The challenge solver
+//!
+//! Stream URLs are protected by two puzzles whose solutions live in the obfuscated player
+//! script (`base.js`, 2 to 3 MB): the `n` parameter (a throttling check: an unsolved `n`
+//! limits the download to a crawl or a 403) and, for ciphered streams, the `s` signature.
+//! yt-dlp solves them by running a public-domain bundle, yt-dlp-ejs, over the player in a JS
+//! runtime. Telluride embeds the same bundle and runs it in-process, in a sandboxed **QuickJS**
+//! runtime ([`crate::js`]) with a memory limit and an execution deadline, on its own thread so
+//! a hostile script can neither blow the caller's stack nor outlive the deadline. It never
+//! fails extraction: challenges it cannot solve simply stay unanswered and their formats are
+//! dropped ([`formats::final_url`] returns `None` for them).
+//!
+//! Because the solver is the slow part, three caches (all under the OS cache directory, see
+//! [`challenges::Cache`]) keep warm runs fast:
+//!
+//! * **solved answers** per player id: `n` challenge to answer, and for signatures the
+//!   index permutation per scrambled length, so a repeat run needs no player at all;
+//! * the **preprocessed player** (the solver's own digest of `base.js`, keyed by player id
+//!   and solver version), which turns a 2.3 s cold solve into about 0.2 s;
+//! * the **session**: the last four `(player id, sts)` pairs and the visitor id YouTube
+//!   issued, which enable the *fast path*.
+//!
+//! Without the `js` feature, or when solving fails, the `visionos` formats (which need no
+//! solving) still come back, and the cache is a no-op.
+//!
+//! ## The fast path
+//!
+//! For repeat runs [`extract_video`] first tries a path of one round trip: the 1.4 MB
+//! watch page, the slowest request, is replaced by a `web` player call (for the title and
+//! `microformat`), made in parallel with both stream clients, using the `sts`, player id and
+//! visitor id remembered from the last full run. It returns `None` (and the full path
+//! decides) whenever anything is unusual: a rotated player (YouTube answers the stale `sts`
+//! with "the page needs to be reloaded"), a missing or failed answer, a live stream, or no
+//! formats.
+//!
+//! ## Formats
+//!
+//! [`formats::build_formats`] reads `streamingData.formats` (muxed) then `adaptiveFormats`
+//! (separate audio and video) of every response; the first client to offer a stream wins
+//! (streams are identified by itag, audio track and DRC flag). Live fragments, OTF streams
+//! and DRM-protected ones are skipped. Each stream gets codecs from its `mimeType` (the
+//! [`itag`] table is the fallback), a `format_note` (quality label, DRC, AI-upscaled, audio
+//! track, projection), size estimates, and, for googlevideo `videoplayback` URLs without
+//! `ratebypass=yes`, a 10 MiB `http_chunk_size`: one long un-ranged request is throttled to
+//! about 32 KB/s, but 10 MiB ranges download at full speed. The list is ordered worst to
+//! best like yt-dlp's default sort (`hasvid, quality, res, fps, source, vcodec, acodec,
+//! bitrate`), so the last format is the best.
+//!
+//! `tv_samsung` URLs answer 403 for about 2.5 s after the call that minted them; see
+//! the private `drop_unreachable_extras`, which waits for them only when they would be the best
+//! format.
+//!
+//! # Playlists, channels and searches
+//!
+//! [`tab::extract`] fetches the page, finds `ytInitialData`, and walks the selected tab's JSON
+//! for video and playlist renderers instead of mirroring each wrapper path (YouTube
+//! reshuffles wrappers every few months; renderers change far less). More pages come from
+//! continuation tokens (at most 20 extra pages), up to `max_entries`.
+//!
+//! # Failure modes
+//!
+//! `[youtube] ID: ...` messages worded like yt-dlp: private, removed or members-only
+//! videos, age-restricted videos when the embedded player also refuses, geo blocks (with the
+//! VPN hint), "Sign in to confirm you're not a bot" (with the cookies hint, which Telluride
+//! cannot honour: it has no login), captcha requirements, rate limiting ("The current
+//! session has been rate-limited by YouTube for up to an hour"), and live streams (`live
+//! streams are not supported`). [`Error::Http`] and
+//! [`Error::Network`] cover an unreachable YouTube.
+//!
+//! # What `Info` contains
+//!
+//! `id`, `title`, `description`, `uploader` (channel name), `duration`, `upload_date`
+//! (UTC calendar date), the largest `thumbnail`, `view_count`, `webpage_url`, the formats, and
+//! [`default_headers`] as `http_headers`. Playlist entries carry id, title, URL, thumbnail,
+//! duration and view count when the renderer shows them.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::youtube::{ids::{classify, Target}, EXTRACTOR};
+//! use telluride::extractor::Extractor;
+//! use telluride::url::Url;
+//!
+//! let video = Url::parse("https://youtu.be/dQw4w9WgXcQ?t=42").unwrap();
+//! assert_eq!(classify(&video), Some(Target::Video("dQw4w9WgXcQ".into())));
+//! assert!(EXTRACTOR.suitable(&video));
+//!
+//! let channel = Url::parse("https://www.youtube.com/@SomeChannel").unwrap();
+//! assert!(matches!(classify(&channel), Some(Target::Tab(_))));
+//!
+//! assert!(!EXTRACTOR.suitable(&Url::parse("https://vimeo.com/1").unwrap()));
+//! ```
 
 pub mod challenges;
 pub mod clients;
@@ -41,7 +187,7 @@ use std::collections::BTreeMap;
 /// The extractor for youtube.com, youtu.be and friends.
 pub struct Youtube;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: Youtube = Youtube;
 
 impl Extractor for Youtube {
@@ -64,7 +210,18 @@ impl Extractor for Youtube {
     }
 }
 
-/// The headers every media request of a YouTube stream should carry.
+/// The headers every media request of a YouTube stream should carry (a browser User-Agent and
+/// navigation headers; googlevideo answers a bare client with 403 more often).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::default_headers;
+///
+/// let h = default_headers();
+/// assert_eq!(h["Sec-Fetch-Mode"], "navigate");
+/// assert!(h.contains_key("User-Agent"));
+/// ```
 pub fn default_headers() -> BTreeMap<String, String> {
     BTreeMap::from([
         ("User-Agent".to_string(), USER_AGENT.to_string()),
@@ -118,7 +275,9 @@ fn fetch_clients(
     })
 }
 
-/// `-m` for one video id.
+/// `-m` for one video id: tries the one-round-trip fast path, then the full path (see the
+/// [module docs](self)). `cache` holds the solver's and the session's persistent state; pass
+/// [`Cache::disabled`] to keep a run self-contained.
 ///
 /// # Errors
 /// [`Error::Extractor`] with yt-dlp's wording for private, removed,
@@ -136,10 +295,13 @@ pub fn extract_video(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Re
 /// and the visitor id YouTube issued with the watch page. The visitor id is
 /// what keeps `visionos` out of bot checks, and it stays valid for days.
 struct Session {
+    /// `(player id, signature timestamp)`, newest first, at most four.
     players: Vec<(String, u64)>,
+    /// `VISITOR_DATA` of the last watch page.
     visitor_data: Option<String>,
 }
 
+/// Reads the remembered session; any corruption reads as an empty one.
 fn load_session(cache: &Cache) -> Session {
     let v = cache.load("session", "youtube").unwrap_or(Value::Null);
     let players = v
@@ -163,6 +325,7 @@ fn load_session(cache: &Cache) -> Session {
     }
 }
 
+/// Remembers the page's player (moved to the front, four kept) and visitor id for the fast path.
 fn store_session(cache: &Cache, page: &page::WatchPage) {
     let id = page.player_url.as_deref().and_then(ids::player_id);
     let (Some(id), Some(sts)) = (id, page.sts) else {
@@ -244,8 +407,11 @@ fn fast_path(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Option<Inf
 
 /// Everything the first round of requests of [`full_path`] produced.
 struct FirstRound {
+    /// The parsed watch page.
     page: page::WatchPage,
+    /// Each stream client's player response (or its failure).
     results: Vec<(Client, Result<Value>)>,
+    /// The player script, when it was downloaded in parallel with the page.
     prefetched: Option<String>,
 }
 
@@ -418,6 +584,7 @@ fn wait_until_reachable(fetcher: &dyn Fetcher, url: &str) -> bool {
     false
 }
 
+/// The first non-empty string found at JSON pointer `ptr` in any of `sources`.
 fn first_string(sources: &[&Value], ptr: &str) -> Option<String> {
     sources
         .iter()
@@ -426,6 +593,7 @@ fn first_string(sources: &[&Value], ptr: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The first count found at JSON pointer `ptr` in any of `sources`.
 fn first_count(sources: &[&Value], ptr: &str) -> Option<u64> {
     sources.iter().find_map(|v| jv::u64_at(v, ptr))
 }
@@ -452,6 +620,9 @@ fn best_thumbnail(sources: &[&Value]) -> Option<String> {
         .map(|(_, u)| u.to_string())
 }
 
+/// Builds the final [`Info`]: each field comes from the first source that has it (the web
+/// response first, whose `microformat` is the richest), with fallbacks between `videoDetails`
+/// and `microformat`. `ext` is the container of the best audio-only format.
 fn assemble(video_id: &str, sources: &[&Value], formats: Vec<crate::model::Format>) -> Info {
     let mf = "/microformat/playerMicroformatRenderer";
     let title = first_string(sources, "/videoDetails/title")

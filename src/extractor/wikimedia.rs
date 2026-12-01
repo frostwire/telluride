@@ -1,8 +1,41 @@
-//! Wikimedia Commons files (`commons.wikimedia.org/wiki/File:NAME`), ported
-//! from yt-dlp's `wikimedia.py`. The MediaWiki `videoinfo` API lists the
-//! original file and every transcode. Wikimedia's robot policy asks for an
-//! identifying User-Agent (a browser one is blocked), so the extractor and
-//! the formats it returns carry one.
+//! Wikimedia Commons video and audio files:
+//! `commons.wikimedia.org/wiki/File:NAME`.
+//!
+//! Ported from yt-dlp's `wikimedia.py` (`WikimediaIE`; see `docs/PORTED.tsv`).
+//! Subtitles (`timedtext`) are skipped.
+//!
+//! # URLs handled
+//!
+//! [`file_name`] accepts `http`/`https` URLs on `commons.wikimedia.org` whose
+//! path is `/wiki/File:NAME`; the name ends at the next `/`, `#` or `?` and is
+//! returned still percent-encoded.
+//!
+//! # How extraction works
+//!
+//! One MediaWiki API call, `action=query&prop=videoinfo` for the title
+//! `File:NAME` (decoded, with `+` kept literal), asking for the original
+//! URL, size, derivatives and extended metadata. The `source` format is the
+//! uploaded original; every `derivatives` entry (the transcodes the site
+//! makes, WebM and MP4 of several sizes) is a format whose extension and
+//! codecs are read from its `type` (`video/webm; codecs="vp9, opus"`).
+//! Formats without an id are numbered by position, as yt-dlp does.
+//!
+//! Wikimedia's robot policy asks for an identifying User-Agent and blocks
+//! browser-looking ones, so the API request uses [`USER_AGENT`] and every
+//! returned format carries it in `http_headers`.
+//!
+//! # What you get
+//!
+//! The page id as id; the `ObjectName` metadata (else the file name) as
+//! title; `upload_date` (`timestamp`), `uploader` (`user`), description
+//! (`ImageDescription`, tags stripped) and `duration`.
+//!
+//! # Failures
+//!
+//! `Unable to find the page in the API answer`, `No video info: the file is
+//! not a video or audio file` (the file exists but is an image, for
+//! instance), `Unable to extract the page id` (missing file), and
+//! `No video formats found`.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -15,17 +48,34 @@ use crate::url::{form_decode, percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// Wikimedia Commons file pages.
+/// The Wikimedia Commons extractor. See the [module documentation](self).
 pub struct Wikimedia;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Wikimedia = Wikimedia;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "wikimedia.org";
-/// The User-Agent Wikimedia's robot policy asks for.
+/// The identifying User-Agent Wikimedia's robot policy asks for. It is sent
+/// with the API request and recorded in every format's `http_headers` so the
+/// downloader sends it to `upload.wikimedia.org` too.
 pub const USER_AGENT: &str = "Telluride/49 (https://www.frostwire.com; video downloader)";
 
-/// The file name as written in the URL (still percent-encoded).
+/// The file name as written in the URL (still percent-encoded); `None` for
+/// any other URL.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::wikimedia::file_name;
+/// use telluride::url::Url;
+///
+/// let url = Url::parse("https://commons.wikimedia.org/wiki/File:Lovely_Weather.webm").unwrap();
+/// assert_eq!(file_name(&url).as_deref(), Some("Lovely_Weather.webm"));
+///
+/// let page = Url::parse("https://commons.wikimedia.org/wiki/Category:Videos").unwrap();
+/// assert_eq!(file_name(&page), None);
+/// ```
 pub fn file_name(url: &Url) -> Option<String> {
     let s = url.to_string();
     crate::re!(r"^https?://commons\.wikimedia\.org/wiki/File:([^/#?]+)")
@@ -33,10 +83,12 @@ pub fn file_name(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
+/// Records the identifying User-Agent on a format.
 fn headers(f: &mut Format) {
     f.http_headers.insert("User-Agent".into(), USER_AGENT.into());
 }
 
+/// One transcode as a format: size and bandwidth, extension and codecs from its MIME `type`.
 fn derivative_format(d: &Value) -> Option<Format> {
     let src = url_or_none(&str_at(d, &["src"])?)?;
     let mut f = format_from_url("", &src);

@@ -1,7 +1,37 @@
-//! Medal.tv clips (`medal.tv/games/GAME/clips/ID`), ported from yt-dlp's
-//! `medaltv.py`. The content API answers the source MP4 and an HLS master
-//! (kept as a single manifest format). When the API withholds both (clips of
-//! private games), the unauthenticated social-video redirect is used.
+//! Medal.tv clips (`medal.tv/games/GAME/clips/ID`).
+//!
+//! Ported from yt-dlp's `medaltv.py` (`MedalTVIE`; see `docs/PORTED.tsv`).
+//!
+//! # URLs handled
+//!
+//! [`clip_id`] accepts `http`/`https` URLs on `medal.tv` (with or without
+//! `www.`) of the form `/games/GAME/clips/ID...`, for example
+//! `https://medal.tv/games/valorant/clips/abc123`. The id is everything up
+//! to the next `/`, `?`, `#` or `&`.
+//!
+//! # How extraction works
+//!
+//! `GET https://medal.tv/api/content/ID` (JSON). `contentUrlHls` is expanded
+//! into HLS renditions (`hls-...`; when the playlist cannot be read the
+//! manifest itself is offered), `contentUrl` is the source MP4
+//! (`http-source`). Links containing `video/privacy-protected-guest` are
+//! placeholders and are dropped. If nothing is left (clips of private games
+//! hide both), a HEAD request to `.../api/content/ID/socialVideoUrl` is
+//! followed and its final URL is offered as `social-video`. That one HEAD is
+//! how the social URL is discovered (it is a redirect), not a validity check.
+//!
+//! # What you get
+//!
+//! Title (`contentTitle`, falling back to the id), description, `duration`,
+//! `view_count`, `uploader` (poster's display name), thumbnail and
+//! `upload_date` from the `created` millisecond timestamp.
+//!
+//! # Failures
+//!
+//! A non-2xx answer with `errorMessage` is reported as `MESSAGE (EXTRA)`
+//! (e.g. a removed or private clip); without a message it is
+//! [`Error::Http`]; a 2xx answer that is not JSON is a parse error; no
+//! usable format ends with `No video formats found`.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -13,15 +43,28 @@ use crate::scrape::{
 use crate::url::Url;
 use serde_json::Value;
 
-/// Medal.tv clip URLs.
+/// The Medal.tv extractor. See the [module documentation](self).
 pub struct Medal;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Medal = Medal;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "MedalTV";
 
-/// The clip id, per yt-dlp's `_VALID_URL`.
+/// The clip id, per yt-dlp's `_VALID_URL`; `None` for other URLs.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::medal::clip_id;
+/// use telluride::url::Url;
+///
+/// let url = Url::parse("https://medal.tv/games/valorant/clips/abc123?invite=x").unwrap();
+/// assert_eq!(clip_id(&url).as_deref(), Some("abc123"));
+///
+/// assert_eq!(clip_id(&Url::parse("https://medal.tv/games/valorant").unwrap()), None);
+/// ```
 pub fn clip_id(url: &Url) -> Option<String> {
     let s = url.to_string();
     crate::re!(r"^https?://(?:www\.)?medal\.tv/games/[^/?#&]+/clips/([^/?#&]+)")
@@ -29,6 +72,7 @@ pub fn clip_id(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
+/// Follows the `socialVideoUrl` redirect (HEAD) and returns where it lands, if the answer is not an error.
 fn social_video_url(fetcher: &dyn Fetcher, id: &str) -> Option<String> {
     let mut req = Request::get(format!("https://medal.tv/api/content/{id}/socialVideoUrl"));
     req.method = Method::Head;

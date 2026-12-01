@@ -1,8 +1,51 @@
-//! X broadcasts (`x.com/i/broadcasts/ID`), ported from yt-dlp's `twitter.py`
-//! (`TwitterBroadcastIE`): the `BroadcastQuery` GraphQL answer names the
-//! stream, `live_video_stream/status/MEDIA_KEY` gives its HLS playlist.
-//! Replays and live broadcasts are returned; scheduled ones are refused with
-//! yt-dlp's message.
+//! X (Twitter) broadcasts: live streams and their replays.
+//!
+//! Ported from yt-dlp's `twitter.py` (`TwitterBroadcastIE`); see `docs/PORTED.tsv`. It reuses
+//! the GraphQL and REST helpers of [`twitter`](super::twitter).
+//!
+//! # URLs handled
+//!
+//! `https://x.com/i/broadcasts/ID` and the same on `twitter.com`, `www.`, `m.` and `mobile.`
+//! hosts. Tweets (including the ones that carry a broadcast card) belong to
+//! [`twitter`](super::twitter).
+//!
+//! # How it extracts
+//!
+//! 1. The `BroadcastQuery` GraphQL operation (guest token, see the twitter module) returns the
+//!    broadcast object: state, title (`status`), user, start time, view count, images.
+//! 2. `live_video_stream/status/MEDIA_KEY` on the REST API returns the HLS playlist address
+//!    (`noRedirectPlaybackUrl`, else `location`).
+//! 3. The playlist is expanded into its variants; when it is a single stream the broadcast's own
+//!    width and height fill the gaps. Live broadcasts are flagged live so the HLS layer treats
+//!    the playlist as open-ended.
+//!
+//! # Failure modes
+//!
+//! * Ended broadcasts whose replay is off: `[TwitterBroadcast] This broadcast is no longer
+//!   available`.
+//! * Not yet started: `This broadcast is scheduled to start later` / `has not yet started`.
+//! * Geo-blocked stream: `This video is not available from your location due to geo
+//!   restriction`.
+//!
+//! # What `Info` contains
+//!
+//! `id` (the broadcast id), `title` (the status text, or `<name> - X Broadcast`), `uploader`,
+//! `view_count`, `upload_date`, `thumbnail`, and the HLS formats.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::twitter_broadcast::{broadcast_id, EXTRACTOR};
+//! use telluride::extractor::Extractor;
+//! use telluride::url::Url;
+//!
+//! let u = Url::parse("https://x.com/i/broadcasts/1OyKAYWPRrWKb").unwrap();
+//! assert_eq!(broadcast_id(&u).as_deref(), Some("1OyKAYWPRrWKb"));
+//! assert!(EXTRACTOR.suitable(&u));
+//!
+//! let tweet = Url::parse("https://x.com/someone/status/1234567890").unwrap();
+//! assert!(!EXTRACTOR.suitable(&tweet));
+//! ```
 
 use super::twitter::{call_api, call_graphql, API_BASE};
 use super::{Context, Extractor};
@@ -13,17 +56,30 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// Broadcast URLs.
+/// The extractor for X broadcast URLs (`/i/broadcasts/ID`).
 pub struct TwitterBroadcast;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: TwitterBroadcast = TwitterBroadcast;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "TwitterBroadcast";
+/// The `extractor` name reported in the output (yt-dlp's `IE_NAME`).
 const NAME: &str = "twitter:broadcast";
+/// GraphQL operation path (`<persisted-query id>/<operation name>`) of the broadcast query.
 const ENDPOINT: &str = "0THBwNgta8LrS-cno61adw/BroadcastQuery";
 
-/// The broadcast id of a URL.
+/// The broadcast id of a broadcast URL; `None` for any other URL (tweets included).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::twitter_broadcast::broadcast_id;
+/// use telluride::url::Url;
+///
+/// let u = Url::parse("https://twitter.com/i/broadcasts/1abcDEF").unwrap();
+/// assert_eq!(broadcast_id(&u).as_deref(), Some("1abcDEF"));
+/// ```
 pub fn broadcast_id(url: &Url) -> Option<String> {
     let re = crate::re!(
         r"^https?://(?:(?:www|m(?:obile)?)\.)?(?:twitter|x)\.com/i/broadcasts/(\w+)"

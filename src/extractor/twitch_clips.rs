@@ -1,7 +1,49 @@
-//! Twitch clips (`clips.twitch.tv/SLUG`, `twitch.tv/CHANNEL/clip/SLUG`),
-//! ported from yt-dlp's `twitch.py` (`TwitchClipsIE`). One persisted GraphQL
-//! query returns the MP4 URLs and a playback token that is appended to them.
-//! VODs, live streams and channel pages are not ported.
+//! Twitch clips, through Twitch's GraphQL endpoint.
+//!
+//! Ported from yt-dlp's `twitch.py` (`TwitchClipsIE`); see `docs/PORTED.tsv`. VODs live in
+//! [`twitch_vod`](super::twitch_vod), which shares this module's [`CLIENT_ID`] and [`GQL`].
+//!
+//! # URLs handled
+//!
+//! * `https://clips.twitch.tv/SLUG`;
+//! * `https://clips.twitch.tv/embed?clip=SLUG`;
+//! * `https://www.twitch.tv/CHANNEL/clip/SLUG` (also `go.twitch.tv`, `m.twitch.tv`).
+//!
+//! Live streams, channel pages and collections are not handled.
+//!
+//! # How it extracts
+//!
+//! One POST to `https://gql.twitch.tv/gql` of the persisted query `ShareClipRenderStatus`
+//! (identified by its SHA-256, not sent as text) with Twitch's public web client id. The answer
+//! lists the clip's renditions (`videoQualities`) and a playback access token. Each rendition
+//! URL gets the token's `sig` and `token` appended as query parameters; without them the CDN
+//! answers 403. Portrait renditions (`portrait-<quality>`) rank below the normal ones, as in
+//! yt-dlp.
+//!
+//! # Failure modes
+//!
+//! A deleted or unpublished clip returns no clip object: `[TwitchClips] This clip is no longer
+//! available`. If Twitch rotates the persisted-query hash the answer lacks the clip as well;
+//! that needs a sync with yt-dlp.
+//!
+//! # What `Info` contains
+//!
+//! `id`, `title`, `thumbnail`, `duration`, `view_count`, `upload_date`, `uploader` (the curator's
+//! display name) and the signed MP4 formats ordered worst to best.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::twitch_clips::{clip_slug, with_access, EXTRACTOR};
+//! use telluride::extractor::Extractor;
+//! use telluride::url::Url;
+//!
+//! let u = Url::parse("https://www.twitch.tv/somechannel/clip/FunnyClipSlug-abc").unwrap();
+//! assert_eq!(clip_slug(&u).as_deref(), Some("FunnyClipSlug-abc"));
+//! assert!(EXTRACTOR.suitable(&u));
+//!
+//! assert_eq!(with_access("https://cdn.example/v.mp4", "s g", "t"), "https://cdn.example/v.mp4?sig=s%20g&token=t");
+//! ```
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -15,18 +57,33 @@ use crate::url::{percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::{json, Value};
 
-/// Twitch clip URLs.
+/// The extractor for Twitch clip URLs.
 pub struct TwitchClips;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: TwitchClips = TwitchClips;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "TwitchClips";
+/// Twitch's public web client id, sent as `Client-ID` on every GraphQL call (shared with
+/// [`twitch_vod`](super::twitch_vod)).
 pub const CLIENT_ID: &str = "ue6666qo983tsx6so1t0vnawi233wa";
+/// SHA-256 of the persisted `ShareClipRenderStatus` query; Twitch rotates it occasionally.
 const SHARE_CLIP_HASH: &str = "2db6a3b20eabf510bd3cf465ae2408834b59eb6b8af89ca73ab1486cacecfb63";
+/// Twitch's GraphQL endpoint (shared with [`twitch_vod`](super::twitch_vod)).
 pub const GQL: &str = "https://gql.twitch.tv/gql";
 
-/// The clip slug, per yt-dlp's `_VALID_URL`.
+/// The clip slug of a clip URL, per yt-dlp's `_VALID_URL`; `None` for any other URL.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::twitch_clips::clip_slug;
+/// use telluride::url::Url;
+///
+/// let u = Url::parse("https://clips.twitch.tv/embed?clip=Slug123&parent=x.example").unwrap();
+/// assert_eq!(clip_slug(&u).as_deref(), Some("Slug123"));
+/// ```
 pub fn clip_slug(url: &Url) -> Option<String> {
     let s = url.to_string();
     crate::re!(r"^https?://(?:clips\.twitch\.tv/(?:embed\?.*?\bclip=|(?:[^/]+/)*)|(?:(?:www|go|m)\.)?twitch\.tv/(?:[^/]+/)?clip/)([^/?#&]+)")
@@ -34,12 +91,22 @@ pub fn clip_slug(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
-/// Appends `sig` and `token` to a clip source URL.
+/// Appends the playback access token (`sig` and `token`, percent-encoded) to a clip source URL,
+/// using `?` or `&` as the URL requires.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::twitch_clips::with_access;
+///
+/// assert_eq!(with_access("https://c.example/a.mp4?x=1", "a", "b"), "https://c.example/a.mp4?x=1&sig=a&token=b");
+/// ```
 pub fn with_access(url: &str, sig: &str, token: &str) -> String {
     let sep = if url.contains('?') { '&' } else { '?' };
     format!("{url}{sep}sig={}&token={}", percent_encode(sig), percent_encode(token))
 }
 
+/// MP4 formats of one clip asset (landscape or portrait), each URL signed with the token.
 fn quality_formats(asset: &Value, portrait: bool, sig: &str, token: &str) -> Vec<crate::model::Format> {
     asset
         .get("videoQualities")

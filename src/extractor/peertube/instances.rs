@@ -1,7 +1,27 @@
-//! PeerTube instances yt-dlp knows (from `peertube.py`, which took them from
-//! instances.joinpeertube.org). Sorted, so lookups can binary-search.
+//! The PeerTube instances the extractor recognises.
+//!
+//! PeerTube has no central host, so [`INSTANCES`] is what lets
+//! [`PeerTube::suitable`](super::PeerTube) answer offline. The list is yt-dlp's (from
+//! `peertube.py`, which took it from the instances.joinpeertube.org directory), about 1300
+//! hosts. It is data, not logic: each row is one server's host name.
+//!
+//! # Invariants
+//!
+//! Hosts are lower case, without scheme or port, and **sorted in byte order**: lookups
+//! binary-search the slice, so an out-of-order row would silently hide itself and its
+//! neighbours. Keep new rows in sorted position.
+//!
+//! # Update policy
+//!
+//! The list moves with yt-dlp. During the weekly extractor sync (see the
+//! `telluride-extractor-sync` skill) diff yt-dlp's `peertube.py` instance regex against this
+//! list, add and remove hosts to match, keep it sorted, and record the yt-dlp commit in
+//! `docs/PORTED.tsv`. A server missing from the list is not an error in the extractor: its
+//! pages fall through to the generic scraper, so a user who needs one urgently can be told to
+//! wait for the next sync.
 
-/// Hosts of known PeerTube instances, lower case, sorted.
+/// Hosts of known PeerTube instances, lower case, sorted in byte order (required by the binary
+/// search in [`is_instance`](super::is_instance)).
 pub const INSTANCES: &[&str] = &[
     "0ch.in",
     "0ch.tv",

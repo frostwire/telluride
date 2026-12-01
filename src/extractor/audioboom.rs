@@ -1,6 +1,37 @@
-//! Audioboom posts (`audioboom.com/posts/ID`, `/boos/ID`), ported from
-//! yt-dlp's `audioboom.py`. The page embeds the player's props as JSON
-//! (`V5DetailPagePlayer`); the Open Graph audio tag is the fallback.
+//! Audioboom posts: `audioboom.com/posts/ID` and `audioboom.com/boos/ID`.
+//!
+//! Ported from yt-dlp's `audioboom.py` (`AudioBoomIE`; see `docs/PORTED.tsv`).
+//!
+//! # URLs handled
+//!
+//! `http`/`https` URLs on `audioboom.com` or `www.audioboom.com` whose path
+//! is `/posts/NUMBER...` or `/boos/NUMBER...`, for example
+//! `https://audioboom.com/posts/7398103-asim-chaudhry`. Anything after the
+//! digits (the slug) is ignored; the page is always re-fetched as
+//! `https://audioboom.com/posts/ID`.
+//!
+//! # How extraction works
+//!
+//! One page request. The player is a React component whose props are an
+//! HTML-escaped JSON attribute (`data-react-class="V5DetailPagePlayer"
+//! data-react-props="..."`). The page is HTML-unescaped, the JSON object is
+//! cut out, and `clips[0]` supplies the audio URL (`clipURLPriorToLoading`),
+//! `title`, `description` (or `formattedDescription`, tag-stripped),
+//! `duration` and `author`. When the props are missing or changed shape, the
+//! Open Graph tags (`og:audio`, `og:title`, `og:description`, ...) are used
+//! instead.
+//!
+//! # What you get
+//!
+//! A single audio-only format (`vcodec: none`, extension from the URL),
+//! title, description, `uploader` (the author) and `duration` in whole
+//! seconds (yt-dlp keeps the fraction; we floor it).
+//!
+//! # Failures
+//!
+//! `Unable to extract the audio url` or `Unable to extract title` when
+//! neither the props nor the Open Graph tags carry them (post deleted, or the
+//! page layout changed: re-check the `V5DetailPagePlayer` props first).
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -11,15 +42,33 @@ use crate::scrape::{clean_html, f64_at, finish, format_from_url, json_get, new_i
 use crate::url::Url;
 use crate::util::html_unescape;
 
-/// Audioboom post URLs.
+/// The Audioboom extractor. See the [module documentation](self).
 pub struct Audioboom;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Audioboom = Audioboom;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "AudioBoom";
 
-/// The numeric post id, per yt-dlp's `_VALID_URL`.
+/// The numeric post id of an `audioboom.com/posts/ID` or `/boos/ID` URL, per
+/// yt-dlp's `_VALID_URL`; `None` for any other URL.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::audioboom::post_id;
+/// use telluride::url::Url;
+///
+/// let url = Url::parse("https://audioboom.com/posts/7398103-asim-chaudhry").unwrap();
+/// assert_eq!(post_id(&url).as_deref(), Some("7398103"));
+///
+/// let old = Url::parse("http://www.audioboom.com/boos/42").unwrap();
+/// assert_eq!(post_id(&old).as_deref(), Some("42"));
+///
+/// let channel = Url::parse("https://audioboom.com/channels/5043").unwrap();
+/// assert_eq!(post_id(&channel), None);
+/// ```
 pub fn post_id(url: &Url) -> Option<String> {
     let s = url.to_string();
     crate::re!(r"^https?://(?:www\.)?audioboom\.com/(?:boos|posts)/([0-9]+)")

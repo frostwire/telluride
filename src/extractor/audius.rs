@@ -1,8 +1,53 @@
-//! Audius tracks, playlists/albums and profiles (`audius.co/...`), ported from
-//! yt-dlp's `audius.py`. Audius is a decentralised network: `api.audius.co`
-//! lists the API hosts, `resolve` turns a page URL into a track or playlist
-//! and `tracks/ID/stream` redirects to the MP3. The `audius:ID` pseudo-URL is
-//! not ported; playlist and profile entries use the tracks' page URLs.
+//! Audius tracks, playlists/albums and artist profiles on `audius.co`.
+//!
+//! Ported from yt-dlp's `audius.py` (`AudiusIE`, `AudiusPlaylistIE`,
+//! `AudiusProfileIE`; see `docs/PORTED.tsv`). The `audius:ID` pseudo-URL is
+//! not ported: playlist and profile entries carry the tracks' page URLs.
+//!
+//! # URLs handled
+//!
+//! [`classify`] decides (path after `https://audius.co/`, with or without
+//! `www.`):
+//!
+//! - `USER/album/NAME` or `USER/playlist/NAME`: [`Target::Playlist`]
+//! - `USER/TRACK`: [`Target::Track`], e.g.
+//!   `https://audius.co/pzl/the-cubes-a-theory-of-everything`
+//! - `USER` alone: [`Target::Profile`]
+//!
+//! The playlist shape is tested first so `album/...` is not mistaken for a
+//! track.
+//!
+//! # How extraction works
+//!
+//! Audius is decentralised, so every request starts with
+//! `GET https://api.audius.co/`, which lists API hosts. yt-dlp picks one at
+//! random; we use the first (`data[0]`). Then, against that host's `/v1`:
+//!
+//! - tracks and playlists: `resolve?url=PAGE_URL` (after [`prepare_url`]) maps
+//!   the page URL to the record; a track streams from
+//!   `/v1/tracks/ID/stream`, a playlist adds `/v1/playlists/ID/tracks`;
+//! - profiles: `/v1/full/users/handle/HANDLE` (existence check) and
+//!   `.../tracks`.
+//!
+//! No result is cached between extractions.
+//!
+//! # What you get
+//!
+//! - Track: one audio-only `mp3` format (the redirecting stream URL), title,
+//!   description, `uploader` (artist name), `duration`, `view_count` (play
+//!   count) and the largest available artwork as thumbnail.
+//! - Playlist/profile: a playlist of at most `Context::max_entries` entries
+//!   (id, title, page URL).
+//!
+//! # Failures
+//!
+//! `Unable to get available API hosts` when the host list is empty or
+//! unreachable; `API error: MESSAGE` when the API answers with a message and
+//! no data; `Unexpected API response` for any shape this code does not
+//! expect (for example a resolve that returns a track where a playlist was
+//! expected, or a non-single-element playlist array); `Could not download
+//! profile info` for unknown handles. If the site changes, compare the API
+//! paths above first.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -12,26 +57,48 @@ use crate::scrape::{finish, format_from_url, get_json, json_get, new_info, str_a
 use crate::url::{percent_decode, percent_encode, Url};
 use serde_json::Value;
 
-/// Audius page URLs.
+/// The Audius extractor. See the [module documentation](self).
 pub struct Audius;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Audius = Audius;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Audius";
 
-/// What an Audius URL names.
+/// What an Audius URL names, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
-    /// `audius.co/USER/TRACK`
+    /// A track page, `audius.co/USER/TRACK`; carries the full page URL.
     Track(String),
-    /// `audius.co/USER/album/NAME` or `/playlist/NAME`
+    /// An album or playlist page, `audius.co/USER/album/NAME` or
+    /// `.../playlist/NAME`; carries the full page URL.
     Playlist(String),
-    /// `audius.co/USER`
+    /// An artist profile, `audius.co/USER`; carries the handle without slashes.
     Profile(String),
 }
 
-/// Classifies `url` with yt-dlp's three `_VALID_URL`s (lookaheads spelled out).
+/// Classifies `url` with yt-dlp's three `_VALID_URL`s (lookaheads spelled out):
+/// playlists first, then tracks, then bare profile handles. `None` for other
+/// hosts, non-http(s) schemes and the empty path.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::audius::{classify, Target};
+/// use telluride::url::Url;
+///
+/// let track = Url::parse("https://audius.co/pzl/the-cubes-a-theory-of-everything").unwrap();
+/// assert!(matches!(classify(&track), Some(Target::Track(_))));
+///
+/// let album = Url::parse("https://audius.co/pzl/album/some-album").unwrap();
+/// assert!(matches!(classify(&album), Some(Target::Playlist(_))));
+///
+/// let profile = Url::parse("https://audius.co/pzl/").unwrap();
+/// assert_eq!(classify(&profile), Some(Target::Profile("pzl".into())));
+///
+/// assert_eq!(classify(&Url::parse("https://example.com/a/b").unwrap()), None);
+/// ```
 pub fn classify(url: &Url) -> Option<Target> {
     if !matches!(url.scheme.as_str(), "http" | "https") || url.bare_host() != "audius.co" {
         return None;
@@ -48,7 +115,24 @@ pub fn classify(url: &Url) -> Option<Target> {
 
 /// yt-dlp's `_prepare_url`: Chrome turns Audius' backslashes into slashes,
 /// which the API cannot resolve, so slashes inside the title (the part of the
-/// URL after the user, or after `album/`/`playlist/`) become `%5C`.
+/// URL after the user, or after `album/`/`playlist/`) become `%5C`. Both
+/// arguments are percent-decoded first; a title without a slash returns the
+/// decoded URL unchanged.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::audius::prepare_url;
+///
+/// assert_eq!(
+///     prepare_url("https://audius.co/user/a%2Fb", "a%2Fb"),
+///     "https://audius.co/user/a%5Cb"
+/// );
+/// assert_eq!(
+///     prepare_url("https://audius.co/user/plain", "plain"),
+///     "https://audius.co/user/plain"
+/// );
+/// ```
 pub fn prepare_url(url: &str, title: &str) -> String {
     let url = percent_decode(url);
     let title = percent_decode(title);
@@ -59,6 +143,7 @@ pub fn prepare_url(url: &str, title: &str) -> String {
     url
 }
 
+/// The title part of a track or playlist URL (what `prepare_url` may need to repair).
 fn title_of(url: &str) -> String {
     let rest = crate::re!(r"^https?://(?:www\.)?audius\.co/[\w\d-]+/(\S+)$").captures(url).map_or("", |c| c.get(1).map_or("", |m| m.as_str()));
     match crate::re!(r"^(?:album|playlist)/(\S+)$").captures(rest) {
@@ -67,6 +152,7 @@ fn title_of(url: &str) -> String {
     }
 }
 
+/// First API host from the network directory; yt-dlp picks a random one.
 fn api_base(fetcher: &dyn Fetcher) -> Result<String> {
     let hosts = get_json(fetcher, &Request::get("https://api.audius.co/"))?;
     json_get(&hosts, &["data", "0"])
@@ -76,6 +162,7 @@ fn api_base(fetcher: &dyn Fetcher) -> Result<String> {
         .ok_or_else(|| Error::extractor(KEY, "Unable to get available API hosts"))
 }
 
+/// GET `{base}/v1{path}` and unwrap the `data` envelope, or turn `message` into an error.
 fn api(ctx: &Context<'_>, base: &str, path: &str) -> Result<Value> {
     let answer = get_json(ctx.fetcher, &Request::get(format!("{base}/v1{path}")))?;
     if let Some(data) = answer.get("data") {

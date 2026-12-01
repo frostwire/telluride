@@ -1,13 +1,74 @@
-//! Facebook videos (`facebook.com` watch, video, post, group and event URLs),
-//! plus reels, the video plugin and share links, ported from yt-dlp's
-//! `facebook.py`.
+//! Facebook videos, reels, watch pages, posts, group and event videos, and share links.
 //!
-//! The page carries the video as JSON inside `data-sjs` script blocks; the
-//! block with the relay data holds the stream URLs (progressive files, an
-//! inline DASH manifest, HLS) and a second set of blocks holds the post's
-//! title, owner and description. Not ported: the pre-2023 page formats
-//! (`VideoConfig`, bigPipe, tahoe), watch parties, subtitles and the ads
-//! library. Posts that need a login fail with yt-dlp's wording.
+//! Ported from yt-dlp's `facebook.py` (`FacebookIE`, `FacebookReelIE`,
+//! `FacebookPluginsVideoIE`); see `docs/PORTED.tsv`.
+//!
+//! # URLs handled
+//!
+//! [`classify`] sorts a URL into a [`Target`]:
+//!
+//! * [`Target::Video`] - `facebook.com/watch/?v=ID`, `/video.php?v=ID`, `/permalink.php?...`,
+//!   `/USER/videos/ID`, `/USER/posts/ID` (numeric or `pfbid...` ids), `/events/...`,
+//!   `/groups/G/permalink/ID`, `/groups/G/posts/ID`, `/watchparty/ID`, on any `*.facebook.com`
+//!   host;
+//! * [`Target::Reel`] - `facebook.com/reel/ID`;
+//! * [`Target::Plugin`] - `facebook.com/plugins/video.php?href=https...` (the embedded player;
+//!   the post it shows is extracted instead);
+//! * [`Target::Redirect`] - `fb.watch/CODE` and `facebook.com/share/v|r|p/CODE`, which redirect
+//!   to a video page. These are not yt-dlp URL forms; yt-dlp reaches them through its generic
+//!   redirect handling, so the redirect is followed here with a plain GET and the final URL
+//!   goes back to the registry.
+//!
+//! # How it extracts
+//!
+//! The (logged-out) page carries the video as JSON inside `data-sjs` script blocks. The block
+//! holding the *relay prefetched data* has the stream URLs; a second set of blocks has the
+//! post's title, owner, description and date. The formats are, worst to best:
+//!
+//! * progressive `sd` and `hd` MP4s (no resolution known, so ranked below DASH);
+//! * DASH representations parsed from the inline manifest, or fetched from the manifest URL;
+//! * HLS variants.
+//!
+//! Every format carries a `facebookexternalhit/1.1` User-Agent (downloads with a browser
+//! agent are rate-limited) and a 250 MiB `http_chunk_size` (files above about 500 MB answer 403
+//! unless requested in ranges). A page with several videos becomes a [`Playlist`].
+//!
+//! # Limits and failure modes
+//!
+//! Not ported: the pre-2023 page formats (`VideoConfig`, bigPipe, tahoe), watch parties,
+//! subtitles and the ads library. Facebook shows most posts only to logged-in browsers and
+//! Telluride does not log in, so the common failures are explicit:
+//!
+//! * `This video is only available for registered users` (a login form was served);
+//! * `This video is age-restricted and requires authentication`;
+//! * `The video is not available, Facebook said: "..."` (Facebook's own interstitial text);
+//! * `No video found. Check if this post is accessible in your browser without being
+//!   logged-in` (anything else).
+//!
+//! # What `Info` contains
+//!
+//! `id`, `title`, `description`, `uploader` (page or person), `view_count`, `thumbnail`,
+//! `upload_date`, `duration`, the formats above, and `extractor` `facebook` (the name
+//! FrostWire shows after "Cloud:").
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::facebook::{classify, Target};
+//! use telluride::url::Url;
+//!
+//! let watch = Url::parse("https://www.facebook.com/watch/?v=1234567890").unwrap();
+//! assert_eq!(classify(&watch), Some(Target::Video("1234567890".into())));
+//!
+//! let reel = Url::parse("https://www.facebook.com/reel/98765").unwrap();
+//! assert_eq!(classify(&reel), Some(Target::Reel("98765".into())));
+//!
+//! let short = Url::parse("https://fb.watch/abcDEF12/").unwrap();
+//! assert_eq!(classify(&short), Some(Target::Redirect));
+//!
+//! let home = Url::parse("https://www.facebook.com/someone").unwrap();
+//! assert_eq!(classify(&home), None);
+//! ```
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -22,12 +83,13 @@ use crate::url::Url;
 use crate::util::html_unescape;
 use serde_json::Value;
 
-/// Facebook posts and videos.
+/// The extractor for Facebook videos, reels, posts and share links.
 pub struct Facebook;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: Facebook = Facebook;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "Facebook";
 /// yt-dlp's `IE_NAME`, which FrostWire shows after "Cloud:".
 const NAME: &str = "facebook";
@@ -37,7 +99,7 @@ const MEDIA_USER_AGENT: &str = "facebookexternalhit/1.1";
 /// Files above ~500 MB answer 403 unless requested in chunks.
 const CHUNK_SIZE: u64 = 250 << 20;
 
-/// What a Facebook URL is.
+/// What a Facebook URL is, as returned by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// A video or post with this id (`1234` or `pfbid...`).
@@ -50,9 +112,23 @@ pub enum Target {
     Redirect,
 }
 
-/// Classifies `url` with yt-dlp's `FacebookIE`, `FacebookReelIE` and
-/// `FacebookPluginsVideoIE` patterns, plus `fb.watch` and `/share/` links
-/// (which yt-dlp reaches through its generic redirect handling).
+/// Classifies `url` with yt-dlp's `FacebookIE`, `FacebookReelIE` and `FacebookPluginsVideoIE`
+/// patterns, plus `fb.watch` and `/share/` links (which yt-dlp reaches through its generic
+/// redirect handling). `None` when `url` is not a Facebook video-ish URL (profiles, the home
+/// page, other hosts, non-http schemes).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::facebook::{classify, Target};
+/// use telluride::url::Url;
+///
+/// let post = Url::parse("https://www.facebook.com/somepage/posts/pfbid02AbC").unwrap();
+/// assert_eq!(classify(&post), Some(Target::Video("pfbid02AbC".into())));
+///
+/// let plugin = Url::parse("https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Fx%2Fvideos%2F1%2F").unwrap();
+/// assert!(matches!(classify(&plugin), Some(Target::Plugin(_))));
+/// ```
 pub fn classify(url: &Url) -> Option<Target> {
     if !matches!(url.scheme.as_str(), "http" | "https") {
         return None;
@@ -84,6 +160,8 @@ pub fn classify(url: &Url) -> Option<Target> {
     crate::re!(r"^/share/(?:[vrp]/)?[\w-]+").is_match(&url.path).then_some(Target::Redirect)
 }
 
+/// Facebook's GraphQL sometimes gives one object where a list is expected: normalises both (and
+/// `null`) to a vector.
 fn variadic(v: Option<&Value>) -> Vec<&Value> {
     match v {
         Some(Value::Array(a)) => a.iter().collect(),
@@ -92,6 +170,7 @@ fn variadic(v: Option<&Value>) -> Vec<&Value> {
     }
 }
 
+/// An integer at `path`, accepting JSON numbers and numeric strings.
 fn int(v: &Value, path: &[&str]) -> Option<i64> {
     match json_get(v, path)? {
         Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
@@ -100,6 +179,7 @@ fn int(v: &Value, path: &[&str]) -> Option<i64> {
     }
 }
 
+/// A float at `path`, accepting JSON numbers and numeric strings.
 fn float(v: &Value, path: &[&str]) -> Option<f64> {
     match json_get(v, path)? {
         Value::Number(n) => n.as_f64(),
@@ -108,6 +188,7 @@ fn float(v: &Value, path: &[&str]) -> Option<f64> {
     }
 }
 
+/// A string at `path`, unless empty.
 fn nonempty_text(v: &Value, path: &[&str]) -> Option<String> {
     str_at(v, path).filter(|s| !s.is_empty())
 }
@@ -195,6 +276,8 @@ fn progressive(id: &str, url: &str) -> Ranked {
     ranked(f, Some(quality), None)
 }
 
+/// DASH representations of an inline manifest, with the manifest URL as base for relative
+/// segment URLs (the page URL when none is given). An unparsable manifest yields nothing.
 fn dash_formats(manifest_xml: &str, mpd_url: Option<&str>, page: &Url) -> Vec<Ranked> {
     // yt-dlp unquote_plus()es the manifest; real manifests are plain XML, so
     // only do that when the text does not look like XML already.
@@ -217,6 +300,7 @@ fn dash_formats(manifest_xml: &str, mpd_url: Option<&str>, page: &Url) -> Vec<Ra
         .collect()
 }
 
+/// Downloads a DASH manifest and parses it; a failed download only drops these formats.
 fn fetch_dash(ctx: &Context<'_>, url: &str, page: &Url) -> Vec<Ranked> {
     match get_ok(ctx.fetcher, &Request::get(url)) {
         Ok(resp) => dash_formats(&resp.text(), Some(&resp.final_url), page),
@@ -232,6 +316,8 @@ fn manifest_text(v: &Value) -> Option<String> {
         .find_map(|k| nonempty_text(v, &[k]))
 }
 
+/// Every format of one video object, from the legacy `playable_url*` fields and from the newer
+/// `videoDeliveryResponse`, ranked and given the media headers.
 fn video_formats(ctx: &Context<'_>, video: &Value, page: &Url) -> Vec<Format> {
     let mut items: Vec<Ranked> = Vec::new();
 
@@ -312,13 +398,21 @@ fn video_formats(ctx: &Context<'_>, video: &Value, page: &Url) -> Vec<Format> {
 // Videos found in the relay data
 // ---------------------------------------------------------------------------
 
+/// One video found in the relay data.
 struct Found {
+    /// The video id.
     id: String,
+    /// Formats, worst to best.
     formats: Vec<Format>,
+    /// Preview image URL.
     thumbnail: Option<String>,
+    /// Unix creation time.
     timestamp: Option<i64>,
+    /// Length in seconds.
     duration: Option<f64>,
+    /// Title (may be empty).
     title: String,
+    /// Description.
     description: Option<String>,
 }
 
@@ -443,16 +537,24 @@ fn found_videos(ctx: &Context<'_>, data: &Value, video_id: &str, page: &Url) -> 
 // The page's own metadata
 // ---------------------------------------------------------------------------
 
+/// Post-level metadata read from the page's script blocks (takes precedence over the video's).
 #[derive(Default)]
 struct Meta {
+    /// Post title.
     title: String,
+    /// Post text.
     description: Option<String>,
+    /// Page or person that owns the post.
     uploader: Option<String>,
+    /// Unix creation time.
     timestamp: Option<i64>,
+    /// Preview image URL.
     thumbnail: Option<String>,
+    /// Views, when shown.
     view_count: Option<u64>,
 }
 
+/// The first owner object that has a name.
 fn named_owner<'a>(candidates: impl Iterator<Item = &'a Value>) -> Option<&'a Value> {
     candidates.into_iter().find(|o| nonempty_text(o, &["name"]).is_some())
 }
@@ -555,6 +657,9 @@ fn page_metadata(page: &str, video_id: &str) -> Meta {
 
 // ---------------------------------------------------------------------------
 
+/// Downloads the page with browser-like headers (minus the User-Agent, which the fetcher
+/// supplies). `m.facebook.com` URLs are rewritten to `www.facebook.com` first (yt-dlp does the same, and the
+/// reel route below starts on the `m.` watch page).
 fn fetch_page(ctx: &Context<'_>, url: &Url) -> Result<String> {
     let mut req = Request::get(url.to_string().replacen("://m.facebook.com/", "://www.facebook.com/", 1));
     for (k, v) in crate::http::std_headers() {
@@ -565,6 +670,7 @@ fn fetch_page(ctx: &Context<'_>, url: &Url) -> Result<String> {
     Ok(get_ok(ctx.fetcher, &req)?.text())
 }
 
+/// Explains, in the most specific words the page allows, why it has no video.
 fn no_video_error(page: &str) -> Error {
     if let Some(c) = crate::re!(r#"class="[^"]*uiInterstitialContent[^"]*"><div>(.*?)</div>"#).captures(page) {
         return Error::extractor(
@@ -587,6 +693,7 @@ fn no_video_error(page: &str) -> Error {
     )
 }
 
+/// Extracts the video (or playlist of videos) of a post page.
 fn extract_video(ctx: &Context<'_>, url: &Url, video_id: &str) -> Result<Extracted> {
     let page = fetch_page(ctx, url)?;
     let relay = script_blocks(
@@ -642,6 +749,7 @@ fn extract_video(ctx: &Context<'_>, url: &Url, video_id: &str) -> Result<Extract
     finish_ordered(KEY, info)
 }
 
+/// Follows a short or share link with a GET and extracts the page it leads to.
 fn extract_redirect(ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
     // Facebook answers HEAD with 400, so follow the redirect with a GET.
     let resp = get_ok(ctx.fetcher, &Request::get(url.to_string()))?;

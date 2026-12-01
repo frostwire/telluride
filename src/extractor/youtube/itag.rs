@@ -1,8 +1,25 @@
-//! The classic itag table: what a YouTube format id means when the stream
-//! description is missing its `mimeType` or sizes. Ported from the `_formats`
-//! table that yt-dlp shipped for years (it now trusts `mimeType`; we keep the
-//! table as a fallback and as documentation). Codec strings are the generic
-//! family names, not exact `avc1.xxxxxx` profiles.
+//! The classic itag table: what a YouTube format id means when the stream description is
+//! missing its `mimeType` or sizes.
+//!
+//! An *itag* is YouTube's numeric format id (18 is muxed 360p MP4, 22 is muxed 720p MP4, 137
+//! is 1080p H.264 video only, ...). Ported from the `_formats` table that yt-dlp shipped for
+//! years (it now trusts `mimeType`); it is kept here as a fallback in
+//! [`formats`](super::formats) and as documentation. Codec strings are generic family names,
+//! not exact `avc1.xxxxxx` profiles, and the table lists only the classic itags: modern
+//! AV1/VP9/Opus streams always carry a `mimeType`.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::youtube::itag::lookup;
+//!
+//! let hd = lookup(22).unwrap();
+//! assert_eq!((hd.ext, hd.height), ("mp4", Some(720)));
+//! assert!(hd.is_muxed());
+//!
+//! assert!(!lookup(137).unwrap().is_muxed()); // video only
+//! assert!(lookup(999_999).is_none());
+//! ```
 
 /// What an itag stands for.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,18 +47,20 @@ impl ItagInfo {
     }
 }
 
-/// Looks an itag up in [`ITAGS`].
+/// Looks an itag up in [`ITAGS`]; `None` for ids the classic table does not know.
 pub fn lookup(itag: u32) -> Option<&'static ItagInfo> {
     ITAGS.iter().find(|i| i.itag == itag)
 }
 
+/// Shorthand for one [`ItagInfo`] row of [`ITAGS`].
 macro_rules! it {
     ($itag:expr, $ext:expr, $v:expr, $a:expr, $h:expr, $fps:expr, $abr:expr) => {
         ItagInfo { itag: $itag, ext: $ext, vcodec: $v, acodec: $a, height: $h, fps: $fps, abr: $abr }
     };
 }
 
-/// Every itag we know, sorted by nothing in particular.
+/// Every itag we know, in no particular order (lookups are linear: the table is small and only
+/// consulted when a stream lacks its own description).
 pub static ITAGS: &[ItagInfo] = &[
     it!(5, "flv", "h263", "mp3", Some(240), None, Some(64)),
     it!(6, "flv", "h263", "mp3", Some(270), None, Some(64)),

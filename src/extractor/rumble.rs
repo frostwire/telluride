@@ -1,6 +1,42 @@
-//! Rumble (`rumble.com`), ported from yt-dlp's `rumble.py`: embed URLs go
-//! straight to the `embedJS` API; `/vXXXX-title.html` pages are fetched first
-//! to find their embed id. Channels and playlists are not ported.
+//! Rumble videos: `rumble.com/embed/ID` and `rumble.com/vID-title.html`.
+//!
+//! Ported from yt-dlp's `rumble.py` (`RumbleEmbedIE`, `RumbleIE`; see
+//! `docs/PORTED.tsv`). Channels and playlists are not ported.
+//!
+//! # URLs handled
+//!
+//! [`classify`] returns a [`RumbleId`]:
+//!
+//! - `https://rumble.com/embed/ID` and `https://rumble.com/embed/ufe9n.ID`
+//!   (an optional `prefix.` is dropped): [`RumbleId::Embed`];
+//! - `https://rumble.com/vdmum1-some-title.html`: [`RumbleId::Page`]. Paths
+//!   starting with `videos` (listings) are refused.
+//!
+//! # How extraction works
+//!
+//! For a page URL the page is fetched first and [`embed_id_from_page`] finds
+//! the embed id (an `embedUrl`, iframe or script URL, or the
+//! `Rumble("play", {video: ...})` bootstrap). Either way the data comes from
+//! `https://rumble.com/embedJS/u3/?request=video&ver=2&v=EMBEDID`. That API
+//! answers 403 to browser User-Agents without a browser TLS fingerprint, so it
+//! is called with the plain client name `Telluride/49`.
+//!
+//! The `ua` object groups formats by kind (`mp4`, `webm`, `audio`, `hls`,
+//! `timeline`, `tar`) and, for objects, by height. `hls` is expanded into
+//! renditions, `tar` is skipped, `timeline` is a video-only preview, `audio`
+//! is audio-only; `meta` supplies width, height, size and bitrate.
+//!
+//! # What you get
+//!
+//! Id (the embed id), title, thumbnail, `upload_date` (`pubDate`),
+//! `uploader`, `duration` (omitted for live streams, `live == 2`), and for
+//! page URLs also `view_count` and the `og:description`.
+//!
+//! # Failures
+//!
+//! A page without any embed id is [`Error::Unsupported`]; `Unable to extract
+//! title` when the API has no title (removed video); API HTTP errors surface
+//! as [`Error::Http`]; no format ends with `No video formats found`.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -15,24 +51,41 @@ use crate::url::Url;
 use crate::util::{html_unescape, unified_date};
 use serde_json::Value;
 
-/// `https://rumble.com/embed/ID` and `https://rumble.com/vID-title.html`.
+/// The Rumble extractor. See the [module documentation](self).
 pub struct Rumble;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Rumble = Rumble;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Rumble";
 
-/// Which kind of Rumble URL this is.
+/// Which kind of Rumble URL this is, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum RumbleId {
-    /// An embed URL: the id goes to the API as is.
+    /// An embed URL (`/embed/[prefix.]ID`): the id goes to the API as is.
     Embed(String),
-    /// A video page: the embed id must be scraped from it.
+    /// A video page (`/vID-title.html`): the embed id must be scraped from it.
     Page(String),
 }
 
-/// Classifies `url`, applying yt-dlp's two `_VALID_URL`s.
+/// Classifies `url`, applying yt-dlp's two `_VALID_URL`s; `None` for other
+/// URLs and for `/videos...` listings.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::rumble::{classify, RumbleId};
+/// use telluride::url::Url;
+///
+/// let embed = Url::parse("https://rumble.com/embed/ufe9n.v5pv5f/").unwrap();
+/// assert_eq!(classify(&embed), Some(RumbleId::Embed("v5pv5f".into())));
+///
+/// let page = Url::parse("https://rumble.com/vdmum1-moose-the-dog.html").unwrap();
+/// assert!(matches!(classify(&page), Some(RumbleId::Page(_))));
+///
+/// assert_eq!(classify(&Url::parse("https://rumble.com/videos?q=x").unwrap()), None);
+/// ```
 pub fn classify(url: &Url) -> Option<RumbleId> {
     let s = url.to_string();
     if let Some(c) = crate::re!(r"^https?://(?:www\.)?rumble\.com/embed/(?:[0-9a-z]+\.)?([0-9a-z]+)").captures(&s) {
@@ -43,7 +96,18 @@ pub fn classify(url: &Url) -> Option<RumbleId> {
 }
 
 /// The embed id a video page points at: an `embedUrl`/iframe/script URL, or
-/// the `Rumble("play", {video: "id"})` bootstrap.
+/// the `Rumble("play", {video: "id"})` bootstrap. `None` when the page has
+/// neither (the caller reports the URL as unsupported).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::rumble::embed_id_from_page;
+///
+/// let page = r#"<iframe src="https://rumble.com/embed/v5pv5f/?pub=4"></iframe>"#;
+/// assert_eq!(embed_id_from_page(page).as_deref(), Some("v5pv5f"));
+/// assert_eq!(embed_id_from_page("<html></html>"), None);
+/// ```
 pub fn embed_id_from_page(page: &str) -> Option<String> {
     let embed = crate::re!(r#"(?:<(?:script|iframe)[^>]+\bsrc=|["']embedUrl["']\s*:\s*)["']https?://(?:www\.)?rumble\.com/embed/(?:[0-9a-z]+\.)?([0-9a-z]+)"#);
     if let Some(c) = embed.captures(page) {
@@ -53,6 +117,7 @@ pub fn embed_id_from_page(page: &str) -> Option<String> {
     play.captures(page).map(|c| c[1].to_string())
 }
 
+/// Adds one `ua` entry as a format: `hls` is expanded, `tar` skipped, `timeline`/`audio` flagged video-less or audio-only.
 fn push_format(
     fetcher: &dyn Fetcher,
     out: &mut Vec<Format>,
@@ -96,6 +161,7 @@ fn push_format(
     out.push(f);
 }
 
+/// Every format of the API record's `ua` object (grouped by kind, then by height or as a list).
 fn formats_of(fetcher: &dyn Fetcher, video: &Value) -> Vec<Format> {
     let fps = f64_at(video, &["fps"]);
     let live = u64_at(video, &["live"]) == Some(2);

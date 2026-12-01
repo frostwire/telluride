@@ -1,7 +1,42 @@
-//! TED talks (`ted.com/talks/...`, `embed.ted.com/...`), ported from yt-dlp's
-//! `ted.py` (`TedTalkIE`, `TedEmbedIE`). The page carries a `__NEXT_DATA__`
-//! blob with the progressive MP4 URLs and the HLS manifest. Series and
-//! playlists are not ported; RTMP resources are skipped.
+//! TED talks: `ted.com/talks/...` and the `embed.ted.com` twin.
+//!
+//! Ported from yt-dlp's `ted.py` (`TedTalkIE`, `TedEmbedIE`; see
+//! `docs/PORTED.tsv`). Series, speakers and playlists are not ported; RTMP
+//! resources are skipped.
+//!
+//! # URLs handled
+//!
+//! - [`talk_slug`]: `https://www.ted.com/talks/SLUG` and
+//!   `https://www.ted.com/talks/lang/CODE/SLUG`;
+//! - [`is_embed`]: `https://embed.ted.com/...` and `embed-ssl.ted.com`; the
+//!   extractor rewrites them to the `www.ted.com` URL of the same path and
+//!   extracts that, as yt-dlp's `TedEmbedIE` does.
+//!
+//! # How extraction works
+//!
+//! The talk page is a Next.js page; [`next_data`] reads its
+//! `__NEXT_DATA__` JSON and `props.pageProps.videoData` is the record.
+//! `videoPlayerData.resources` supplies the HLS manifest (`hls.stream`,
+//! expanded into renditions) and the progressive MP4s (`h264[]`, id
+//! `h264-NNNk`); `audioDownload` is an audio-only format. For every HLS video
+//! rendition a progressive twin is derived by substituting its `NNNk` into a
+//! known MP4 URL, and kept when a HEAD request says it exists (yt-dlp does the
+//! same; this is URL discovery, not link validation). A talk with no formats
+//! of its own but an `external` player (YouTube code, or a URI) is handed to
+//! the registry through `scrape::delegate`.
+//!
+//! # What you get
+//!
+//! Title, `uploader` (presenter), thumbnail (query string removed),
+//! description, `duration`, `view_count`, `upload_date` (`publishedAt`) and the
+//! formats above.
+//!
+//! # Failures
+//!
+//! `Unable to extract next.js data`, `Unable to find the talk data in the
+//! page`, `Unable to extract the talk id`, `Unable to extract title`, and
+//! `No video formats found` when the talk has neither formats nor an external
+//! player. TED's page layout (`videoData`) is what to check when it breaks.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -15,15 +50,32 @@ use crate::url::Url;
 use crate::util::{parse_duration, unified_date};
 use serde_json::Value;
 
-/// `https://www.ted.com/talks/slug` and the `embed.ted.com` twin.
+/// The TED extractor. See the [module documentation](self).
 pub struct Ted;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: Ted = Ted;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "TedTalk";
 
-/// The talk slug (`display_id`) for talk URLs; embed URLs have none.
+/// The talk slug (`display_id`) for talk URLs, with the optional
+/// `/lang/CODE` part skipped; embed URLs and other hosts have none.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::ted::talk_slug;
+/// use telluride::url::Url;
+///
+/// let url = Url::parse("https://www.ted.com/talks/candace_parker_how_to_break_down_barriers").unwrap();
+/// assert_eq!(talk_slug(&url).as_deref(), Some("candace_parker_how_to_break_down_barriers"));
+///
+/// let lang = Url::parse("https://www.ted.com/talks/lang/es/some_talk").unwrap();
+/// assert_eq!(talk_slug(&lang).as_deref(), Some("some_talk"));
+///
+/// assert_eq!(talk_slug(&Url::parse("https://embed.ted.com/talks/some_talk").unwrap()), None);
+/// ```
 pub fn talk_slug(url: &Url) -> Option<String> {
     let s = url.to_string();
     crate::re!(r"^https?://www\.ted\.com/talks(?:/lang/[^/#?]+)?/([\w-]+)")
@@ -32,16 +84,38 @@ pub fn talk_slug(url: &Url) -> Option<String> {
 }
 
 /// True for `embed.ted.com` and `embed-ssl.ted.com` URLs.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::ted::is_embed;
+/// use telluride::url::Url;
+///
+/// assert!(is_embed(&Url::parse("https://embed.ted.com/talks/some_talk").unwrap()));
+/// assert!(!is_embed(&Url::parse("https://www.ted.com/talks/some_talk").unwrap()));
+/// ```
 pub fn is_embed(url: &Url) -> bool {
     crate::re!(r"^https?://embed(?:-ssl)?\.ted\.com/").is_match(&url.to_string())
 }
 
-/// The `__NEXT_DATA__` JSON of a Next.js page.
+/// The `__NEXT_DATA__` JSON of a Next.js page; `None` when the script is
+/// missing or does not hold valid JSON.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::ted::next_data;
+///
+/// let page = r#"<script id="__NEXT_DATA__" type="application/json">{"props":{"n":1}}</script>"#;
+/// assert_eq!(next_data(page).unwrap()["props"]["n"], 1);
+/// assert!(next_data("<html></html>").is_none());
+/// ```
 pub fn next_data(page: &str) -> Option<Value> {
     let c = crate::re!(r#"<script[^>]+id=['"]__NEXT_DATA__['"][^>]*>([^<]+)</script>"#).captures(page)?;
     parse_json(&c[1]).ok()
 }
 
+/// HLS renditions and progressive `h264` MP4s of the player resources.
 fn formats_of(fetcher: &dyn Fetcher, player: &Value) -> Vec<Format> {
     let mut out = Vec::new();
     let Some(resources) = player.get("resources").and_then(Value::as_object) else {
@@ -100,6 +174,7 @@ fn add_http_bitrates(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
     }
 }
 
+/// One talk page: next.js data, formats, and the external-player delegation.
 fn extract_talk(ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
     let page = get_text(ctx.fetcher, &url.to_string())?;
     let data = next_data(&page)

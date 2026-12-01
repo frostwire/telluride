@@ -1,17 +1,59 @@
-//! Threads posts (`threads.net|threads.com/@USER/post/CODE`, `/t/CODE`).
+//! Threads posts that carry a video.
 //!
-//! yt-dlp has no Threads extractor (checked at its commit da452a5), so this
-//! one is ours, built on the same footing as [`super::instagram`]: Threads is
-//! Meta's, serves the same kind of page, and its post objects carry the same
-//! `video_versions` list.
+//! yt-dlp has no Threads extractor (checked at its commit `da452a5`), so this one is ours. It is
+//! built on the same footing as [`instagram`](super::instagram): Threads is Meta's, serves the
+//! same kind of page, and its post objects carry the same `video_versions` list, so the
+//! format and thumbnail helpers are shared. The ledger row in `docs/PORTED.tsv` records the
+//! Instagram commit the shared logic follows.
 //!
-//! **No GraphQL call is needed.** Threads puts the post's data in the page
-//! itself (`data-sjs` JSON) when the request carries yt-dlp's standard headers
-//! (`Accept: text/html...`, `Accept-Language`, `Sec-Fetch-Mode`, see
-//! `Request::page`); a bare `Accept: */*` request gets the same markup
-//! without the post, which looked like a login wall. A post that really has no
-//! video (text, image, a reply) reports so, and never borrows the video of a
-//! related post embedded in its page. See `SITES.md`.
+//! # URLs handled
+//!
+//! `https://www.threads.net/@USER/post/CODE`, the same on `threads.com`, and the short form
+//! `https://www.threads.com/t/CODE`. Profiles and search are not handled.
+//!
+//! # How it extracts
+//!
+//! **No GraphQL call is needed.** Threads puts the post's data in the page itself (`data-sjs`
+//! JSON blobs) when the request carries yt-dlp's standard browser headers (`Accept:
+//! text/html...`, `Accept-Language`, `Sec-Fetch-Mode`, see
+//! [`Request::page`](crate::http::Request::page)); a bare `Accept: */*` request gets the same
+//! markup without the post, which looks exactly like a login wall. [`video_post`] walks the
+//! blobs for the object whose `code` is the requested one and returns it when it has a video
+//! (its own `video_versions`, or the first video of its carousel, copied onto a clone of the
+//! post so the caption and uploader stay the post's).
+//!
+//! A post that really has no video (text, image, a reply) is reported as such and never
+//! borrows the video of a related post embedded in its page.
+//!
+//! # Failure modes
+//!
+//! * `No video could be found in this post`: text or image post, deleted post, or a page
+//!   shape this extractor does not know.
+//! * `Threads sent its login page instead of the post...`: Meta served the login shell
+//!   (some networks and rate-limited addresses get it). Telluride does not log in.
+//!
+//! # What `Info` contains
+//!
+//! `id` (the post code), a title from the caption (72 characters at most, or `Video by USER`),
+//! `description`, `uploader` (full name or username), `duration`, `upload_date`, `thumbnail`, the
+//! video formats, and a `Referer` of `https://www.threads.com/` for the media host. See
+//! `docs/SITES.md`.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::threads::{post_code, video_post, EXTRACTOR};
+//! use telluride::extractor::Extractor;
+//! use telluride::url::Url;
+//!
+//! let u = Url::parse("https://www.threads.com/@someone/post/DAbC-123").unwrap();
+//! assert_eq!(post_code(&u).as_deref(), Some("DAbC-123"));
+//! assert!(EXTRACTOR.suitable(&Url::parse("https://www.threads.net/t/DAbC123").unwrap()));
+//! assert!(!EXTRACTOR.suitable(&Url::parse("https://www.threads.net/@someone").unwrap()));
+//!
+//! // A page without any post data has no video.
+//! assert!(video_post("<html></html>", "DAbC-123").is_none());
+//! ```
 
 use super::instagram::{find_video_media, media_formats, media_thumbnail, page_blobs};
 use super::{Context, Extractor};
@@ -22,16 +64,28 @@ use crate::scrape::{date_from_timestamp, finish, new_info, str_at, truncate_stri
 use crate::url::Url;
 use serde_json::Value;
 
-/// Threads post URLs.
+/// The extractor for Threads post URLs (`/@USER/post/CODE` and `/t/CODE`).
 pub struct Threads;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: Threads = Threads;
 
+/// Extractor key, also used in error messages.
 const KEY: &str = "Threads";
+/// The `extractor` name reported in the output.
 const NAME: &str = "threads";
 
-/// The post code of a Threads URL.
+/// The post code of a Threads post URL; `None` for any other URL.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::threads::post_code;
+/// use telluride::url::Url;
+///
+/// let u = Url::parse("https://www.threads.net/t/Cabc_1").unwrap();
+/// assert_eq!(post_code(&u).as_deref(), Some("Cabc_1"));
+/// ```
 pub fn post_code(url: &Url) -> Option<String> {
     let re = crate::re!(r"^https?://(?:www\.)?threads\.(?:net|com)/(?:@[\w.]+/post|t)/([\w-]+)");
     re.captures(&url.to_string()).map(|c| c[1].to_string())
@@ -44,6 +98,9 @@ pub fn post_code(url: &Url) -> Option<String> {
 /// embeds other people's video posts (replies, related posts): they are not
 /// this post. Only a page that never mentions `code` as a post falls back to
 /// the first video it has, as older pages did not carry the code.
+///
+/// The walk is iterative and capped at two million nodes so a hostile page cannot exhaust the
+/// stack or the clock.
 pub fn video_post(page: &str, code: &str) -> Option<Value> {
     let blobs = page_blobs(page);
     let mut first_video = None;
@@ -76,6 +133,7 @@ pub fn video_post(page: &str, code: &str) -> Option<Value> {
         .or_else(|| blobs.iter().find_map(|b| find_video_media(b).cloned()))
 }
 
+/// Whether a `video_versions` value is a non-empty array.
 fn has_videos(v: Option<&Value>) -> bool {
     v.and_then(Value::as_array).is_some_and(|a| !a.is_empty())
 }

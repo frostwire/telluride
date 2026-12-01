@@ -1,8 +1,52 @@
-//! Imgur (`imgur.com`, `i.imgur.com`), ported from yt-dlp's `imgur.py`
-//! (single videos and animated images; galleries and albums are not ported).
-//! Formats come from three places, as in yt-dlp: the post API's media entry,
-//! the `<source>` list of the `.gifv` player page (plus its original GIF), and
-//! the `twitter:player:stream` meta tag.
+//! Imgur videos and animated images.
+//!
+//! Ported from yt-dlp's `imgur.py` (single posts only); see `docs/PORTED.tsv`.
+//!
+//! # URLs handled
+//!
+//! `https://imgur.com/ID`, `https://imgur.com/some-title-ID`, `https://i.imgur.com/ID.gifv` (and
+//! `.mp4`, `.gif`). Galleries, albums, tags, topics and subreddit views
+//! (`/a/`, `/gallery/`, `/t/`, `/topic/`, `/r/`) are not handled.
+//!
+//! # How it extracts
+//!
+//! Formats come from three places, as in yt-dlp:
+//!
+//! 1. the post API (`api.imgur.com/post/v1/media/ID`, with Imgur's public web client id): the
+//!    media entry's file, plus the title, description, uploader, dates and view count;
+//! 2. the `.gifv` player page (`i.imgur.com/ID.gifv`): its `<source>` list, and the original
+//!    GIF from the `videoItem` script (listed as a `gif` format with `vcodec` `gif`); when the
+//!    page lists sources they replace the API's single file;
+//! 3. the page's `twitter:player:stream` meta tag.
+//!
+//! Duplicate URLs are removed (the first wins). Formats stay in the order found (no sort), so
+//! the last playable one is the preferred one.
+//!
+//! # Failure modes
+//!
+//! A post that is a still image gives `[Imgur] ID is not a video or animated image`. A deleted
+//! post makes the API answer 404 ([`Error::Http`]). The player page is optional: if it cannot
+//! be fetched the API's file is used alone.
+//!
+//! # What `Info` contains
+//!
+//! `id`, `title`, `description` (Imgur's boilerplate description is dropped), `duration`,
+//! `upload_date`, `uploader`, `thumbnail`, `view_count`, and an `Accept: */*` header the media
+//! host wants.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::imgur::{video_id, EXTRACTOR};
+//! use telluride::extractor::Extractor;
+//! use telluride::url::Url;
+//!
+//! let u = Url::parse("https://i.imgur.com/AbC123.gifv").unwrap();
+//! assert_eq!(video_id(&u).as_deref(), Some("AbC123"));
+//!
+//! let album = Url::parse("https://imgur.com/a/AbC123").unwrap();
+//! assert!(!EXTRACTOR.suitable(&album));
+//! ```
 
 use super::generic::ext_from_mime;
 use super::{Context, Extractor};
@@ -18,18 +62,34 @@ use crate::url::Url;
 use crate::util::{clean_text, unified_date};
 use serde_json::Value;
 
-/// `https://imgur.com/ID`, `https://imgur.com/slug-ID`, `https://i.imgur.com/ID.gifv`.
+/// The extractor for `https://imgur.com/ID`, `https://imgur.com/slug-ID` and
+/// `https://i.imgur.com/ID.gifv`.
 pub struct Imgur;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: Imgur = Imgur;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "Imgur";
+/// The public client id Imgur's own web app sends to its post API (the same one yt-dlp uses).
 const CLIENT_ID: &str = "546c25a59c58ad7";
+/// Imgur's boilerplate `og:description`, which says nothing about the post and is dropped.
 const DEFAULT_DESCRIPTION: &str = "Discover the magic of the internet at Imgur";
 
-/// The post id, as yt-dlp's `_VALID_URL` captures it (the negative lookahead
-/// for `a/`, `gallery/`, `t/`, `topic/`, `r/` is spelled out).
+/// The post id of an Imgur URL, as yt-dlp's `_VALID_URL` captures it (the negative lookahead for
+/// `a/`, `gallery/`, `t/`, `topic/`, `r/` is spelled out); `None` for other URLs.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::imgur::video_id;
+/// use telluride::url::Url;
+///
+/// let slug = Url::parse("https://imgur.com/funny-cat-AbC123").unwrap();
+/// assert_eq!(video_id(&slug).as_deref(), Some("AbC123"));
+/// let gallery = Url::parse("https://imgur.com/gallery/AbC123").unwrap();
+/// assert_eq!(video_id(&gallery), None);
+/// ```
 pub fn video_id(url: &Url) -> Option<String> {
     if !matches!(url.scheme.as_str(), "http" | "https")
         || !(url.host == "imgur.com" || url.host == "i.imgur.com")
@@ -45,11 +105,14 @@ pub fn video_id(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
+/// A media entry is a video when typed so or when it is an animated image.
 fn is_video(media: &Value) -> bool {
     str_at(media, &["type"]).as_deref() == Some("video")
         || json_get(media, &["metadata", "is_animated"]).and_then(Value::as_bool) == Some(true)
 }
 
+/// The single format the post API describes (`format_id` `0`); no audio when the API says the
+/// media has no sound or is a still image.
 fn api_format(media: &Value) -> Option<Format> {
     let url = url_or_none(&str_at(media, &["url"])?)?;
     let mut f = format_from_url("0", &url);
@@ -68,6 +131,7 @@ fn api_format(media: &Value) -> Option<Format> {
     Some(f)
 }
 
+/// `og:<kind>:width` and `og:<kind>:height` of the page, when present and numeric.
 fn og_size(page: &str, kind: &str) -> (Option<u32>, Option<u32>) {
     let n = |p: &str| {
         html::meta_content(page, &[&format!("og:{kind}:{p}")]).and_then(|v| v.trim().parse().ok())
@@ -75,6 +139,7 @@ fn og_size(page: &str, kind: &str) -> (Option<u32>, Option<u32>) {
     (n("width"), n("height"))
 }
 
+/// Formats from the `.gifv` player page: its `<source>` elements plus the original GIF first.
 fn page_formats(page: &str) -> Vec<Format> {
     let Some(elements) = crate::re!(r#"(?s)<div class="video-elements">(.*?)</div>"#).captures(page)
     else {
@@ -117,6 +182,7 @@ fn gif_format(page: &str, size: (Option<u32>, Option<u32>)) -> Option<Format> {
     Some(f)
 }
 
+/// The format advertised by the `twitter:player:stream` meta tags.
 fn twitter_format(page: &str) -> Option<Format> {
     let url = url_or_none(&html::meta_content(page, &["twitter:player:stream"])?)?;
     let mut f = format_from_url("twitter", &url);
@@ -131,6 +197,8 @@ fn twitter_format(page: &str) -> Option<Format> {
     Some(f)
 }
 
+/// The `.gifv` player page, or an empty string: the page only adds formats, so any failure is
+/// not an error.
 fn fetch_page(fetcher: &dyn Fetcher, id: &str) -> String {
     let req = Request::get(format!("https://i.imgur.com/{id}.gifv")).header("Accept", "*/*");
     fetcher

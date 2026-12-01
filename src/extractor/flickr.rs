@@ -1,7 +1,46 @@
-//! Flickr videos (`flickr.com/photos/USER/ID`), ported from yt-dlp's
-//! `flickr.py`. The site key published by `hermes_error_beacon.gne` is the
-//! public API key; `photos.getInfo` says whether the photo is a video and
-//! `video.getStreamInfo` lists its MP4 files and HLS master.
+//! Flickr videos, through Flickr's public REST API.
+//!
+//! Ported from yt-dlp's `flickr.py`; see `docs/PORTED.tsv`.
+//!
+//! # URLs handled
+//!
+//! `https://www.flickr.com/photos/USER/ID` (also `secure.flickr.com` and without `www.`), where
+//! `USER` is a user path alias or NSID. Photos that are not videos are refused. Albums, groups
+//! and galleries are not handled.
+//!
+//! # How it extracts
+//!
+//! 1. `hermes_error_beacon.gne` publishes the site's own public API key (`site_key`).
+//! 2. `flickr.photos.getInfo` says whether the photo is a video and gives its title,
+//!    description, owner, upload date, views and secret.
+//! 3. `flickr.video.getStreamInfo` (with the secret) lists the MP4 streams and the HLS master.
+//!    Streams are ordered by yt-dlp's quality ranking (`PREFERENCE`, worst first); HLS is
+//!    expanded into its variants.
+//!
+//! # Failure modes
+//!
+//! A private or removed photo makes the API answer `stat: fail`, reported as
+//! `[Flickr] <API message>`; a photo that is not a video gives `[Flickr] not a video`.
+//!
+//! # What `Info` contains
+//!
+//! `id`, `title`, `description`, `uploader` (real name), `upload_date`, `duration`,
+//! `view_count`, and the stream formats ordered worst to best.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::flickr::{photo_id, EXTRACTOR};
+//! use telluride::extractor::Extractor;
+//! use telluride::url::Url;
+//!
+//! let u = Url::parse("https://www.flickr.com/photos/some_user/53012345678/in/photostream/").unwrap();
+//! assert_eq!(photo_id(&u).as_deref(), Some("53012345678"));
+//! assert!(EXTRACTOR.suitable(&u));
+//!
+//! let home = Url::parse("https://www.flickr.com/photos/some_user/").unwrap();
+//! assert!(!EXTRACTOR.suitable(&home));
+//! ```
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -11,18 +50,29 @@ use crate::scrape::{finish_ordered, format_from_url, get_json, json_get, new_inf
 use crate::url::{percent_encode, Url};
 use serde_json::Value;
 
-/// Flickr photo-page URLs.
+/// The extractor for Flickr photo-page URLs.
 pub struct Flickr;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: Flickr = Flickr;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "Flickr";
-/// yt-dlp's `qualities([...])` list, worst first.
+/// Stream types in yt-dlp's quality order, worst first; unknown types rank below all of them.
 const PREFERENCE: [&str; 10] =
     ["288p", "iphone_wifi", "100", "300", "700", "360p", "appletv", "720p", "1080p", "orig"];
 
-/// The photo id, per yt-dlp's `_VALID_URL`.
+/// The numeric photo id of a photo-page URL, per yt-dlp's `_VALID_URL`; `None` for any other URL.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::flickr::photo_id;
+/// use telluride::url::Url;
+///
+/// let u = Url::parse("https://flickr.com/photos/me/12345").unwrap();
+/// assert_eq!(photo_id(&u).as_deref(), Some("12345"));
+/// ```
 pub fn photo_id(url: &Url) -> Option<String> {
     let s = url.to_string();
     crate::re!(r"^https?://(?:www\.|secure\.)?flickr\.com/photos/[\w\-_@]+/(\d+)")
@@ -30,6 +80,8 @@ pub fn photo_id(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
+/// One Flickr REST call (`flickr.<method>`). A `stat` other than `ok` becomes an
+/// [`Error::Extractor`] carrying the API's own message.
 fn call_api(ctx: &Context<'_>, method: &str, photo: &str, key: &str, secret: Option<&str>) -> Result<Value> {
     let mut url = format!(
         "https://api.flickr.com/services/rest?photo_id={photo}&method=flickr.{method}&api_key={}&format=json&nojsoncallback=1",
@@ -46,6 +98,7 @@ fn call_api(ctx: &Context<'_>, method: &str, photo: &str, key: &str, secret: Opt
     Ok(data)
 }
 
+/// Position of a stream type in [`PREFERENCE`], or -1 when unknown.
 fn rank(stream_type: &str) -> i32 {
     PREFERENCE.iter().position(|p| *p == stream_type).map_or(-1, |i| i as i32)
 }

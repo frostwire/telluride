@@ -1,18 +1,72 @@
-//! X / Twitter posts (`x.com|twitter.com/USER/status/ID[/video/N]`), ported
-//! from yt-dlp's `twitter.py` (`TwitterIE` and the API plumbing of
-//! `TwitterBaseIE`).
+//! X (Twitter) posts that carry a video, and the API plumbing the other X extractor shares.
 //!
-//! The flow is yt-dlp's default one, which needs no account: a guest token
-//! from `guest/activate.json`, then the `TweetResultByRestId` GraphQL query.
-//! Rate-limited (HTTP 429) requests fall back to the public syndication
-//! endpoint that serves embedded tweets. Videos come from the tweet's media
-//! (HLS and progressive variants), `unified_card`s and the older vmap cards;
-//! broadcast cards are handed to [`super::twitter_broadcast`], player and
-//! summary cards to whatever extractor claims their link.
+//! Ported from yt-dlp's `twitter.py` (`TwitterIE` and the API half of `TwitterBaseIE`); see
+//! `docs/PORTED.tsv`. [`twitter_broadcast`](super::twitter_broadcast) reuses
+//! [`call_api`], [`call_graphql`] and [`API_BASE`] from here.
 //!
-//! Not ported: the legacy REST API selection, Spaces, Amplify, events,
-//! `t.co` shorteners and the logged-in code paths. Content that needs an
-//! account (NSFW, protected tweets) fails with yt-dlp's wording.
+//! # URLs handled
+//!
+//! * `https://x.com/USER/status/ID` and the same on `twitter.com`, with `www.`, `m.` or
+//!   `mobile.` hosts;
+//! * `https://x.com/i/web/status/ID` and `https://twitter.com/statuses/ID`;
+//! * `.../status/ID/video/N` and `.../photo/N`, which select the N-th media item;
+//! * `https://x.com/i/spaces/ID` is *claimed* so that the user gets a clear refusal
+//!   (`[Twitter] Twitter Spaces are not supported`) instead of a generic-scraper failure.
+//!
+//! Broadcast URLs (`/i/broadcasts/ID`) belong to
+//! [`twitter_broadcast`](super::twitter_broadcast).
+//!
+//! # How it extracts
+//!
+//! The flow is yt-dlp's default one, which needs no account:
+//!
+//! 1. a **guest token** from `guest/activate.json`, authorised with the public web client's
+//!    bearer token ([`guest_token`]);
+//! 2. the **`TweetResultByRestId` GraphQL query** ([`tweet_graphql_url`]), converted to the
+//!    shape of the legacy REST status so one code path serves all sources;
+//! 3. when X rate-limits that call (HTTP 429) the **syndication endpoint** that serves embedded
+//!    tweets is used instead, authenticated with a token derived from the tweet id
+//!    ([`syndication_token`]).
+//!
+//! Videos come from the tweet's media (HLS playlists and progressive MP4 variants), from
+//! `unified_card`s and from the older vmap cards. Broadcast cards are handed to the
+//! broadcast extractor and player/summary cards to whichever extractor claims their link.
+//!
+//! A tweet with several videos is a [`Playlist`] (one entry per video, each pointing at
+//! `.../status/ID/video/N`), unless the URL selects one with `/video/N`.
+//!
+//! # Not ported, and failure modes
+//!
+//! The legacy REST API selection, Spaces, Amplify, events, `t.co` shorteners and the logged-in
+//! code paths. Content that needs an account (sensitive media, protected or suspended
+//! accounts, deleted tweets) fails with yt-dlp's wording, for example `[Twitter] NSFW tweet
+//! requires authentication`, or a message saying the tweet is not available to logged-out
+//! viewers. A tweet with no video, quoted video or linkable card gives
+//! `No video could be found in this tweet`. Guest-token and query ids rotate: when X changes
+//! them the symptom is an `Error(s) while querying API` or HTTP 400/404, and the fix is a sync
+//! with yt-dlp.
+//!
+//! # What `Info` contains
+//!
+//! `id` (the tweet id), a title `<uploader> - <text>` (truncated), `description` (the tweet
+//! text), `uploader` (the author's display name), `upload_date`,
+//! `view_count`, `duration`, `thumbnail`, and HLS and MP4 formats ordered by resolution,
+//! bitrate and size (HLS preferred last, like yt-dlp's `proto:m3u8`).
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::extractor::twitter::{status_id, is_spaces_url, EXTRACTOR};
+//! use telluride::extractor::Extractor;
+//! use telluride::url::Url;
+//!
+//! let u = Url::parse("https://x.com/jack/status/20/video/2").unwrap();
+//! assert_eq!(status_id(&u), Some(("20".to_string(), Some(2))));
+//! assert!(EXTRACTOR.suitable(&u));
+//!
+//! assert!(is_spaces_url("https://x.com/i/spaces/1abc"));
+//! assert!(!EXTRACTOR.suitable(&Url::parse("https://x.com/jack").unwrap()));
+//! ```
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -26,13 +80,15 @@ use crate::url::{percent_decode, percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::{Map, Value};
 
-/// Tweet URLs.
+/// The extractor for tweet URLs (and, to refuse them clearly, Spaces URLs).
 pub struct Twitter;
 
-/// Registered automatically by `build.rs`.
+/// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
 pub static EXTRACTOR: Twitter = Twitter;
 
+/// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "Twitter";
+/// The `extractor` name reported in the output (yt-dlp's `IE_NAME`).
 const NAME: &str = "twitter";
 
 /// Base of the REST API (guest tokens, live stream status).
@@ -43,13 +99,26 @@ pub const GRAPHQL_BASE: &str = "https://x.com/i/api/graphql/";
 const AUTH: &str = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
 /// `TwitterIE._GRAPHQL_ENDPOINT`: query id and operation.
 const TWEET_ENDPOINT: &str = "2ICDjqPd81tulZcYrtpTuQ/TweetResultByRestId";
+/// The `features` flags the web client sends with the tweet query; X rejects the call without them.
 const TWEET_FEATURES: &str = r#"{"creator_subscriptions_tweet_preview_api_enabled":true,"tweetypie_unmention_optimization_enabled":true,"responsive_web_edit_tweet_api_enabled":true,"graphql_is_translatable_rweb_tweet_is_translatable_enabled":true,"view_counts_everywhere_api_enabled":true,"longform_notetweets_consumption_enabled":true,"responsive_web_twitter_article_tweet_consumption_enabled":false,"tweet_awards_web_tipping_enabled":false,"freedom_of_speech_not_reach_fetch_enabled":true,"standardized_nudges_misinfo":true,"tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled":true,"longform_notetweets_rich_text_read_enabled":true,"longform_notetweets_inline_media_enabled":true,"responsive_web_graphql_exclude_directive_enabled":true,"verified_phone_label_enabled":false,"responsive_web_media_download_video_enabled":false,"responsive_web_graphql_skip_user_profile_image_extensions_enabled":false,"responsive_web_graphql_timeline_navigation_enabled":true,"responsive_web_enhance_cards_enabled":false}"#;
+/// The `fieldToggles` the web client sends with the tweet query.
 const TWEET_FIELD_TOGGLES: &str = r#"{"withArticleRichContentState":false}"#;
 
 /// The GraphQL statuses yt-dlp accepts as an answer (the body carries the reason).
 const GRAPHQL_STATUSES: &[u16] = &[400, 401, 403, 404];
 
-/// `(tweet id, selected media index)` of a tweet URL.
+/// `(tweet id, selected media index)` of a tweet URL, or `None` for any other URL. The index is
+/// the N of a `/video/N` or `/photo/N` suffix (1-based, as in the URL).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::twitter::status_id;
+/// use telluride::url::Url;
+///
+/// let u = Url::parse("https://twitter.com/i/web/status/1580661436132757506").unwrap();
+/// assert_eq!(status_id(&u), Some(("1580661436132757506".into(), None)));
+/// ```
 pub fn status_id(url: &Url) -> Option<(String, Option<usize>)> {
     let re = crate::re!(
         r"^https?://(?:(?:www|m(?:obile)?)\.)?(?:twitter|x)\.com/(?:(?:i/web|[^/]+)/status|statuses)/(\d+)(?:/(?:video|photo)/(\d+))?"
@@ -59,18 +128,20 @@ pub fn status_id(url: &Url) -> Option<(String, Option<usize>)> {
     Some((c[1].to_string(), c.get(2).and_then(|m| m.as_str().parse().ok())))
 }
 
-/// `x.com/i/spaces/ID`: audio Spaces, which yt-dlp supports and we refuse with a clear message
+/// Whether `url` (a string, not yet parsed) is `x.com/i/spaces/ID`: audio Spaces, which yt-dlp supports and we refuse with a clear message
 /// (rather than letting the generic scraper fail on the page).
 pub fn is_spaces_url(url: &str) -> bool {
     crate::re!(r"^https?://(?:(?:www|m(?:obile)?)\.)?(?:twitter|x)\.com/i/spaces/\w+").is_match(url)
 }
 
+/// What the user sees for an audio Space.
 const SPACES_UNSUPPORTED: &str = "Twitter Spaces are not supported";
 
 // ---------------------------------------------------------------------------
 // API plumbing
 
-/// `guest/activate.json`.
+/// Obtains a guest token from `guest/activate.json`, the credential every unauthenticated
+/// API call carries as `x-guest-token`. Tokens are not cached: each call fetches a fresh one.
 ///
 /// # Errors
 /// Network and HTTP errors, or [`Error::Extractor`] without a token.
@@ -146,6 +217,15 @@ pub fn call_api(fetcher: &dyn Fetcher, url: &str, allowed: &[u16]) -> Result<Val
 }
 
 /// The URL of a GraphQL query: each part compact JSON, percent-encoded.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::twitter::graphql_url;
+///
+/// let url = graphql_url("abc/Op", r#"{"id":"1"}"#, None, None);
+/// assert_eq!(url, "https://x.com/i/api/graphql/abc/Op?variables=%7B%22id%22%3A%221%22%7D");
+/// ```
 pub fn graphql_url(
     endpoint: &str,
     variables: &str,
@@ -162,7 +242,8 @@ pub fn graphql_url(
     url
 }
 
-/// `_call_graphql_api`: the answer's `data`.
+/// Runs one GraphQL query through [`call_api`] and returns the answer's `data` (`null` when
+/// absent). Mirrors yt-dlp's `_call_graphql_api`.
 ///
 /// # Errors
 /// As [`call_api`].
@@ -178,7 +259,15 @@ pub fn call_graphql(
     Ok(result.get("data").cloned().unwrap_or(Value::Null))
 }
 
-/// The GraphQL URL of one tweet.
+/// The GraphQL URL that fetches one tweet by id (`TweetResultByRestId`).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::twitter::tweet_graphql_url;
+///
+/// assert!(tweet_graphql_url("20").contains("TweetResultByRestId?variables="));
+/// ```
 pub fn tweet_graphql_url(twid: &str) -> String {
     graphql_url(
         TWEET_ENDPOINT,
@@ -188,6 +277,7 @@ pub fn tweet_graphql_url(twid: &str) -> String {
     )
 }
 
+/// The compact-JSON `variables` of the tweet query.
 fn tweet_variables(twid: &str) -> String {
     format!(
         r#"{{"tweetId":"{twid}","withCommunity":false,"includePromotedContent":false,"withVoice":false}}"#
@@ -255,8 +345,18 @@ fn js_number_to_string_36(value: f64) -> String {
     out
 }
 
-/// `_generate_syndication_token`: `((id / 1e15) * PI).toString(36)` without
-/// zeros and the radix point.
+/// `_generate_syndication_token`: `((id / 1e15) * PI).toString(36)` without zeros and the radix
+/// point. The syndication endpoint rejects requests whose `token` does not match the id. `None`
+/// when `twid` is not a number.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::twitter::syndication_token;
+///
+/// assert!(syndication_token("1580661436132757506").is_some_and(|t| !t.is_empty()));
+/// assert_eq!(syndication_token("not-a-number"), None);
+/// ```
 pub fn syndication_token(twid: &str) -> Option<String> {
     let id: f64 = twid.parse::<u64>().ok()? as f64;
     Some(
@@ -312,11 +412,14 @@ fn syndication_status(fetcher: &dyn Fetcher, twid: &str) -> Result<Value> {
 // ---------------------------------------------------------------------------
 // GraphQL result -> legacy status
 
+/// An error whose message is the login-required wording.
 fn login_required(message: &str) -> Error {
     Error::extractor(KEY, message)
 }
 
-/// `TwitterIE._graphql_to_legacy`.
+/// `TwitterIE._graphql_to_legacy`: reshapes a GraphQL tweet result into the legacy status
+/// object the rest of the extractor reads, turning tombstones (deleted, suspended, protected,
+/// sensitive) into the matching error.
 fn graphql_to_legacy(data: &Value) -> Result<Map<String, Value>> {
     let mut result = json_get(data, &["tweetResult", "result"])
         .filter(|r| r.is_object())
@@ -555,18 +658,22 @@ fn vmap_formats(fetcher: &dyn Fetcher, vmap_url: &str) -> Vec<Format> {
 
 /// What a card contributes (`extract_from_card_info`).
 enum CardResult {
+    /// A video the card carries itself (unified cards, vmap cards).
     Video(Video),
+    /// The address of the page or player the card points at, to hand to another extractor.
     Link(String),
     /// An audio Space: yt-dlp has an extractor for it, we do not.
     Spaces,
 }
 
+/// The typed value of a card binding (`string_value`, `image_value`, ...), whatever its type.
 fn binding<'a>(bindings: &'a Value, key: &str) -> Option<&'a Value> {
     let o = bindings.get(key)?;
     let kind = o.get("type")?.as_str()?.to_lowercase();
     o.get(format!("{kind}_value"))
 }
 
+/// A card binding as a non-empty string.
 fn binding_str(bindings: &Value, key: &str) -> Option<String> {
     binding(bindings, key)
         .and_then(Value::as_str)
@@ -574,6 +681,8 @@ fn binding_str(bindings: &Value, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// What the tweet's card yields, by card kind: player/summary/broadcast cards give a link,
+/// `unified_card`s give their embedded videos, audio-space cards flag a Space.
 fn card_results(fetcher: &dyn Fetcher, card: &Value) -> Vec<CardResult> {
     let name = str_at(card, &["name"]).unwrap_or_default();
     let card_name = name.rsplit(':').next().unwrap_or("").to_string();
@@ -656,6 +765,7 @@ fn status_date(s: &str) -> Option<String> {
     unified_date(s).or_else(|| s.trim().parse::<i64>().ok().map(date_from_timestamp))
 }
 
+/// `<author name> - <text without links>`, the text cut to 72 characters (yt-dlp's title).
 fn tweet_title(status: &Value, text: &str) -> String {
     let links = crate::re!(r"\s+(https?://[^ ]+)");
     let title = truncate_string(&links.replace_all(text, ""), 72);
@@ -683,6 +793,7 @@ fn is_photo(media: &Value) -> bool {
     str_at(media, &["type"]).as_deref() == Some("photo")
 }
 
+/// An [`Info`] with the tweet-level metadata; the video's own fields are added by [`with_video`].
 fn base_info(status: &Value, twid: &str, title: &str, description: &str, url: &str) -> Info {
     let mut info = new_info(NAME, KEY, twid, title, url);
     info.description = Some(description.to_string()).filter(|d| !d.is_empty());
@@ -692,6 +803,7 @@ fn base_info(status: &Value, twid: &str, title: &str, description: &str, url: &s
     info
 }
 
+/// Merges one extracted video (id, formats, thumbnail, duration) into the tweet's `Info`.
 fn with_video(mut info: Info, video: Video) -> Info {
     if let Some(id) = video.id {
         info.id = id;
@@ -823,7 +935,8 @@ impl Extractor for Twitter {
     }
 }
 
-/// For tests: the token of a tweet id, as the syndication endpoint expects it.
+/// For tests: JavaScript's `Number.prototype.toString(36)`, the building block of
+/// [`syndication_token`].
 #[doc(hidden)]
 pub fn js_radix36(value: f64) -> String {
     js_number_to_string_36(value)

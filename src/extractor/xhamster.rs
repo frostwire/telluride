@@ -1,10 +1,53 @@
-//! xHamster (`xhamster.com` and its mirrors), ported from yt-dlp's
-//! `xhamster.py`: the page's `window.initials` JSON lists the sources, whose
-//! URLs the site obfuscates with a small seeded byte stream (`ByteGenerator`
-//! below, algorithms 1 to 7), plus the `xembed.php` embed pages.
+//! xHamster videos (`xhamster.com` and its mirrors) and `xembed.php` embeds.
 //!
-//! Not ported: the pre-`initials` page layout (no mirror serves it any more)
-//! and user/creator listings.
+//! Ported from yt-dlp's `xhamster.py` (`XHamsterIE`, `XHamsterEmbedIE`; see
+//! `docs/PORTED.tsv`). Not ported: the pre-`initials` page layout (no mirror
+//! serves it any more), user/creator listings and `age_limit`.
+//!
+//! # URLs handled
+//!
+//! On `xhamster.com`, `.one`, `.desi`, `xhamsterNN.com/.desi`, `xhms.pro`,
+//! `xhday.com`, `xhvid.com` (any subdomain, `www.` and `m.` included):
+//!
+//! - `/videos/SLUG-ID` and `/movies/ID/SLUG.html`: a video;
+//! - `/xembed.php?video=NUMERIC_ID`: an embed page, which names the real
+//!   video URL and is handed to the registry.
+//!
+//! # How extraction works
+//!
+//! 1. The desktop page is fetched (`m.` hosts serve a worse page, so the
+//!    prefix is dropped). A `videoClosed` notice becomes the error.
+//! 2. The page's `window.initials` JSON carries `videoModel` (title,
+//!    description, author, `created`, duration, views, thumbnail) and the
+//!    sources: `videoModel.sources` (plain MP4/HLS by kind and quality; the
+//!    `download` group is skipped, as yt-dlp does, since its link takes a
+//!    while to generate) and `xplayerSettings.sources` (`hls` and `standard`).
+//! 3. The URLs in `xplayerSettings` are obfuscated: the value is either a hex
+//!    ciphertext or a URL whose first path segment is one
+//!    ([`decipher_format_url`]). Byte 0 selects one of seven algorithms of a
+//!    seeded byte generator, bytes 1 to 4 are the little-endian seed, and the
+//!    rest is XORed with the generated stream. The algorithms were
+//!    cross-checked against yt-dlp with `tools/gen_xhamster_fixture.py`.
+//! 4. HLS playlists are fetched in parallel and expanded into renditions;
+//!    formats are sorted by `res`, `proto:m3u8`, `tbr` and every direct format
+//!    records the page URL as `Referer`.
+//!
+//! The plain MP4 links answer 403 "Wrong key" to non-browser clients (yt-dlp
+//! skips them with `_check_formats`): they are listed and the core's central
+//! probe (`probe::check_info`) drops the dead ones.
+//!
+//! # What you get
+//!
+//! Title, description, `upload_date`, `uploader`, thumbnail, `duration`,
+//! `view_count` and the formats above.
+//!
+//! # Failures
+//!
+//! The site's own closed-video text, `Unable to extract initials` and
+//! `Unable to extract videoModel` (page layout changed: look at
+//! `window.initials` first; the cipher algorithms live in `ByteGenerator`),
+//! `Unable to extract title`, `Unable to extract the xhamster url` for an
+//! embed that names no video, and `No video formats found`.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -16,20 +59,24 @@ use crate::scrape::{
 };
 use crate::url::Url;
 
-/// `https://xhamster.com/videos/slug-ID`, `/movies/ID/slug.html`, `/xembed.php?video=ID`.
+/// The xHamster extractor. See the [module documentation](self).
 pub struct XHamster;
 
-/// Registered automatically by `build.rs`.
+/// The instance `build.rs` registers into the extractor registry.
 pub static EXTRACTOR: XHamster = XHamster;
 
+/// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "XHamster";
+/// A ciphertext: twelve or more hex digits.
 const HEX: &str = r"[0-9a-fA-F]{12,}";
 
+/// What an xHamster URL names.
 enum Target {
     Video(String),
     Embed(String),
 }
 
+/// Whether `host` is xHamster or one of its known mirrors.
 fn host_ok(host: &str) -> bool {
     crate::re!(
         r"^(?:[^/?#]+\.)?(?:xhamster\.(?:com|one|desi)|xhms\.pro|xhamster\d+\.(?:com|desi)|xhday\.com|xhvid\.com)$"
@@ -37,6 +84,7 @@ fn host_ok(host: &str) -> bool {
     .is_match(host)
 }
 
+/// Classifies `url` as a video page or an `xembed.php` embed; `None` for other URLs.
 fn target(url: &Url) -> Option<Target> {
     if !matches!(url.scheme.as_str(), "http" | "https") || !host_ok(&url.host) {
         return None;
@@ -55,6 +103,8 @@ fn target(url: &Url) -> Option<Target> {
 }
 
 /// The seeded byte stream the site XORs onto the hex-encoded part of a URL.
+/// Seven small PRNG algorithms, selected by the first byte of the ciphertext;
+/// arithmetic wraps at 32 bits exactly as the site's JavaScript does.
 struct ByteGenerator {
     algo: u8,
     state: i32,
@@ -131,6 +181,7 @@ impl ByteGenerator {
     }
 }
 
+/// Hex string to bytes; `None` for odd length or a non-hex digit.
 fn from_hex(hex: &str) -> Option<Vec<u8>> {
     if hex.len() % 2 != 0 {
         return None;
@@ -152,7 +203,23 @@ fn decipher_hex(hex: &str) -> Option<String> {
 }
 
 /// yt-dlp's `_decipher_format_url`: the value is either the hex ciphertext
-/// itself or a URL whose first path segment is the ciphertext.
+/// itself or a URL whose first path segment is the ciphertext. Returns the
+/// plain text (or the URL with the deciphered path), or `None` when the value
+/// is neither shape, the algorithm byte is unknown or the data is too short.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::xhamster::decipher_format_url;
+///
+/// // Algorithm 1, seed 0, plaintext "hello".
+/// assert_eq!(decipher_format_url("0100000000375785586c").as_deref(), Some("hello"));
+/// assert_eq!(
+///     decipher_format_url("https://cdn.example/0100000000375785586c/seg,1.mp4").as_deref(),
+///     Some("https://cdn.example/hello/seg,1.mp4")
+/// );
+/// assert_eq!(decipher_format_url("not a ciphertext"), None);
+/// ```
 pub fn decipher_format_url(value: &str) -> Option<String> {
     let full_hex = crate::re!(&format!("^{HEX}$"));
     if full_hex.is_match(value) {
@@ -166,12 +233,14 @@ pub fn decipher_format_url(value: &str) -> Option<String> {
     Some(url.to_string())
 }
 
+/// Leading number of a quality label such as `720p`.
 fn height_of(quality: &str) -> Option<u32> {
     crate::re!(r"^(\d+)[pP]")
         .captures(quality)
         .and_then(|c| c[1].parse().ok())
 }
 
+/// Records the page as `Referer`, which the CDN checks.
 fn referer(fmt: &mut Format, referer: &str) {
     fmt.http_headers
         .insert("Referer".to_string(), referer.to_string());
@@ -190,6 +259,8 @@ fn fixup_codec(fmt: &mut Format) {
     }
 }
 
+/// Every source of `window.initials`: plain MP4/HLS, deciphered `xplayerSettings` URLs,
+/// expanded HLS playlists (fetched in parallel), deduplicated by URL.
 fn formats_of(ctx: &Context<'_>, initials: &serde_json::Value, page_url: &str) -> Vec<Format> {
     let mut formats: Vec<Format> = Vec::new();
     let mut seen: Vec<String> = Vec::new();

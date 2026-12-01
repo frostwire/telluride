@@ -1,4 +1,4 @@
-build 49 - UNRELEASED
+build 49 - dec/01/2026
  - Telluride is rewritten in Rust: one native program of about 4 MB instead of 17 MB, no Python, no yt-dlp at runtime, certificates checked by default; the extractors are ports of yt-dlp's, with their upstream commit recorded in docs/PORTED.tsv
  - understands Facebook, Instagram, Threads, X, TikTok, Reddit (v.redd.it), Twitch, Bluesky, Pinterest, Rumble, Rutube, OK.ru, Bandcamp, Mixcloud, Audius, BandLab, PeerTube instances and many more, with a generic fallback for any page that has a plain media link, og:video or a video element
  - downloads HLS and DASH streams itself (progress, resume, merge with ffmpeg) and tests the direct links it finds, offering only those the site answers

@@ -68,10 +68,16 @@ class SelectionTest(unittest.TestCase):
         direct = fmt(format_id="mp4", vcodec="avc1", acodec="mp4a", height=360, width=640)
         self.assertEqual(hc.select_results({"formats": [hi, direct]})[0]["kind"], "video")
 
-    def test_audio_only_hls_is_not_offered(self):
-        # SoundCloud: every format is HLS audio, so FrostWire shows nothing
-        a = fmt(url="https://c/a.m3u8", protocol="m3u8_native", ext="m4a", vcodec="none", acodec="mp4a.40.2")
-        self.assertEqual(hc.select_results({"formats": [a]}), [])
+    def test_audio_only_hls_is_a_telluride_audio_download(self):
+        # SoundCloud: every format is HLS audio; FrostWire has Telluride download the page (the later,
+        # better rendition wins)
+        a = fmt(format_id="lo", url="https://c/lo.m3u8", protocol="m3u8_native", ext="m4a", vcodec="none", acodec="mp4a.40.2")
+        b = fmt(format_id="hi", url="https://c/hi.m3u8", protocol="m3u8_native", ext="m4a", vcodec="none", acodec="mp4a.40.2")
+        r = hc.select_results({"formats": [a, b]})
+        self.assertEqual([x["kind"] for x in r], ["telluride-audio"])
+        self.assertEqual(r[0]["format_id"], "hi")
+        self.assertEqual(r[0]["probes"][0][0], "hls")
+        self.assertEqual(hc.select_results({"formats": [a, b]}, False), [])
 
     def test_small_formats_are_skipped_when_there_are_several(self):
         small = fmt(format_id="s", vcodec="avc1", acodec="mp4a", height=144, width=256)

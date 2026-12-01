@@ -149,7 +149,7 @@ def select_results(info, telluride_downloads=True):
     """
     raw_formats = info.get("formats") or []
     count = len(raw_formats)
-    best_video = best_audio = best_m4a = best_webm = best_hls = None
+    best_video = best_audio = best_m4a = best_webm = best_hls = best_hls_audio = None
     for raw in raw_formats:
         f = _norm(raw)
         if f is None:
@@ -162,6 +162,8 @@ def select_results(info, telluride_downloads=True):
                 and (best_hls is None or f["height"] >= best_hls["height"])
             ):
                 best_hls = f
+            elif telluride_downloads and f["vcodec"] == "none" and not no_codec(f["acodec"]):
+                best_hls_audio = f  # listed worst to best: the later one wins
             continue
         if f["ext"] == "mhtml":
             continue
@@ -206,6 +208,17 @@ def select_results(info, telluride_downloads=True):
                 "height": best_hls["height"],
                 "format_id": best_hls["format_id"],
                 "probes": [("hls", best_hls["url"], best_hls["headers"])],
+            }
+        ]
+    # SoundCloud and the like: audio that only exists as HLS segments; Telluride downloads the page
+    if best_video is None and best_audio is None and best_hls_audio is not None:
+        return [
+            {
+                "kind": "telluride-audio",
+                "url": None,
+                "height": 0,
+                "format_id": best_hls_audio["format_id"],
+                "probes": [("hls", best_hls_audio["url"], best_hls_audio["headers"])],
             }
         ]
     results = []

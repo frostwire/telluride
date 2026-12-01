@@ -13,6 +13,8 @@ build 49 - dec/01/2026
  - fix:a download size just under a unit boundary (for example 1 EiB minus a few KiB) is shown in the smaller unit, so FrostWire's progress parser always understands the line (found by the nightly fuzz run)
  - update:releases are one command on the maintainer's Mac (tools/release.sh N --go): CI only builds, then the script downloads, signs and notarizes the macOS binaries, signs the Windows one with the DigiCert token, publishes the GitHub release with a blog post draft and points frostwire.com at it; phased and restartable
  - update:README explains step by step how to use the library in an Android app and from a desktop Java program (the command line program is recommended there); tools/build_jni.sh and a manual workflow build the JNI library for desktop JVMs on every OS, without shipping it with releases
+ - fix:a video the site has deleted is reported as deleted instead of "Unable to extract hash"
+ - update:the extractor health report names no media URLs, and its model of FrostWire now includes SoundCloud tracks that only exist as HLS audio
 
 build 48 - oct/28/2026
  - yt-dlp 2026.8.19 -> 2026.10.26

@@ -4,8 +4,7 @@
 
 mod common;
 use aes::Aes128;
-use cbc::cipher::generic_array::GenericArray;
-use cbc::cipher::{BlockEncryptMut, KeyIvInit};
+use cbc::cipher::{Block, BlockModeEncrypt, KeyIvInit};
 use common::loopback::{pattern, serve_bytes, serve_dir, Handler, Reply, Server};
 use common::{fixture, MockFetcher};
 use regex::Regex;
@@ -213,7 +212,7 @@ fn encrypt(plain: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Vec<u8> {
     data.extend(std::iter::repeat_n(pad as u8, pad));
     let mut enc = cbc::Encryptor::<Aes128>::new(key.into(), iv.into());
     for chunk in data.chunks_exact_mut(16) {
-        enc.encrypt_block_mut(GenericArray::from_mut_slice(chunk));
+        enc.encrypt_block(<&mut Block<Aes128>>::try_from(chunk).unwrap());
     }
     data
 }

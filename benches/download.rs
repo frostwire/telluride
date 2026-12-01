@@ -7,7 +7,7 @@
 //! downloader's bookkeeping. Disk noise dominates run to run: compare medians
 //! of repeated runs. Run: `cargo bench --bench download`.
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::sync::Arc;
@@ -72,7 +72,7 @@ fn bench_copy(c: &mut Criterion) {
             let mut f = std::fs::File::create(&part).unwrap();
             let n = std::io::copy(&mut src, &mut f).unwrap();
             std::fs::rename(&part, &dest).unwrap();
-            black_box(n)
+            std::hint::black_box(n)
         })
     });
 
@@ -94,7 +94,7 @@ fn bench_copy(c: &mut Criterion) {
                 chunk_size: None,
                 dest: &dest,
             };
-            black_box(download_file(&fetcher, &job, &cfg, &mut rep).unwrap())
+            std::hint::black_box(download_file(&fetcher, &job, &cfg, &mut rep).unwrap())
         })
     });
     g.finish();
@@ -114,7 +114,7 @@ fn bench_accounting(c: &mut Criterion) {
                 data: Arc::clone(&data),
                 pos: 0,
             };
-            black_box(std::io::copy(&mut src, &mut std::io::sink()).unwrap())
+            std::hint::black_box(std::io::copy(&mut src, &mut std::io::sink()).unwrap())
         })
     });
     g.bench_function("loop_64k_with_progress", |b| {
@@ -137,7 +137,7 @@ fn bench_accounting(c: &mut Criterion) {
                 got += n as u64;
                 rep.update(got, Some(BODY_LEN as u64), None);
             }
-            black_box(got)
+            std::hint::black_box(got)
         })
     });
     g.finish();

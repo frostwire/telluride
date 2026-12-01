@@ -2,7 +2,7 @@
 
 //! Parser benchmarks. Run: `cargo bench 2>&1 | tee bench.txt`
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use telluride::formats::codecs::parse_codecs;
 use telluride::formats::m3u8::{parse_master, parse_media, M3u8Options};
 use telluride::formats::mpd::{parse_mpd, MpdOptions};
@@ -13,8 +13,9 @@ use telluride::url::Url;
 fn bench_url(c: &mut Criterion) {
     c.bench_function("url_parse_join", |b| {
         b.iter(|| {
-            let base = Url::parse(black_box("https://example.com/a/b/c.html?x=1#f")).unwrap();
-            black_box(base.join("../d/e.mp4?y=2").unwrap())
+            let base =
+                Url::parse(std::hint::black_box("https://example.com/a/b/c.html?x=1#f")).unwrap();
+            std::hint::black_box(base.join("../d/e.mp4?y=2").unwrap())
         })
     });
 }
@@ -104,12 +105,19 @@ fn bench_m3u8(c: &mut Criterion) {
     let mut g = c.benchmark_group("m3u8");
     g.throughput(Throughput::Bytes(master.len() as u64));
     g.bench_function("master_200_variants", |b| {
-        b.iter(|| parse_master(black_box(&master), &base, &M3u8Options::default()).unwrap())
+        b.iter(|| {
+            parse_master(
+                std::hint::black_box(&master),
+                &base,
+                &M3u8Options::default(),
+            )
+            .unwrap()
+        })
     });
     let media = big_media(10_000);
     g.throughput(Throughput::Bytes(media.len() as u64));
     g.bench_function("media_10k_segments", |b| {
-        b.iter(|| parse_media(black_box(&media), &base).unwrap())
+        b.iter(|| parse_media(std::hint::black_box(&media), &base).unwrap())
     });
     g.finish();
 }
@@ -120,7 +128,7 @@ fn bench_mpd(c: &mut Criterion) {
     let mut g = c.benchmark_group("mpd");
     g.throughput(Throughput::Bytes(mpd.len() as u64));
     g.bench_function("1000_segments_6_representations", |b| {
-        b.iter(|| parse_mpd(black_box(&mpd), &base, &MpdOptions::default()).unwrap())
+        b.iter(|| parse_mpd(std::hint::black_box(&mpd), &base, &MpdOptions::default()).unwrap())
     });
     g.finish();
 }
@@ -128,12 +136,16 @@ fn bench_mpd(c: &mut Criterion) {
 fn bench_formats(c: &mut Criterion) {
     let mut g = c.benchmark_group("formats");
     g.bench_function("parse_codecs", |b| {
-        b.iter(|| parse_codecs(black_box("avc1.640028, mp4a.40.2, hvc1.2.4.L123.B0")))
+        b.iter(|| {
+            parse_codecs(std::hint::black_box(
+                "avc1.640028, mp4a.40.2, hvc1.2.4.L123.B0",
+            ))
+        })
     });
     let formats = many_formats(200);
     g.bench_function("sort_200_formats", |b| {
         b.iter(|| {
-            let mut v = black_box(formats.clone());
+            let mut v = std::hint::black_box(formats.clone());
             sort_formats(&mut v);
             v
         })
@@ -145,7 +157,7 @@ fn bench_formats(c: &mut Criterion) {
     .unwrap();
     g.bench_function("sort_200_formats_youtube_spec", |b| {
         b.iter(|| {
-            let mut v = black_box(formats.clone());
+            let mut v = std::hint::black_box(formats.clone());
             telluride::formats::sort::sort_by_preference(&mut v, &spec);
             v
         })

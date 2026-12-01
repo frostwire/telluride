@@ -50,8 +50,7 @@ use crate::error::{Error, Result};
 use crate::formats::ByteRange;
 use crate::http::{Fetcher, Request};
 use aes::Aes128;
-use cbc::cipher::generic_array::GenericArray;
-use cbc::cipher::{BlockDecryptMut, KeyIvInit};
+use cbc::cipher::{Block, BlockModeDecrypt, KeyIvInit};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -144,7 +143,8 @@ pub fn decrypt_aes128_cbc(mut data: Vec<u8>, key: &[u8; 16], iv: &[u8; 16]) -> R
     }
     let mut dec = cbc::Decryptor::<Aes128>::new(key.into(), iv.into());
     for chunk in data.chunks_exact_mut(16) {
-        dec.decrypt_block_mut(GenericArray::from_mut_slice(chunk));
+        let block = <&mut Block<Aes128>>::try_from(chunk).map_err(|_| bad())?;
+        dec.decrypt_block(block);
     }
     unpad(&mut data).ok_or_else(bad)?;
     Ok(data)

@@ -104,6 +104,16 @@ class SyncToolTest(unittest.TestCase):
         data = json.loads(self.run_tool("--format", "json").stdout)
         self.assertTrue(data["extractors"][0]["deleted_upstream"])
 
+    def test_a_descriptive_file_column_is_read_for_its_paths_and_a_row_without_one_is_skipped(self):
+        with open(self.ledger, "a") as f:
+            f.write(f"vimeo2\tyt_dlp/extractor/vimeo.py (formats) + yt_dlp/extractor/other.py\t{self.c0}\t2026-01-01\t\n")
+            f.write(f"ours\t(none: yt-dlp has no such extractor)\t{self.c0}\t2026-01-01\t\n")
+        data = json.loads(self.run_tool("--format", "json").stdout)
+        by = {e["module"]: e for e in data["extractors"]}
+        self.assertEqual(by["vimeo2"]["files"], ["yt_dlp/extractor/vimeo.py", "yt_dlp/extractor/other.py"])
+        self.assertFalse(by["vimeo2"]["deleted_upstream"])
+        self.assertNotIn("ours", by)
+
     def test_new_extractors_since_baseline(self):
         with open(os.path.join(self.tmp.name, "BASE"), "w") as f:
             f.write(self.c0 + "\n")

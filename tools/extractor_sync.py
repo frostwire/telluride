@@ -19,6 +19,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -70,6 +71,9 @@ def commits_since(ytdlp, base, paths, head="origin/master"):
     return result
 
 
+YTDLP_FILE_RE = re.compile(r"yt_dlp/[A-Za-z0-9_/]+\.py")
+
+
 def drift(ytdlp):
     _, rows = read_ledger()
     report = []
@@ -78,7 +82,11 @@ def drift(ytdlp):
         path = r.get("yt_dlp_file", "").strip()
         if not base or not path:
             continue
-        files = [p.strip() for p in path.split(",")]
+        # the column may describe the code ("_utils.py (sanitize_filename) + YoutubeDL.py"): only the
+        # file paths matter; a row with none (an extractor yt-dlp does not have) has nothing to compare
+        files = YTDLP_FILE_RE.findall(path)
+        if not files:
+            continue
         try:
             changes = commits_since(ytdlp, base, files)
             missing = False
@@ -90,10 +98,14 @@ def drift(ytdlp):
             "changes": changes, "deleted_upstream": not exists, "error": missing,
         })
     shared = {}
-    bases = [r["yt_dlp_commit"] for r in rows if r.get("yt_dlp_commit")]
-    if bases:
-        oldest = min(bases, key=lambda c: git(ytdlp, "log", "-1", "--format=%ct", c).strip())
-        shared = commits_since(ytdlp, oldest, SHARED)
+    # helpers are reviewed against the baseline (the last commit fully reviewed); without one, the
+    # oldest ledger row stands in
+    start = open(BASELINE, encoding="utf-8").read().strip() if os.path.exists(BASELINE) else ""
+    if not start:
+        bases = [r["yt_dlp_commit"] for r in rows if r.get("yt_dlp_commit")]
+        start = min(bases, key=lambda c: git(ytdlp, "log", "-1", "--format=%ct", c).strip()) if bases else ""
+    if start:
+        shared = commits_since(ytdlp, start, SHARED)
     return report, shared
 
 

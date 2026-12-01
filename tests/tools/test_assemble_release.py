@@ -40,7 +40,7 @@ class AssembleTest(unittest.TestCase):
         put(self.art, "signed-telluride.exe", "telluride.exe", b"signed")
         self.assertEqual(ar.assemble(self.art, self.out, ["telluride.exe"]), [])
         self.assertEqual((self.out / "telluride.exe").read_bytes(), b"signed")
-        self.assertIn("telluride.exe: signed in CI", (self.out / "release-notes.md").read_text())
+        self.assertIn("telluride.exe: signed", (self.out / "release-notes.md").read_text())
 
     def test_require_signed_fails_without_signed_copy(self):
         problems = ar.assemble(self.art, self.out, ["telluride_macos.arm64"])

@@ -15,3 +15,6 @@ fuzz/coverage/
 *.profraw
 bench.txt
 fuzz/corpus/
+
+# release.sh state, downloads and signed files
+.release/

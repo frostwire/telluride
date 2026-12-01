@@ -65,7 +65,7 @@ def assemble(artifacts: Path, out: Path, require_signed):
     lines = ["Signing state of this draft:", ""]
     for name in SIGNABLE:
         if name in state:
-            lines.append(f"- {name}: {'signed in CI' if state[name] else 'UNSIGNED (sign before publishing)'}")
+            lines.append(f"- {name}: {'signed' if state[name] else 'UNSIGNED (sign before publishing)'}")
     (out / "release-notes.md").write_text("\n".join(lines) + "\n")
     return problems
 

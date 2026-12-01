@@ -23,15 +23,26 @@ class ReleaseScriptTest(unittest.TestCase):
         self.assertIn("unknown command", r.stderr)
 
     def test_commands_need_a_build_number(self):
-        for cmd in ("start", "watch", "sign-windows", "verify", "publish", "crates"):
+        for cmd in ("status", "crates"):
             r = run(cmd)
             self.assertNotEqual(r.returncode, 0, cmd)
             self.assertIn("build number", r.stderr, cmd)
 
     def test_rejects_unknown_argument(self):
-        r = run("start", "49", "--force")
+        r = run("49", "--force")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("unknown argument", r.stderr)
+
+    def test_a_build_number_alone_is_a_dry_run(self):
+        r = run("9999")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("dry run", r.stdout)
+        self.assertIn("website", r.stdout)
+
+    def test_unknown_phase_is_rejected(self):
+        r = run("9999", "--go", "--from", "frobnicate")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("unknown phase", r.stderr)
 
 
 if __name__ == "__main__":

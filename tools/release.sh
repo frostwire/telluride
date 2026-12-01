@@ -1,182 +1,352 @@
 #!/usr/bin/env bash
-# One entry point for a Telluride release. Nothing here runs without the maintainer's explicit
-# --go: every command that changes something outside this checkout is a dry run until then.
+# One-step release of Telluride, run on the maintainer's Mac (the same model as FrostWire's ./release):
+# CI builds, this machine signs, one GitHub release is published, frostwire.com points to it.
 #
-#   tools/release.sh preflight
-#   tools/release.sh start N [--go]        check build N is ready, then tag telluride-build-N and push
-#                                          the tag (the push is what starts CI: all binaries, macOS
-#                                          signing when its secrets exist, one DRAFT release)
-#   tools/release.sh watch N               follow the CI run of the tag
-#   tools/release.sh sign-windows N [--go] download telluride.exe from the draft, sign it with the
-#                                          DigiCert token (plug it in), upload it back (--clobber)
-#   tools/release.sh verify N              check every asset of the draft; exit 1 on any failure
-#   tools/release.sh publish N [--go]      publish the draft (refuses unless verify passes)
-#   tools/release.sh bump                  FrostWire submodule bump (tools/bump_frostwire.sh)
-#   tools/release.sh crates N [--go]       cargo publish telluride-rs (needs CARGO_REGISTRY_TOKEN)
+#   tools/release.sh N                 show the plan and the state of every phase (changes nothing)
+#   tools/release.sh N --go            run every phase that is not done yet, in order, up to publish and the website
+#   tools/release.sh N --go --from P   run again from phase P (its state and the later ones are forgotten)
+#   tools/release.sh N --go --only P   run just phase P
+#   tools/release.sh status N          the state of every phase
+#   tools/release.sh preflight         check this machine (gh, signing identity, token, notary profile, website checkout)
+#   tools/release.sh bump [...]        move FrostWire's telluride submodule (tools/bump_frostwire.sh)
+#   tools/release.sh crates N [--go]   cargo publish telluride-rs (needs CARGO_REGISTRY_TOKEN; never part of the one step)
 #
-# Windows signing reuses frostwire-tools (jsign + the SafeNet PKCS#11 library through
-# windows/clean-installer-jdk/release.py --sign). $FROSTWIRE_TOOLS_DIR, default
-# ~/workspace/frostwire-tools. The token password never goes through this script: release.py
-# reads it from its own place ($FW_TOKEN_PASSWORD or its password file).
+# Phases, in order (each one is idempotent and recorded in .release/N/done, so a failure or Ctrl-C
+# is recovered by running the same command again; --from re-does a phase):
+#   preflight     the machine and the repository are ready
+#   tag           tag telluride-build-N at HEAD and push it (pushing the tag starts the CI build)
+#   build         wait for the CI run (a failed or cancelled run is re-run with `gh run rerun --failed`)
+#   download      download the unsigned binaries of that run into .release/N/artifacts
+#   sign-macos    codesign (Developer ID, hardened runtime, timestamp) + notarize both macOS binaries
+#   sign-windows  sign telluride.exe with the DigiCert token through frostwire-tools (plug the token in)
+#   assemble      checksums, release notes and a blog post draft (.release/N/blog-post.md)
+#   draft         create (or update) the DRAFT GitHub release with the signed files
+#   verify        checksums, codesign, Authenticode, smoke test of the draft's files
+#   publish       publish the draft as the latest release
+#   website       point frostwire.com at the build ($TELLURIDE_BUILD in frostwire-cloud), push, deploy to virginia1
+#
+# Nothing outside this checkout changes without --go. The signing secrets never touch this repository or GitHub:
+# macOS uses the Developer ID in the login keychain and the notarytool credentials of frostwire-tools
+# (notarytool-auth.sh); Windows uses frostwire-tools' release.py (jsign + the SafeNet token, whose
+# password it reads itself). $FROSTWIRE_TOOLS_DIR, default ~/workspace/frostwire-tools.
+# $FROSTWIRE_CLOUD_DIR (default ~/workspace/frostwire-cloud) is the website checkout, $WEBSITE_HOST
+# (default ubuntu@virginia1) the server.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+ROOT="$PWD"
 REPO="${TELLURIDE_REPO:-frostwire/telluride}"
 TOOLS_DIR="${FROSTWIRE_TOOLS_DIR:-$HOME/workspace/frostwire-tools}"
 SIGNER="$TOOLS_DIR/installer_builders/windows/clean-installer-jdk/release.py"
+NOTARY_AUTH="$TOOLS_DIR/installer_builders/macosx/frostwire-dmg-jre/notarytool-auth.sh"
+CLOUD_DIR="${FROSTWIRE_CLOUD_DIR:-$HOME/workspace/frostwire-cloud}"
+WEBSITE_HOST="${WEBSITE_HOST:-ubuntu@virginia1}"
+WEBSITE_CHECKOUT="${WEBSITE_CHECKOUT:-/mnt/ebs/frostwire-files/frostwire-cloud}"
+IDENTITY="${APP_SIGN_IDENTITY:-Developer ID Application: FrostWire, LLC (KET68JTS3L)}"
 ASSETS=(telluride_linux.x86_64 telluride_linux.arm64 telluride_macos.arm64 telluride_macos.x86_64 telluride.exe libtelluride-android.zip SHA256SUMS.txt)
+PHASES=(preflight tag build download sign-macos sign-windows assemble draft verify publish website)
 
 die() { echo "release: $*" >&2; exit 1; }
 say() { echo "release: $*"; }
-
-usage() { sed -n '2,20p' "$0"; }
-
-parse() { # sets BUILD and GO from "N [--go]"
-  BUILD=""; GO=0
-  for a in "$@"; do
-    case "$a" in
-      --go) GO=1 ;;
-      [0-9]*) BUILD="$a" ;;
-      *) die "unknown argument $a" ;;
-    esac
-  done
-}
-need_build() { [[ "$BUILD" =~ ^[0-9]+$ ]] || die "pass the build number, e.g. $1 49"; TAG="telluride-build-$BUILD"; }
+usage() { sed -n '2,36p' "$0"; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 is not installed"; }
-
 cargo_major() { sed -n 's/^version = "\([0-9]*\)\..*/\1/p' Cargo.toml | head -1; }
 
-cmd_preflight() {
-  need gh; need git; need python3
-  gh auth status >/dev/null 2>&1 || die "gh is not logged in (gh auth login)"
-  say "gh ok; crate major version is $(cargo_major)"
-  [ -f "$SIGNER" ] && say "Windows signer found ($SIGNER)" || say "WARNING: $SIGNER missing: Windows signing impossible from this machine"
-  if [ -f "$SIGNER" ] && command -v python3 >/dev/null; then
-    python3 "$SIGNER" --check-token >/dev/null 2>&1 && say "DigiCert token reachable" || say "WARNING: token not reachable (plug it in, or no jsign/SafeNet client)"
-  fi
-  if [ "$(uname)" = Darwin ]; then
-    security find-identity -v -p codesigning 2>/dev/null | grep -q KET68JTS3L \
-      && say "Developer ID identity present locally (fallback macOS signing with ./sign.sh)" \
-      || say "no local Developer ID identity: macOS signing must happen in CI (secrets)"
-  fi
-  say "repo secrets set: $(gh secret list --repo "$REPO" 2>/dev/null | awk '{print $1}' | tr '\n' ' ')"
-  say "repo variables set: $(gh variable list --repo "$REPO" 2>/dev/null | awk '{print $1}' | tr '\n' ' ')"
+parse() { # sets BUILD GO FROM ONLY from "N [--go] [--from P] [--only P]"
+  BUILD=""; GO=0; FROM=""; ONLY=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --go) GO=1 ;;
+      --from) FROM="${2:-}"; shift ;;
+      --only) ONLY="${2:-}"; shift ;;
+      [0-9]*) BUILD="$1" ;;
+      *) die "unknown argument $1" ;;
+    esac
+    shift
+  done
+}
+need_build() { [[ "$BUILD" =~ ^[0-9]+$ ]] || die "pass the build number, e.g. $1 49"; TAG="telluride-build-$BUILD"; W="$ROOT/.release/$BUILD"; mkdir -p "$W"; touch "$W/done"; }
+valid_phase() { local p; for p in "${PHASES[@]}"; do [ "$p" = "$1" ] && return 0; done; return 1; }
+
+is_done() { grep -qx "$1" "$W/done"; }
+mark_done() { is_done "$1" || echo "$1" >> "$W/done"; }
+forget_from() { # forget phase $1 and everything after it
+  local p seen=0 keep=()
+  for p in "${PHASES[@]}"; do [ "$p" = "$1" ] && seen=1; [ "$seen" = 0 ] && keep+=("$p"); done
+  : > "$W/done.new"
+  for p in ${keep[@]+"${keep[@]}"}; do is_done "$p" && echo "$p" >> "$W/done.new"; done
+  mv "$W/done.new" "$W/done"
 }
 
-cmd_start() {
-  parse "$@"; need_build "start"
+# ---------------------------------------------------------------- helpers
+
+run_id() { gh run list --repo "$REPO" --workflow rs-release.yml --branch "$TAG" --limit 1 --json databaseId --jq '.[0].databaseId'; }
+release_state() { gh release view "$TAG" --repo "$REPO" --json isDraft --jq 'if .isDraft then "draft" else "published" end' 2>/dev/null || echo none; }
+signer_ok() { [ -f "$SIGNER" ] || die "$SIGNER not found (set FROSTWIRE_TOOLS_DIR)"; }
+
+# The changelog entry of build N: its bullets without the "update:/fix:" prefixes.
+changelog_bullets() {
+  python3 - "$BUILD" <<'PY'
+import re, sys
+build = sys.argv[1]
+out, on = [], False
+for line in open("changelog.txt", encoding="utf-8"):
+    if re.match(rf"^build {build} - ", line):
+        on = True
+        continue
+    if on and (not line.strip() or line.startswith("build ")):
+        break
+    if on:
+        text = re.sub(r"^\s*-\s*", "", line.rstrip())
+        text = re.sub(r"^(update|fix|new)\s*:\s*", "", text)
+        out.append("- " + text[:1].upper() + text[1:])
+print("\n".join(out))
+PY
+}
+
+# ---------------------------------------------------------------- phases
+
+phase_preflight() {
+  need gh; need git; need python3; need curl; need ssh
+  gh auth status >/dev/null 2>&1 || die "gh is not logged in (gh auth login)"
   [ "$(git rev-parse --abbrev-ref HEAD)" = master ] || die "not on master"
   [ -z "$(git status --porcelain --untracked-files=no)" ] || die "tracked files have uncommitted changes"
   [ "$(cargo_major)" = "$BUILD" ] || die "Cargo.toml major version $(cargo_major) != build $BUILD"
-  grep -q "^build $BUILD " changelog.txt || die "changelog.txt has no 'build $BUILD' entry"
+  grep -q "^build $BUILD - [a-z]*/[0-9]*/[0-9]*" changelog.txt || die "changelog.txt has no dated 'build $BUILD - mon/dd/yyyy' entry"
   git fetch -q origin master
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || die "HEAD is not origin/master: push (or pull) first"
-  git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && die "tag $TAG already exists locally"
-  git ls-remote --exit-code --tags origin "$TAG" >/dev/null 2>&1 && die "tag $TAG already exists on origin"
-  say "ready: tag $TAG at $(git rev-parse --short HEAD); pushing it starts the CI build + draft release"
-  [ "$GO" = 1 ] || { say "dry run (add --go with the maintainer's OK)"; return 0; }
+  [ "$(uname)" = Darwin ] || die "signing needs a Mac"
+  security find-identity -v -p codesigning 2>/dev/null | grep -q "$IDENTITY" || die "Developer ID identity not in the keychain: $IDENTITY"
+  [ -f "$NOTARY_AUTH" ] || die "$NOTARY_AUTH not found (frostwire-tools): macOS notarization has no credentials"
+  signer_ok
+  if python3 "$SIGNER" --check-token >/dev/null 2>&1; then say "DigiCert token reachable"; else say "WARNING: the DigiCert token is not reachable: plug it in before the sign-windows phase"; fi
+  [ -d "$CLOUD_DIR/.git" ] || die "website checkout $CLOUD_DIR missing (FROSTWIRE_CLOUD_DIR)"
+  [ -z "$(git -C "$CLOUD_DIR" status --porcelain --untracked-files=no)" ] || die "tracked files in $CLOUD_DIR have uncommitted changes"
+  say "preflight ok: build $BUILD at $(git rev-parse --short HEAD)"
+}
+
+phase_tag() {
+  if git ls-remote --exit-code --tags origin "$TAG" >/dev/null 2>&1; then
+    git fetch -q origin "refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null || true
+    # A tag from an earlier attempt is fine while nothing the binaries are built from has changed since.
+    git diff --quiet "$TAG" HEAD -- src Cargo.toml Cargo.lock build.rs jni/src jni/Cargo.toml jni/Cargo.lock \
+      || die "tag $TAG exists and the sources changed since it: it must not be moved (new build number, or ask the maintainer)"
+    say "tag $TAG already on origin, sources unchanged since it: reusing it"
+    return 0
+  fi
+  git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && git tag -d "$TAG" >/dev/null
   git tag -a "$TAG" -m "Telluride build $BUILD"
   git push origin "$TAG"
-  say "tag pushed. Next: tools/release.sh watch $BUILD"
+  say "tag $TAG pushed: CI is building"
+  sleep 15
 }
 
-cmd_watch() {
-  parse "$@"; need_build "watch"
-  local id
-  id="$(gh run list --repo "$REPO" --workflow rs-release.yml --branch "$TAG" --limit 1 --json databaseId --jq '.[0].databaseId')"
-  [ -n "$id" ] || die "no run for $TAG yet"
-  gh run watch "$id" --repo "$REPO" --exit-status
-  say "CI finished. Draft: gh release view $TAG --repo $REPO"
+phase_build() {
+  local id="" status conclusion
+  for _ in 1 2 3 4 5 6; do id="$(run_id)"; [ -n "$id" ] && break; sleep 10; done
+  [ -n "$id" ] || die "no CI run for $TAG (gh workflow run rs-release.yml --ref $TAG)"
+  status="$(gh run view "$id" --repo "$REPO" --json status --jq .status)"
+  conclusion="$(gh run view "$id" --repo "$REPO" --json conclusion --jq .conclusion)"
+  if [ "$status" = completed ] && [ "$conclusion" != success ]; then
+    say "run $id ended as '$conclusion': re-running its failed jobs"
+    gh run rerun "$id" --repo "$REPO" --failed
+    sleep 10
+  fi
+  gh run watch "$id" --repo "$REPO" --exit-status --interval 20 >/dev/null \
+    || die "CI run $id failed: gh run view $id --repo $REPO --log-failed ; fix, then run this command again"
+  say "CI run $id succeeded"
 }
 
-draft_exists() { gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null; }
-
-cmd_sign_windows() {
-  parse "$@"; need_build "sign-windows"
-  [ "$(draft_exists)" = true ] || die "no DRAFT release $TAG on $REPO"
-  [ -f "$SIGNER" ] || die "$SIGNER not found (set FROSTWIRE_TOOLS_DIR)"
-  local work; work="$(mktemp -d)"
-  trap 'rm -rf "$work"' RETURN
-  gh release download "$TAG" --repo "$REPO" --pattern telluride.exe --dir "$work"
-  if python3 "$SIGNER" --is-signed "$work/telluride.exe"; then say "telluride.exe is already signed"; return 0; fi
-  say "HUMAN STEP: plug in the DigiCert token now (its PIN is read by frostwire-tools, not by this script)"
-  [ "$GO" = 1 ] || { say "dry run (add --go once the token is plugged in)"; return 0; }
-  python3 "$SIGNER" --sign "$work/telluride.exe"
-  python3 "$SIGNER" --is-signed "$work/telluride.exe" || die "signature missing after signing"
-  gh release upload "$TAG" "$work/telluride.exe" --repo "$REPO" --clobber
-  # SHA256SUMS.txt must describe the signed file.
-  gh release download "$TAG" --repo "$REPO" --pattern SHA256SUMS.txt --dir "$work"
-  local sum; sum="$(shasum -a 256 "$work/telluride.exe" | awk '{print $1}')"
-  grep -v ' telluride.exe$' "$work/SHA256SUMS.txt" > "$work/SUMS.new" || true
-  echo "$sum  telluride.exe" >> "$work/SUMS.new"
-  sort -k2 "$work/SUMS.new" > "$work/SHA256SUMS.txt"
-  gh release upload "$TAG" "$work/SHA256SUMS.txt" --repo "$REPO" --clobber
-  say "telluride.exe signed and uploaded; run: tools/release.sh verify $BUILD"
+phase_download() {
+  rm -rf "$W/artifacts"
+  gh run download "$(run_id)" --repo "$REPO" --dir "$W/artifacts"
+  local a
+  for a in telluride_linux.x86_64 telluride_linux.arm64 telluride_macos.arm64 telluride_macos.x86_64 telluride.exe; do
+    [ -s "$W/artifacts/$a/$a" ] || die "artifact $a is missing from the CI run"
+  done
+  # the Android artifact is named libtelluride-android and holds the zip
+  mkdir -p "$W/artifacts/libtelluride-android.zip"
+  cp "$W/artifacts/libtelluride-android/libtelluride-android.zip" "$W/artifacts/libtelluride-android.zip/libtelluride-android.zip"
+  say "downloaded the artifacts of run $(run_id)"
 }
 
-cmd_verify() {
-  parse "$@"; need_build "verify"
-  local work fail=0; work="$(mktemp -d)"
-  trap 'rm -rf "$work"' RETURN
+mac_signed() { codesign -dvv "$1" 2>&1 | grep -q "Authority=Developer ID Application: FrostWire, LLC" && codesign --verify --strict "$1" 2>/dev/null; }
+
+phase_sign_macos() {
+  # shellcheck disable=SC1090
+  source "$NOTARY_AUTH"   # defines NOTARY_AUTH_ARGS (a keychain profile); prints nothing
+  local arch f out
+  for arch in arm64 x86_64; do
+    f="telluride_macos.$arch"
+    out="$W/artifacts/signed-$f"
+    if [ -f "$out/$f" ] && mac_signed "$out/$f"; then say "$f already signed"; continue; fi
+    mkdir -p "$out"; cp "$W/artifacts/$f/$f" "$out/$f"; chmod +x "$out/$f"
+    codesign --force --timestamp --options runtime --entitlements Entitlements.plist -s "$IDENTITY" "$out/$f"
+    ditto -c -k --keepParent "$out/$f" "$W/notarize-$arch.zip"
+    say "notarizing $f (a few minutes)"
+    xcrun notarytool submit "$W/notarize-$arch.zip" "${NOTARY_AUTH_ARGS[@]}" --wait --output-format json > "$W/notary-$arch.json"
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="Accepted", d' "$W/notary-$arch.json" \
+      || die "notarization of $f was not accepted (see $W/notary-$arch.json; xcrun notarytool log <id>)"
+    mac_signed "$out/$f" || die "$f: signature check failed after signing"
+    say "$f signed and notarized"
+  done
+}
+
+phase_sign_windows() {
+  signer_ok
+  local f="$W/artifacts/signed-telluride.exe/telluride.exe"
+  if [ -f "$f" ] && python3 "$SIGNER" --is-signed "$f" >/dev/null 2>&1; then say "telluride.exe already signed"; return 0; fi
+  mkdir -p "$W/artifacts/signed-telluride.exe"; cp "$W/artifacts/telluride.exe/telluride.exe" "$f"
+  say "HUMAN STEP: the DigiCert token must be plugged in; frostwire-tools asks for or reads its password"
+  python3 "$SIGNER" --sign "$f"
+  python3 "$SIGNER" --is-signed "$f" || die "telluride.exe has no signature after signing"
+  say "telluride.exe signed"
+}
+
+phase_assemble() {
+  rm -rf "$W/dist"
+  python3 tools/assemble_release.py "$W/artifacts" "$W/dist" --require-signed telluride_macos.arm64 --require-signed telluride_macos.x86_64 --require-signed telluride.exe
+  {
+    echo "Telluride build $BUILD is out: FrostWire's media extractor and downloader, as one small native program."
+    echo
+    changelog_bullets
+    echo
+    echo "### Downloads"
+    echo
+    echo "- macOS: telluride_macos.arm64 (Apple Silicon) and telluride_macos.x86_64 (Intel), signed and notarized"
+    echo "- Windows: telluride.exe, signed"
+    echo "- Linux: telluride_linux.x86_64 and telluride_linux.arm64"
+    echo "- Android: libtelluride-android.zip (libtelluride_jni.so for arm64-v8a and x86_64)"
+    echo "- SHA256SUMS.txt lists the checksum of every file"
+    echo
+    echo "As a Rust library: \`cargo add telluride-rs\` (https://crates.io/crates/telluride-rs). Source: https://github.com/$REPO"
+  } > "$W/blog-post.md"
+  say "assembled $W/dist; blog post draft: $W/blog-post.md"
+}
+
+phase_draft() {
+  local state f files=(); state="$(release_state)"
+  [ "$state" != published ] || die "release $TAG is already published"
+  for f in "${ASSETS[@]}"; do files+=("$W/dist/$f"); done
+  if [ "$state" = none ]; then
+    gh release create "$TAG" "${files[@]}" --repo "$REPO" --draft --title "Telluride (Rust) build $BUILD" --notes-file "$W/blog-post.md"
+  else
+    gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
+    gh release edit "$TAG" --repo "$REPO" --title "Telluride (Rust) build $BUILD" --notes-file "$W/blog-post.md"
+  fi
+  say "draft release ready: $(gh release view "$TAG" --repo "$REPO" --json url --jq .url)"
+}
+
+phase_verify() {
+  local work fail=0 a f arch; work="$(mktemp -d)"
   gh release download "$TAG" --repo "$REPO" --dir "$work"
   for a in "${ASSETS[@]}"; do [ -s "$work/$a" ] || { say "FAIL missing $a"; fail=1; }; done
   (cd "$work" && grep -v 'SHA256SUMS' SHA256SUMS.txt | shasum -a 256 -c --quiet) || { say "FAIL checksums"; fail=1; }
   for arch in arm64 x86_64; do
     f="$work/telluride_macos.$arch"
     [ -f "$f" ] || continue
-    if [ "$(uname)" = Darwin ]; then
-      codesign --verify --strict --verbose=2 "$f" 2>&1 || { say "FAIL codesign $arch"; fail=1; }
-      codesign -dvv "$f" 2>&1 | grep -q 'Authority=Developer ID Application: FrostWire, LLC' || { say "FAIL $arch not signed by the Developer ID"; fail=1; }
-      codesign -dvv "$f" 2>&1 | grep -q 'flags=.*runtime' || { say "FAIL $arch lacks hardened runtime"; fail=1; }
-      # A bare Mach-O cannot be stapled; notarization is checked from the CI log (notarytool status Accepted).
-      spctl -a -vv -t exec "$f" 2>&1 | sed 's/^/spctl (informational for a bare binary): /' || true
-    else
-      say "skip codesign checks for $arch (not on macOS)"
-    fi
+    mac_signed "$f" || { say "FAIL $arch is not signed by the Developer ID"; fail=1; }
+    codesign -dvv "$f" 2>&1 | grep -q 'flags=.*runtime' || { say "FAIL $arch lacks hardened runtime"; fail=1; }
   done
-  if python3 "$SIGNER" --is-signed "$work/telluride.exe" 2>/dev/null; then
-    say "telluride.exe has an Authenticode signature"
-    command -v osslsigncode >/dev/null && { osslsigncode verify "$work/telluride.exe" >/dev/null 2>&1 && say "osslsigncode verify ok" || { say "FAIL osslsigncode verify"; fail=1; }; }
-  else
-    say "FAIL telluride.exe is not signed (or the signer tool is missing)"; fail=1
-  fi
-  if [ "$(uname)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
+  python3 "$SIGNER" --is-signed "$work/telluride.exe" >/dev/null 2>&1 || { say "FAIL telluride.exe is not signed"; fail=1; }
+  if [ "$(uname -m)" = arm64 ]; then
     chmod +x "$work/telluride_macos.arm64"
     "$work/telluride_macos.arm64" --help 2>&1 | grep -q 'usage: telluride' || { say "FAIL arm64 smoke test"; fail=1; }
   fi
-  [ "$fail" = 0 ] && say "verify: all good" || die "verify: FAILED"
+  rm -rf "$work"
+  [ "$fail" = 0 ] || die "verify FAILED: nothing was published"
+  say "verify: all good"
 }
 
-cmd_publish() {
-  parse "$@"; need_build "publish"
-  [ "$(draft_exists)" = true ] || die "no DRAFT release $TAG"
-  cmd_verify "$BUILD"
-  [ "$GO" = 1 ] || { say "dry run: verify passed; add --go with the maintainer's OK to publish"; return 0; }
+phase_publish() {
+  case "$(release_state)" in
+    published) say "already published"; return 0 ;;
+    draft) ;;
+    *) die "no draft release $TAG" ;;
+  esac
   gh release edit "$TAG" --repo "$REPO" --draft=false --latest
-  say "published. Next: tools/release.sh bump, then crates $BUILD"
+  say "published: https://github.com/$REPO/releases/tag/$TAG"
 }
 
-cmd_bump() { exec tools/bump_frostwire.sh "$@"; }
+phase_website() {
+  local cfg="com/frostwire/www/includes/config.php" cur ok=0 i
+  git -C "$CLOUD_DIR" fetch -q origin
+  git -C "$CLOUD_DIR" merge --ff-only -q origin/master
+  cur="$(sed -n "s/^\$TELLURIDE_BUILD = '\([0-9]*\)';.*/\1/p" "$CLOUD_DIR/$cfg")"
+  [ -n "$cur" ] || die "could not find \$TELLURIDE_BUILD in $cfg"
+  if [ "$cur" != "$BUILD" ]; then
+    sed -i.bak "s/^\\\$TELLURIDE_BUILD = '[0-9]*';/\$TELLURIDE_BUILD = '$BUILD';/" "$CLOUD_DIR/$cfg" && rm -f "$CLOUD_DIR/$cfg.bak"
+    git -C "$CLOUD_DIR" add "$cfg"
+    git -C "$CLOUD_DIR" commit -q -m "[www] Serve Telluride build $BUILD downloads
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+    git -C "$CLOUD_DIR" push -q origin HEAD
+    say "frostwire-cloud: \$TELLURIDE_BUILD $cur -> $BUILD pushed"
+  else
+    say "frostwire-cloud already serves build $BUILD"
+  fi
+  ssh "$WEBSITE_HOST" "cd $WEBSITE_CHECKOUT && git fetch -q origin && git merge --ff-only origin/master | tail -1"
+  for i in 1 2 3; do
+    curl -fsS https://www.frostwire.com/downloads | grep -q "Build $BUILD from release" && { ok=1; break; }
+    sleep 3
+  done
+  [ "$ok" = 1 ] || die "frostwire.com/downloads does not show build $BUILD yet: check the server checkout"
+  say "frostwire.com/downloads serves Telluride build $BUILD"
+}
+
+# ---------------------------------------------------------------- driver
+
+show_state() {
+  local p mark
+  say "build $BUILD ($TAG), state in $W/done"
+  for p in "${PHASES[@]}"; do if is_done "$p"; then mark=done; else mark=todo; fi; printf '  %-13s %s\n' "$p" "$mark"; done
+}
+
+cmd_run() {
+  parse "$@"; need_build "<build>"
+  [ -z "$FROM" ] || valid_phase "$FROM" || die "unknown phase $FROM"
+  [ -z "$ONLY" ] || valid_phase "$ONLY" || die "unknown phase $ONLY"
+  if [ "$GO" = 0 ]; then
+    show_state
+    say "dry run: add --go to run the todo phases (it publishes the release and updates frostwire.com)"
+    return 0
+  fi
+  [ -z "$FROM" ] || forget_from "$FROM"
+  [ -z "$ONLY" ] || forget_from "$ONLY"
+  local p fn
+  for p in "${PHASES[@]}"; do
+    [ -z "$ONLY" ] || [ "$p" = "$ONLY" ] || continue
+    # preflight is cheap: it is re-checked on every full run (not recorded as done)
+    if [ "$p" != preflight ] && is_done "$p"; then say "skip $p (done)"; continue; fi
+    say "=== $p"
+    fn="phase_${p//-/_}"
+    "$fn"
+    [ "$p" = preflight ] || mark_done "$p"
+  done
+  say "all requested phases done for build $BUILD"
+  say "separate, explicit steps: tools/release.sh bump (FrostWire submodule), tools/release.sh crates $BUILD --go"
+}
+
+cmd_status() { parse "$@"; need_build status; show_state; }
+
+cmd_preflight() { BUILD="$(cargo_major)"; TAG="telluride-build-$BUILD"; W="$ROOT/.release/$BUILD"; mkdir -p "$W"; phase_preflight; }
 
 cmd_crates() {
-  parse "$@"; need_build "crates"
+  parse "$@"; need_build crates
   [ "$(cargo_major)" = "$BUILD" ] || die "Cargo.toml major version != $BUILD"
-  [ "$(draft_exists)" = false ] || die "release $TAG is not published yet"
+  [ "$(release_state)" = published ] || die "release $TAG is not published yet"
   [ -n "${CARGO_REGISTRY_TOKEN:-}" ] || die "CARGO_REGISTRY_TOKEN is not set (the maintainer provides it)"
   [ "$GO" = 1 ] || { cargo publish --dry-run --locked; say "dry run (add --go with the maintainer's OK)"; return 0; }
   cargo publish --locked
 }
 
-sub="${1:-}"; shift || true
+sub="${1:-}"
 case "$sub" in
-  preflight) cmd_preflight "$@" ;;
-  start) cmd_start "$@" ;;
-  watch) cmd_watch "$@" ;;
-  sign-windows) cmd_sign_windows "$@" ;;
-  verify) cmd_verify "$@" ;;
-  publish) cmd_publish "$@" ;;
-  bump) cmd_bump "$@" ;;
-  crates) cmd_crates "$@" ;;
+  preflight) shift; cmd_preflight ;;
+  status) shift; cmd_status "$@" ;;
+  bump) shift; exec tools/bump_frostwire.sh "$@" ;;
+  crates) shift; cmd_crates "$@" ;;
   -h|--help|help|"") usage ;;
+  [0-9]*) cmd_run "$@" ;;
   *) die "unknown command $sub (see --help)" ;;
 esac

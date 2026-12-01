@@ -12,6 +12,10 @@ use std::path::Path;
 fn main() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/extractor");
     println!("cargo:rerun-if-changed={}", dir.display());
+    // The generated registry holds absolute paths. Cargo shares build-script output between this
+    // checkout and the unpacked copy `cargo package` verifies, so rerun when the directory differs.
+    println!("cargo:rerun-if-env-changed=CARGO_MANIFEST_DIR");
+    println!("cargo:rerun-if-changed=build.rs");
     let mut names: Vec<String> = fs::read_dir(&dir)
         .expect("src/extractor exists")
         .filter_map(Result::ok)

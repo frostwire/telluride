@@ -180,7 +180,10 @@ phase_download() {
   say "downloaded the artifacts of run $(run_id)"
 }
 
-mac_signed() { codesign -dvv "$1" 2>&1 | grep -q "Authority=Developer ID Application: FrostWire, LLC" && codesign --verify --strict "$1" 2>/dev/null; }
+mac_signed() { # output captured first: grep -q closing the pipe early would SIGPIPE codesign under pipefail
+  local info; info="$(codesign -dvv "$1" 2>&1)" || return 1
+  grep -q "Authority=Developer ID Application: FrostWire, LLC" <<<"$info" && codesign --verify --strict "$1" 2>/dev/null
+}
 
 phase_sign_macos() {
   # shellcheck disable=SC1090
@@ -248,7 +251,7 @@ phase_draft() {
 }
 
 phase_verify() {
-  local work fail=0 a f arch; work="$(mktemp -d)"
+  local work fail=0 a f arch info; work="$(mktemp -d)"
   gh release download "$TAG" --repo "$REPO" --dir "$work"
   for a in "${ASSETS[@]}"; do [ -s "$work/$a" ] || { say "FAIL missing $a"; fail=1; }; done
   (cd "$work" && grep -v 'SHA256SUMS' SHA256SUMS.txt | shasum -a 256 -c --quiet) || { say "FAIL checksums"; fail=1; }
@@ -256,7 +259,8 @@ phase_verify() {
     f="$work/telluride_macos.$arch"
     [ -f "$f" ] || continue
     mac_signed "$f" || { say "FAIL $arch is not signed by the Developer ID"; fail=1; }
-    codesign -dvv "$f" 2>&1 | grep -q 'flags=.*runtime' || { say "FAIL $arch lacks hardened runtime"; fail=1; }
+    info="$(codesign -dvv "$f" 2>&1)"
+    grep -q 'flags=.*runtime' <<<"$info" || { say "FAIL $arch lacks hardened runtime"; fail=1; }
   done
   python3 "$SIGNER" --is-signed "$work/telluride.exe" >/dev/null 2>&1 || { say "FAIL telluride.exe is not signed"; fail=1; }
   if [ "$(uname -m)" = arm64 ]; then

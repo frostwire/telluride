@@ -69,7 +69,7 @@ const KEY: &str = "Streamable";
 /// assert_eq!(video_id(&Url::parse("https://example.com/dnd1").unwrap()), None);
 /// ```
 pub fn video_id(url: &Url) -> Option<String> {
-    if url.host != "streamable.com" || !matches!(url.scheme.as_str(), "http" | "https") {
+    if url.bare_host() != "streamable.com" || !matches!(url.scheme.as_str(), "http" | "https") {
         return None;
     }
     crate::re!(r"^/(?:[es]/)?(\w+)")

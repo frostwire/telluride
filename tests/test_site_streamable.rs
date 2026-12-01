@@ -31,11 +31,11 @@ fn test_streamable_suitable_matrix() {
         "https://streamable.com/dnd1",
         "http://streamable.com/e/dnd1",
         "https://streamable.com/s/okkqk/drxjds",
+        "https://www.streamable.com/dnd1",
     ] {
         assert!(suitable(ok), "{ok}");
     }
     for bad in [
-        "https://www.streamable.com/dnd1",
         "https://streamable.com/",
         "https://notstreamable.com/dnd1",
         "https://streamable.com.evil.example/dnd1",

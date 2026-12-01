@@ -19,8 +19,6 @@ env:
 jobs:
   fuzz:
     runs-on: ubuntu-24.04
-    defaults:
-      run:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly

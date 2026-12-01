@@ -1,61 +1,90 @@
 ---
-schema_version: 1
+schema_version: 2
 name: telluride-release-pipeline
-description: Release a new Telluride build (FrostWire's yt-dlp wrapper) end to end — update the Python tooling with configure_update.sh, bump BUILD in telluride.py, test from source against real sites, build/sign/notarize the binary per platform, changelog, tag and draft GitHub release, attach binaries from each machine, publish, then move FrostWire's telluride submodule to the tag. Use when asked to "release telluride build N", "update telluride", "bump yt-dlp in telluride", or to sync the FrostWire submodule to a new Telluride build.
-tags: [frostwire, telluride, yt-dlp, release, pyinstaller, notarization, github-releases]
-triggers: [telluride release, release telluride, telluride build, update telluride, bump yt-dlp, sync telluride submodule]
+description: Release a new Telluride build (FrostWire's media extractor, Rust crate telluride-rs at the repo root) in one step - CI builds all binaries (linux x86_64/arm64, macOS arm64/x86_64, windows x86_64, Android JNI zip), signs and notarizes the macOS ones, the Windows one is signed with the DigiCert USB token, everything lands in ONE draft GitHub release, signatures are verified, and only on the maintainer's go the release is published, FrostWire's submodule is bumped and the crate goes to crates.io. Use when asked to "release telluride build N", "one step release", "sign telluride", or to sync FrostWire's telluride submodule.
+tags: [frostwire, telluride, rust, release, codesign, notarization, signtool, jsign, github-releases, crates-io]
+triggers: [telluride release, release telluride, telluride build, one step release, sign telluride, sync telluride submodule, publish telluride-rs]
 ---
 
 # telluride-release-pipeline
 
-**Pipeline:** pull → `configure_update.sh` → bump `BUILD` → tests, pylint and live smoke tests from source → changelog → commit and push → `build.sh` on each platform (sign + notarize on macOS) → smoke-test each binary → tag `telluride-build-N` → draft GitHub release with the binaries → maintainer attaches the remaining platforms and publishes → move FrostWire's `telluride` submodule to the tag, with a changelog line in FrostWire.
+Entry points: `.github/workflows/rs-release.yml` (remote CI) and `tools/release.sh` (the thin local driver). The workflow never publishes; everything that touches the outside world needs the maintainer's explicit go (`--go`).
 
-Binaries are built on physical machines: macOS arm64 and x86_64 on Macs, Windows on a Windows PC, Linux (x86_64 and arm64) in Docker (`docker_build_binaries.sh --platform=linux/<arch>`, never on a host Ubuntu). An agent on one machine builds that machine's binary only, creates the release as a **draft**, and leaves publishing to the maintainer once every binary is attached.
+## How FrostWire does it today (the model this copies)
 
-## 1. Update and bump
+Researched read-only in frostwire-tools (`installer_builders/CI.md`, `macosx/frostwire-dmg-jre/*`, `windows/clean-installer-jdk/{release.py,TOKEN_README.md}`) and the FrostWire workflows:
 
-1. `git pull` first: the remote often has Dockerfile or `configure_update.sh` changes.
-2. Record the versions before (`python3 -m pip show pip astroid pylint yt_dlp pyinstaller pyinstaller-hooks-contrib`), run `./configure_update.sh` (upgrades pip, pylint, yt-dlp and PyInstaller in the build machine's Python), record the versions after. The changelog lists old → new for each changed tool; take "old" from the previous changelog entry when it recorded one.
-3. `BUILD = N` in `telluride.py` (the banner prints it; FrostWire's `TellurideBuild` parses it).
+- GitHub-hosted runners build UNSIGNED installers. There is no self-hosted runner and no signing in CI for the desktop installers.
+- macOS signing + notarization run on the maintainer's Mac: Developer ID certificates (team KET68JTS3L) in the login keychain, `notarytool` credentials through `notarytool-auth.sh` in frostwire-tools (keychain profile).
+- Windows signing also runs on the Mac: `release.py --sign` drives **jsign** through the **SafeNet Authentication Client for macOS** PKCS#11 library against the DigiCert USB token (a SafeNet eToken); it waits until the token is plugged in; the token password comes from `$FW_TOKEN_PASSWORD` or frostwire-tools' password file. On a Windows PC the same token signs with `signtool sign /sm /s MY /n "FrostWire LLC" ... /tr http://timestamp.digicert.com` (see `sign.bat`), after the certificate is exported into the Local Computer "Personal" store (TOKEN_README.md).
+- Only Android's keystore is signed in CI, from repository secrets of frostwire-tools.
 
-## 2. Verify from source
+A USB token cannot be reached from a GitHub-hosted runner. So the realistic design is hybrid:
 
-- `python3 -m unittest -q test_telluride` and `python3 -m pylint --max-line-length=350 telluride.py` (10.00/10).
-- Live smoke tests, the real gate, since yt-dlp's value is tracking site changes:
-  - `python3 telluride.py -m <youtube watch url>`: JSON with a title and formats;
-  - `python3 telluride.py <short youtube video>` in a scratch directory: downloads and merges without HTTP 403;
-  - `python3 telluride.py -p https://www.youtube.com/@frostwire`: JSON entries;
-  - `-m` on a SoundCloud track.
-- A site that now needs login (e.g. Vimeo) is an upstream limitation: note it in the release, don't block on it.
+## Design
 
-## 3. Changelog, commit, push
+```
+tools/release.sh start N --go ──push tag telluride-build-N──▶ rs-release.yml (CI, remote)
+   check-build-number   tag N == Cargo.toml major N
+   build x5 + android   unsigned/ad-hoc binaries, each smoke-tested
+   sign-macos (x2)      hosted macos-15: Developer ID codesign + notarytool, verify, smoke   [secrets-gated]
+   sign-windows         SELF-HOSTED Windows runner + token, environment approval            [optional]
+   draft-release        tools/assemble_release.py: signed copies win, SHA256SUMS.txt, ONE DRAFT release
+tools/release.sh sign-windows N --go   DEFAULT Windows path: the Mac with the token signs telluride.exe, re-uploads
+tools/release.sh verify N              checksums, codesign, Authenticode, smoke test
+tools/release.sh publish N --go        publish the draft (verify must pass)
+tools/release.sh bump                  FrostWire submodule (tools/bump_frostwire.sh)
+tools/release.sh crates N --go         cargo publish telluride-rs
+```
 
-Top of `changelog.txt`: `build N - mon/dd/yyyy`, then ` - tool old -> new` lines and any behavior change. Commit `build N: yt-dlp <version>`; push to `origin master`.
+macOS signing happens in CI when `vars.TELLURIDE_MACOS_SIGNING == 'true'` (secrets below), otherwise locally with `./sign.sh`-style `codesign` on the Mac that holds the identity. Windows signing happens on the token machine either by the optional self-hosted job (`vars.TELLURIDE_WINDOWS_SIGNER == 'true'`) or, by default, by `tools/release.sh sign-windows` run on the maintainer's Mac exactly like FrostWire's `./release`. With neither configured the workflow still runs and the draft's notes say which assets are UNSIGNED; `publish` refuses an unsigned Windows binary.
 
-## 4. Build, sign, notarize (per machine)
+## What needs the human
 
-- `printf '\n' | ./build.sh` (it pauses after pylint). Windows/Linux keep PyInstaller `--onefile` and it moves the binary to `telluride_<os>.<arch>` (or `telluride.exe`), signed with `sign.bat`. macOS uses `--onedir` instead (a `--onefile` binary re-extracts into a fresh temp folder and macOS re-validates every Mach-O on every launch, ~8s): it moves the bundle to `telluride_macos.<arch>.dir/` and runs `sign.sh <arch>` (the architecture is required: `./sign.sh x86_64` signs the Intel CI artifact on an Apple Silicon Mac), which restores the bundle's framework symlinks if an artifact zip flattened them, signs the bundle's binaries, embeds the signed bundle in the native launcher with `macos_launcher.sh` (`launcher.c`, the single file `telluride_macos.<arch>` FrostWire looks for; its first run unpacks the bundle once into `~/Library/Caches/com.frostwire.Telluride/`), signs the launcher and submits the launcher plus the bundle for notarization. `build.sh` then `ditto`-zips the launcher alone to `telluride_macos.<arch>.zip`. After changing anything in the `.dir` folder, run `sign.sh` again: the bundle is part of the launcher's signature. Binaries are not tracked in git.
-- macOS notarization: `notarizeMacOSApp.sh` and `notarizationLog.sh` are symlinks into frostwire-tools, which hold the notarytool credentials (`notarytool-auth.sh`, never copied here). Check with `./notarizationLog.sh <submission id>` until `"status": "Accepted"`; then `codesign -vvv telluride_macos.<arch>` and `codesign -vvv telluride_macos.<arch>.dir/telluride` must show `Developer ID Application: FrostWire, LLC` and `spctl` must say `Notarized Developer ID`. An empty submission id means the credentials weren't found.
-- Smoke-test the binary itself: `./telluride_<os>.<arch> -m <youtube url>` on every platform; it prints `Build N` and the title. On macOS copy the launcher alone into an empty folder and run it with `HOME` pointed at an empty folder: the first run takes ~8s (it unpacks and macOS validates the bundle), every later run must answer in well under a second (~0.15s). `vtool -show-build telluride_macos.<arch>` must show the same `minos` as the bundle (11.0), not the build Mac's macOS version.
+1. The go for the tag (`start N --go`), the go for publish, the go for `bump --push`, the go for `cargo publish`.
+2. **Plug in the DigiCert USB token** and type/provide its PIN: `sign-windows` (jsign path) or the approval of the `telluride-windows-signing` environment plus the SafeNet PIN prompt (self-hosted path). The token password is never stored in this repo or in GitHub.
+3. A crates.io API token (`CARGO_REGISTRY_TOKEN`, exported by the maintainer for the one command).
+4. Changelog line for the build and the real-site smoke checks (below).
 
-## 5. Tag and release
+## Prerequisites checklist
 
-- `git tag -a telluride-build-N -m "Telluride build N" && git push origin telluride-build-N`, so other machines build the same commit.
-- `gh release create telluride-build-N --draft --verify-tag --title "Telluride Build N — <headline>" --notes-file <notes> <binaries…>`. Notes follow the previous release: what Telluride is, what changed for users, a tools table (old → new), usage examples, and the compare link `telluride-build-<previous published>...telluride-build-N`.
-- Other machines: `gh release upload telluride-build-N <binary>`. The asset names stay `telluride.exe`, `telluride_linux.arm64`, `telluride_linux.x86_64`; the macOS assets are the raw single files `telluride_macos.arm64` and `telluride_macos.x86_64` (the bundle is embedded in each; replace one with `gh release upload telluride-build-N telluride_macos.<arch> --clobber`), uploaded only after `notarizationLog.sh` shows `Accepted`. FrostWire (`FrostWireUtils.getTellurideLauncherFile()`, unchanged) and its installers use that one file, exactly as before the macOS `--onedir` change; never ship the `.dir` folder.
-- The maintainer publishes the draft once all five are attached.
+Repository (frostwire/telluride) secrets, names only, values are the maintainer's:
+- `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`: the Developer ID Application certificate and key, exported from the Mac's keychain (from the private frostwire-tools certs).
+- `APPLE_NOTARY_KEY_P8_BASE64`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`: an App Store Connect API key for notarytool (the keychain profile and app-specific password of frostwire-tools cannot be used headless on a runner).
+- Variables: `TELLURIDE_MACOS_SIGNING=true` once the secrets exist; `TELLURIDE_WINDOWS_SIGNER=true` only when the self-hosted runner exists.
 
-## 6. FrostWire submodule
+Optional self-hosted Windows signer: a Windows PC with the token and SafeNet client, the certificate installed in "Local Computer / Personal", the Windows SDK `signtool.exe` (path as in `sign.bat`), the GitHub Actions runner registered with labels `self-hosted, windows, telluride-signer`, and the environment `telluride-windows-signing` created with the maintainer as required reviewer.
 
-In the frostwire repo: `git -C telluride fetch --tags && git -C telluride checkout telluride-build-N`, commit `[desktop] Update the Telluride submodule to build N (yt-dlp <version>)`, then a desktop changelog line under the UNRELEASED header (`update:Telluride build N with yt-dlp <version>, …`). Run the Telluride tests (`./gradlew test --tests "*Telluride*"` from `desktop/`) and push to both remotes.
+Maintainer's Mac (default Windows path and fallback macOS path): `gh` logged in, `jsign` (`brew install jsign`), SafeNet Authentication Client for macOS, `~/workspace/frostwire-tools` (override `$FROSTWIRE_TOOLS_DIR`), optionally `osslsigncode`; `tools/release.sh preflight` reports every item and never signs.
 
-## Rust build (telluride-rs, from build 49)
+## Run it
 
-From build 49 the binaries come from the Rust crate at the repository root, not PyInstaller. Python `telluride.py` stays for reference and for FrostWire builds that still bundle it until the switch is made.
+1. Land the work, run `telluride-extractor-sync`, `tools/gates.sh`, `cargo test -- --ignored` (live smoke) and `tools/compare_python.sh` on a few URLs. Never build Rust on a machine another agent is using.
+2. `Cargo.toml` major version == build number N (pinned by a test); add `build N - mon/dd/yyyy` to `changelog.txt`; push master.
+3. `tools/release.sh preflight`; `tools/release.sh start N` (dry run), then with the maintainer's go `start N --go`.
+4. `tools/release.sh watch N` until CI is green; the draft `telluride-build-N` has every asset.
+5. If Windows was not signed in CI: plug in the token, `tools/release.sh sign-windows N --go`. Same for macOS if CI signing is off (sign locally, `gh release upload telluride-build-N <file> --clobber`, refresh SHA256SUMS.txt).
+6. `tools/release.sh verify N`, then with the go `publish N --go`.
+7. `tools/release.sh bump` (see `tools/bump_frostwire.sh --help`: `--commit`, `--build`, `--check`, `--push`) and FrostWire's desktop changelog line `update:Telluride build N ...`; run FrostWire's Telluride tests.
+8. crates.io, only after an explicit go: `export CARGO_REGISTRY_TOKEN=...; tools/release.sh crates N` (dry run) then `crates N --go`. Crate `telluride-rs`; its major version equals the build number, so a re-publish needs a new version, never reuse N.0.0.
 
-1. **Sync first:** run the `telluride-extractor-sync` skill (drift report, port, ledger). Sites break weekly.
-2. **Gates:** `cd rs && ./tools/gates.sh` (fmt, clippy -D warnings, tests, coverage floor), `cargo test -- --ignored` (live smoke), `tools/compare_python.sh <urls>` against the last Python build for a handful of URLs (YouTube, SoundCloud, one HLS site).
-3. **Bump:** the crate's major version in `Cargo.toml` IS the build number (`app::BUILD`, pinned by a test); keep them equal.
-4. **Tag `telluride-build-N`** (never move or create tags without the maintainer's OK). `rs-release.yml` builds the five binaries (linux x86_64/arm64 static musl, macOS arm64/x86_64, windows x86_64) plus `libtelluride-android.zip` (JNI libs, arm64-v8a and x86_64), smoke-tests each, and drafts a release with `SHA256SUMS.txt`.
-5. **Sign:** macOS binaries from CI are ad-hoc signed; the maintainer re-signs and notarizes (`sign.sh`: with the Rust build the binary is a single Mach-O, no `--onedir` bundle or launcher is needed) and signs `telluride.exe` with the token. Then attach the signed files, publish, and move FrostWire's `telluride` submodule.
-6. **Asset names** FrostWire expects: `telluride_macos.<arm64|x86_64>`, `telluride_linux.<arm64|x86_64>`, `telluride.exe`.
+Assets FrostWire expects: `telluride_macos.<arm64|x86_64>`, `telluride_linux.<arm64|x86_64>`, `telluride.exe`, plus `libtelluride-android.zip` and `SHA256SUMS.txt`.
+
+## Verification
+
+- macOS (CI does it, `verify` repeats it): `codesign --verify --strict`, `codesign -dvv` shows `Authority=Developer ID Application: FrostWire, LLC`, hardened runtime flag and a timestamp; notarytool status `Accepted`. A bare Mach-O cannot be stapled and `spctl` calls it "not an app": use the notarytool log (`notarizationLog.sh <id>`) as the authority.
+- Windows: `signtool verify /pa /v telluride.exe` on Windows, `release.py --is-signed` (+ `osslsigncode verify` when installed) on the Mac; signed for FrostWire LLC with a DigiCert timestamp.
+- Smoke test every binary: `--help` prints `usage: telluride`, no arguments prints `Build N`, `-m <direct media url>` returns JSON. CI does this per binary (also after signing); the Android zip holds `arm64-v8a` and `x86_64` `.so` files.
+- SHA256SUMS.txt describes the final (signed) files; `sign-windows` refreshes it.
+
+## Rollback
+
+Before publish: delete the draft (`gh release delete telluride-build-N --yes`) and, only with the maintainer's OK, the tag; re-run. After publish: do not move the tag; ship build N+1 and point FrostWire's submodule back with `tools/bump_frostwire.sh --ref <previous>`. A published crate version cannot be deleted, only `cargo yank`ed (maintainer's go).
+
+## Secrets hygiene
+
+Never copy certificates, `.p12`/`.p8` files, token passwords, the notarytool profile or the crates.io token into this repo, logs or release notes. Reference them by the names above. The workflow decodes keys into `$RUNNER_TEMP`, deletes them after use and uses a throwaway keychain.
+
+## Legacy build 48 (Python/PyInstaller)
+
+Builds up to 48 came from `telluride.py` with PyInstaller on physical machines (`build.sh`, `docker_build_binaries.sh`, `sign.sh <arch>` with the `--onedir` bundle embedded in `macos_launcher.sh`'s launcher). That flow is retired from build 49; see git history of this file before the Rust migration if a Python build is ever needed. The macOS Rust binary is a single Mach-O: no bundle, no launcher.

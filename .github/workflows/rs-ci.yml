@@ -19,8 +19,6 @@ jobs:
   gates:
     name: fmt, clippy, tests, coverage floor
     runs-on: ubuntu-24.04
-    defaults:
-      run:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -48,8 +46,6 @@ jobs:
       matrix:
         os: [ubuntu-24.04-arm, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -62,8 +58,6 @@ jobs:
   jni:
     name: JNI library in a real JVM
     runs-on: ubuntu-24.04
-    defaults:
-      run:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -88,8 +82,6 @@ jobs:
   without-js:
     name: builds without the JavaScript engine
     runs-on: ubuntu-24.04
-    defaults:
-      run:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

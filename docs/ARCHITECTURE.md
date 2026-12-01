@@ -257,7 +257,7 @@ its input stored under `tests/fixtures/fuzz/<target>/`, and the input is added t
 
 ## Gates
 
-`./tools/gates.sh` is what must pass before a commit is called done:
+`make gates` (see `make` for every command) is what must pass before a commit is called done:
 
 1. `cargo fmt --check`
 2. `cargo clippy --all-targets -- -D warnings` (the library, tests, examples, benches) and the
@@ -265,6 +265,6 @@ its input stored under `tests/fixtures/fuzz/<target>/`, and the input is added t
 3. `cargo test` (unit-less: integration tests, doc-tests, examples compile)
 4. `cargo llvm-cov` with a line-coverage floor that is only ever raised
 
-Documentation is part of the contract: `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps` must be
+Documentation is part of the contract: `make doc` (`RUSTDOCFLAGS='-D warnings' cargo doc --no-deps`) must be
 clean, doc-tests must run offline (`no_run` for anything that touches the network), and every
 public item carries `///` docs that say why it exists, not only what it does.

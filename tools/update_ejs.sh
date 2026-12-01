@@ -15,4 +15,4 @@ cp "$work/whl/yt_dlp_ejs/yt/solver/core.min.js" src/js/core.min.js
 ver="$(sed -n 's/.*version *= *"\(.*\)".*/\1/p' "$work/whl/yt_dlp_ejs/_version.py" | head -1)"
 echo "$ver" > src/js/EJS_VERSION
 sha256sum src/js/*.min.js 2>/dev/null || shasum -a 256 src/js/*.min.js
-echo "yt-dlp-ejs ${ver} embedded. Run ./tools/gates.sh, then the #[ignore] live YouTube tests."
+echo "yt-dlp-ejs ${ver} embedded. Run make gates, then the #[ignore] live YouTube tests (make live)."

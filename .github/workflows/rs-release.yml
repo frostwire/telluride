@@ -66,6 +66,7 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: '11.0'
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+        # plain cargo: the Windows runner has no make (locally: make build TARGET=<rust target>)
         run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Collect binary
         run: |

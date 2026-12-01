@@ -13,10 +13,11 @@ checks that
 - a page that only has HLS (downloaded by running telluride) has a master playlist that answers.
 
 ```bash
-cargo build --release
-python3 tools/health_check.py                      # every row, 6 in parallel
+make build
+make health                                        # builds, then every row, 6 in parallel
+python3 tools/health_check.py                      # the same without building
 python3 tools/health_check.py --only Youporn,Eporner --json report.json --md report.md
-python3 -m unittest discover -s tests/tools        # the script's own tests, no network
+make tools-test                                    # the script's own tests, no network
 ```
 
 Verdicts: `PASS`, `FAIL` (exit status 1), `EXPECTED(login|blocked|geo)` for a row whose honest

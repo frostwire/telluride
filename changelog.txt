@@ -15,6 +15,7 @@ build 49 - dec/01/2026
  - update:README explains step by step how to use the library in an Android app and from a desktop Java program (the command line program is recommended there); tools/build_jni.sh and a manual workflow build the JNI library for desktop JVMs on every OS, without shipping it with releases
  - fix:a video the site has deleted is reported as deleted instead of "Unable to extract hash"
  - update:the extractor health report names no media URLs, and its model of FrostWire now includes SoundCloud tracks that only exist as HLS audio
+ - update:dependencies updated (aes 0.9, cbc 0.2, http 1.6, benchmark framework 0.8); a Makefile now fronts every build, test, release and CI command (run make)
 
 build 48 - oct/28/2026
  - yt-dlp 2026.8.19 -> 2026.10.26

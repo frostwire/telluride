@@ -46,13 +46,11 @@ Every dependency costs binary size, build time, supply-chain surface and cross-c
 From the repository root:
 
 ```
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo llvm-cov --summary-only --fail-under-lines 90   # raise the floor as coverage rises, never lower it
+make clippy      # fmt + clippy --all-targets -D warnings + the jni crate; NEVER commit unless this is clean
+make gates       # fmt --check, clippy, cargo test, llvm-cov floor (COVERAGE_FLOOR in the Makefile: raise it as coverage rises, never lower it)
 ```
 
-Fuzz targets are built (`cargo +nightly fuzz build`) in CI on every push and run for a fixed time on a schedule (`.github/workflows/fuzz.yml`).
+Fuzz targets are built (`make fuzz-build`) in CI on every push and run for a fixed time on a schedule (`.github/workflows/fuzz.yml`).
 
 ## Workflow
 

@@ -38,7 +38,7 @@ jobs:
           workspaces: jni
           key: desktop-${{ matrix.name }}
       - name: Build
-        run: tools/build_jni.sh ${{ matrix.target }}
+        run: make jni TARGET=${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
           name: telluride-jni-${{ matrix.name }}

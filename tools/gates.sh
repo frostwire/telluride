@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# The gates every commit on telluride-rs must pass. Run from anywhere.
-# COVERAGE_FLOOR is a ratchet: raise it when coverage rises, never lower it.
+# The gates every commit on telluride-rs must pass: `make gates` (fmt, clippy -D warnings, tests,
+# coverage floor). Kept so scripts that call tools/gates.sh (land.sh) keep working.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-COVERAGE_FLOOR="${COVERAGE_FLOOR:-90}"
-
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo clippy --manifest-path jni/Cargo.toml -- -D warnings
-cargo test
-# main.rs is a four-line shell over app::run and cannot be covered in-process.
-cargo llvm-cov --ignore-filename-regex 'src/main.rs' --summary-only --fail-under-lines "$COVERAGE_FLOOR"
+exec make gates

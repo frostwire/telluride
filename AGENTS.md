@@ -11,7 +11,7 @@ src/extractor/  one file (or dir with mod.rs) per site; build.rs registers them
 tests/          ALL tests (integration only), fixtures in tests/fixtures/<area>/
 fuzz/           cargo-fuzz targets (nightly); crash inputs -> tests/fixtures/fuzz/<target>/
 benches/        Criterion
-tools/          gates.sh, extractor_sync.py, compare_python.sh
+tools/          (the Makefile is the entry point: `make`), gates.sh, extractor_sync.py, compare_python.sh
 docs/PORTED.tsv      ledger: our module <-> yt-dlp file and the yt-dlp commit it mirrors
 ```
 
@@ -27,7 +27,7 @@ docs/PORTED.tsv      ledger: our module <-> yt-dlp file and the yt-dlp commit it
 5. New dependency => justify it in `docs/DEPENDENCIES.md` with the size delta (`cargo bloat`).
 6. Parsers of untrusted bytes get a fuzz target and every crash a replayed regression test.
 7. Output contract (`tests/test_output_contract.rs`) is FrostWire's API. Do not change it.
-8. Gates before every commit: `./tools/gates.sh` (fmt, clippy -D warnings, tests, coverage floor).
+8. Gates before every commit: `make clippy` must be clean before any commit, and `make gates` (fmt, clippy -D warnings, tests, coverage floor) before it is called done.
 9. Commit granularly: `[telluride-rs] <area>: <what>`; body explains why; end with the
    Co-Authored-By and Claude-Session trailers the session was given.
 10. Record each ported extractor in `docs/PORTED.tsv` (module, yt-dlp file, the yt-dlp commit hash

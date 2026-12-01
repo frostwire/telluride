@@ -31,9 +31,9 @@ jobs:
         with:
           tool: cargo-llvm-cov
       - name: Gates (fmt, clippy -D warnings, tests, coverage floor)
-        run: ./tools/gates.sh
+        run: make gates
       - name: Coverage report (lcov)
-        run: cargo llvm-cov --ignore-filename-regex 'src/main.rs' --lcov --output-path lcov.info
+        run: make lcov
       - uses: actions/upload-artifact@v4
         with:
           name: rs-coverage-lcov
@@ -53,7 +53,11 @@ jobs:
         with:
           workspaces: .
       - name: Tests
+        run: make test CARGO_FLAGS=--locked
+        if: runner.os != 'Windows'  # the Windows image has no make
+      - name: Tests (Windows)
         run: cargo test --locked
+        if: runner.os == 'Windows'
 
   jni:
     name: JNI library in a real JVM
@@ -70,14 +74,14 @@ jobs:
           workspaces: |
             .
             jni
-      - run: ./tools/test_jni.sh
+      - run: make jni-test
 
   tools:
     name: tooling tests (extractor_sync.py)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m unittest discover -s tests/tools -v
+      - run: make tools-test
 
   without-js:
     name: builds without the JavaScript engine
@@ -88,4 +92,4 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
-      - run: cargo test --locked --no-default-features
+      - run: make test-nojs CARGO_FLAGS=--locked

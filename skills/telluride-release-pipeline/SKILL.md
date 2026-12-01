@@ -8,7 +8,7 @@ triggers: [telluride release, release telluride, telluride build, one step relea
 
 # telluride-release-pipeline
 
-Same model as FrostWire's `./release`: **CI builds, the maintainer's Mac signs.** There are no signing secrets in GitHub; CI (`.github/workflows/rs-release.yml`) only builds and smoke-tests the binaries and uploads them as artifacts. Everything else is `tools/release.sh`.
+Same model as FrostWire's `./release`: **CI builds, the maintainer's Mac signs.** There are no signing secrets in GitHub; CI (`.github/workflows/rs-release.yml`) only builds and smoke-tests the binaries and uploads them as artifacts. Everything else is `tools/release.sh`, also reachable as `make release` (dry run), `make release GO=1`, `make release-status`, `make release-bump`, `make release-crates`.
 
 ## Before
 

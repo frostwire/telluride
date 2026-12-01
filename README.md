@@ -102,9 +102,15 @@ Honest limits:
 
 You need [Rust](https://rustup.rs/) and a C compiler (QuickJS is built from source).
 
+Everything goes through the `Makefile`; run `make` to list the commands.
+
 ```bash
-cargo build --release        # target/release/telluride
-cargo build --release --no-default-features   # without the JavaScript engine: smaller, no YouTube
+make build         # target/release/telluride
+make build-nojs    # without the JavaScript engine: smaller, no YouTube
+make install       # into ~/.cargo/bin
+make test          # all tests
+make clippy        # strict lint: nothing is committed unless this is clean
+make gates         # fmt, clippy, tests, coverage floor: what CI runs
 ```
 
 Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x86_64) are built by `.github/workflows/rs-release.yml` when a `telluride-build-N` tag is pushed. The artifacts are named `telluride_linux.<arch>`, `telluride_macos.<arch>` and `telluride.exe`. macOS and Windows binaries from CI are unsigned; FrostWire signs and notarizes them before release.
@@ -119,7 +125,7 @@ Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x
    rustup target add aarch64-linux-android x86_64-linux-android
    cargo install cargo-ndk
    export ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/27.2.12479018   # NDK 27.2: newer NDKs break the bindgen step
-   tools/build_jni.sh android          # writes jni/jniLibs/<abi>/libtelluride_jni.so
+   make jni-android                    # writes jni/jniLibs/<abi>/libtelluride_jni.so
    ```
 
 2. **Put the `.so` files in your app**, in `app/src/main/jniLibs/<abi>/libtelluride_jni.so` (Gradle packages that folder automatically). Add `ndk { abiFilters "arm64-v8a", "x86_64" }` to `defaultConfig` if you want to ship only these two. Each library is about 4.5 MB.
@@ -153,7 +159,7 @@ Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x
 
 5. **Network and permissions.** Add `<uses-permission android:name="android.permission.INTERNET"/>`. Telluride checks TLS certificates against the bundled roots, so no extra setup is needed. Keep R8/ProGuard from renaming the class: `-keep class com.frostwire.android.core.TellurideNative { native <methods>; }`.
 
-The unit test that exercises these exact entry points in a real JVM is `tests/jni/JniSmokeTest.java` (`tools/test_jni.sh`).
+The unit test that exercises these exact entry points in a real JVM is `tests/jni/JniSmokeTest.java` (`make jni-test`).
 
 ### Use from Java (desktop and server)
 
@@ -162,8 +168,8 @@ On a desktop or server JVM we recommend integrating with the **command-line prog
 The same JNI crate also builds for a regular JVM, so you can load it with `System.loadLibrary` exactly like on Android (the same `TellurideNative` class above, on the library path). We **do not build or publish** those libraries with releases, but the targets exist:
 
 ```bash
-tools/build_jni.sh                         # this machine: libtelluride_jni.dylib / .so / telluride_jni.dll in jni/target/release
-tools/build_jni.sh aarch64-apple-darwin    # another Rust target (installed with rustup target add)
+make jni                                  # this machine: libtelluride_jni.dylib / .so / telluride_jni.dll in jni/target/release
+make jni TARGET=aarch64-apple-darwin      # another Rust target (installed with rustup target add)
 ```
 
 To get all five (Linux x86_64 and arm64, macOS arm64 and x86_64, Windows x86_64) run the **telluride-rs JNI library for desktop JVMs (manual)** workflow from the Actions tab (`.github/workflows/rs-jni-desktop.yml`); the libraries come out as workflow artifacts. Run them with `java -Djava.library.path=<dir> ...`.
@@ -173,9 +179,24 @@ To get all five (Linux x86_64 and arm64, macOS arm64 and x86_64, Windows x86_64)
 All tests live in `tests/`, separate from `src/`.
 
 ```bash
-./tools/gates.sh                 # fmt, clippy -D warnings, tests, coverage floor (90%)
-cargo test -- --ignored          # live network smoke tests
-cargo +nightly fuzz list         # 16 fuzz targets
+make clippy                      # strict lint (-D warnings); must be clean before every commit
+make gates                       # fmt, clippy, tests, coverage floor (90%)
+make tools-test                  # the Python tooling's tests
+make live                        # live network smoke tests
+make fuzz-list                   # the fuzz targets; make fuzz TARGET=<name> runs one
+make health                      # extractor health check on this machine
+make update                      # newest compatible dependencies (make outdated: what is still behind)
+```
+
+Releases are one command on the maintainer's Mac:
+
+```bash
+make release-preflight           # tools, DigiCert token and signing identity are there
+make release                     # dry run for the build number in Cargo.toml
+make release GO=1                # tag, CI build, sign, notarize, publish, point frostwire.com at it
+make release-status              # which phases are done (a failed run restarts where it stopped: FROM=<phase>)
+make release-bump                # FrostWire's telluride submodule to the new release
+make release-crates GO=1         # publish the crate to crates.io
 ```
 
 CI runs the gates on every push, a short fuzz run on every push and a longer one nightly, and a weekly drift report against yt-dlp. Read [`AGENTS.md`](AGENTS.md) before changing anything, and [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) before adding a dependency: every one has to earn its place.

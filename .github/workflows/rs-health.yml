@@ -39,7 +39,7 @@ jobs:
         with:
           workspaces: .
       - name: Build the release binary
-        run: cargo build --release --locked
+        run: make build CARGO_FLAGS=--locked
       - name: Health check
         id: check
         env:

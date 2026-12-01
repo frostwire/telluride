@@ -521,7 +521,7 @@ def failures_markdown(reports, date=""):
             lines.append(f"  - {URL_RE.sub('<url>', problem)}")
     lines += [
         "",
-        "Run locally: `cd rs && cargo build --release && python3 tools/health_check.py --only <Key>`.",
+        "Run locally: `make health ONLY=<Key>`.",
         "Fix the FAIL rows first (see the telluride-extractor-sync skill); a row that fails for a",
         "good reason (login, geo, a block) is marked in `health/urls.tsv` instead.",
     ]

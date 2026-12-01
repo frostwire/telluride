@@ -121,9 +121,8 @@ fn test_okru_metadata_url_is_posted_when_not_inlined() {
     assert_eq!(i.title, "P");
     assert_eq!(i.uploader.as_deref(), Some("Zed"));
     let ids: Vec<&str> = i.formats.iter().map(|f| f.format_id.as_str()).collect();
-    assert_eq!(ids, ["rtmp", "hls", "full"]);
-    assert_eq!(i.formats[0].ext, "flv");
-    assert_eq!(i.formats[2].height, Some(1080));
+    assert_eq!(ids, ["hls", "full"], "the RTMP link is not offered");
+    assert_eq!(i.formats[1].height, Some(1080));
 }
 
 #[test]

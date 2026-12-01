@@ -25,8 +25,9 @@
 //! 4. Formats: the DASH/WebM/HLS manifests the metadata names are expanded in
 //!    parallel; the `videos[]` entries are progressive MP4s whose heights are
 //!    inferred from the quality names (`mobile` 144 .. `ultra` 2160) and which
-//!    are ordered by their `type=` digit; an `rtmpUrl` becomes an `flv`
-//!    format.
+//!    are ordered by their `type=` digit. An `rtmpUrl` in the metadata is
+//!    ignored: nothing in Telluride (or FrostWire) can download RTMP, and a
+//!    link that can only fail is worse than none.
 //!
 //! # What you get
 //!
@@ -255,11 +256,6 @@ impl Extractor for OkRu {
         info.upload_date = html::meta_content(&page, &["ya:ovs:upload_date"]).and_then(|d| unified_date(&d));
         let mut formats = manifest_formats(ctx.fetcher, &metadata);
         formats.extend(mp4_formats(&metadata));
-        if let Some(rtmp) = str_at(&metadata, &["rtmpUrl"]) {
-            let mut f = format_from_url("rtmp", &rtmp);
-            f.ext = "flv".into();
-            formats.insert(0, f);
-        }
         if formats.is_empty() && metadata.get("paymentInfo").is_some_and(|p| !p.is_null()) {
             return Err(Error::extractor(KEY, "This video is paid, subscribe to download it"));
         }

@@ -132,3 +132,19 @@ fn test_last_segment() {
     );
     assert_eq!(Url::parse("https://x.com/").unwrap().last_segment(), None);
 }
+
+#[test]
+fn test_at_uris_keep_a_did_as_their_host_instead_of_reading_a_port() {
+    let u = Url::parse("at://did:plc:abc123/app.bsky.feed.post/3kxyz").unwrap();
+    assert_eq!(u.scheme, "at");
+    assert_eq!(u.host, "did:plc:abc123");
+    assert_eq!(u.port, None);
+    assert_eq!(u.path, "/app.bsky.feed.post/3kxyz");
+    assert_eq!(
+        Url::parse("at://did:web:example.org/x").unwrap().host,
+        "did:web:example.org"
+    );
+    // The relaxation is for `at` only: an http host with letters after a colon is still bad.
+    assert!(Url::parse("https://did:plc:abc/x").is_err());
+    assert!(Url::parse("at:///no-authority").is_err());
+}

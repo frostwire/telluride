@@ -6,9 +6,9 @@
 //!
 //! * `https://bsky.app/profile/HANDLE/post/ID` (also `main.bsky.dev`), where `HANDLE` is a
 //!   domain handle or a `did:...` (both work in web links);
-//! * `at://HANDLE/app.bsky.feed.post/ID` URIs with a domain handle. (`at://did:plc:.../...`
-//!   URIs cannot be matched: [`Url::parse`](crate::url::Url::parse) reads the `:` after `did`
-//!   as a port separator and rejects them before this extractor sees them.)
+//! * `at://HANDLE/app.bsky.feed.post/ID` URIs, where `HANDLE` is a domain handle or a DID
+//!   (`at://did:plc:.../...`; [`Url::parse`](crate::url::Url::parse) keeps the whole DID as the
+//!   host of an `at` URI instead of reading a port).
 //!
 //! Lists, feeds and profiles are not handled.
 //!

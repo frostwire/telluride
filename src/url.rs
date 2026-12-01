@@ -106,10 +106,22 @@ impl Url {
         };
         // Drop userinfo.
         let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-        let (host, port) = split_host_port(authority).ok_or_else(bad)?;
-        if !valid_host(host) {
-            return Err(bad());
-        }
+        // `at://` URIs (AT Protocol) carry a handle or a DID such as `did:plc:abc` as their
+        // authority: the colons are part of the identifier, not a port.
+        let at_identifier = scheme.eq_ignore_ascii_case("at")
+            && !authority.is_empty()
+            && authority
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '%' | '_' | '-'));
+        let (host, port) = if at_identifier {
+            (authority, None)
+        } else {
+            let (host, port) = split_host_port(authority).ok_or_else(bad)?;
+            if !valid_host(host) {
+                return Err(bad());
+            }
+            (host, port)
+        };
         Ok(Url {
             scheme: scheme.to_ascii_lowercase(),
             host: host.to_ascii_lowercase(),

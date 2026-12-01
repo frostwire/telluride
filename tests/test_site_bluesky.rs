@@ -40,6 +40,7 @@ fn test_bluesky_suitable_matrix() {
         "https://www.bsky.app/profile/blu3blue.bsky.social/post/3l4omssdl632g",
         "https://main.bsky.dev/profile/did:plc:abc/post/3l4qhp7bcs52c",
         "at://bsky.app/app.bsky.feed.post/3l3vgf77uco2g",
+        "at://did:plc:abc123/app.bsky.feed.post/3l3vgf77uco2g",
     ] {
         assert!(suitable(ok), "{ok}");
     }
@@ -233,5 +234,14 @@ fn test_bluesky_playlist_is_expanded_into_renditions() {
             .filter(|f| f.format_id.starts_with("hls"))
             .count()
             > 1
+    );
+}
+
+#[test]
+fn test_bluesky_at_uri_with_a_did_gives_the_did_and_the_post_id() {
+    let url = Url::parse("at://did:plc:abc123/app.bsky.feed.post/3l3vgf77uco2g").unwrap();
+    assert_eq!(
+        handle_and_id(&url),
+        Some(("did:plc:abc123".to_string(), "3l3vgf77uco2g".to_string()))
     );
 }

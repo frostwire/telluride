@@ -9,6 +9,22 @@
 //!
 //! Deviation from yt-dlp: the title is `flashvars.video_title` when the page has one, which is
 //! the video's own name; yt-dlp reads the page's `<h1>`/`<title>`, which sites often suffix.
+//!
+//! This is not an [`Extractor`](crate::extractor::Extractor) of its own: a KVS site can be on any
+//! domain, so [`scrape`] is called by [`extractor::generic`](crate::extractor::generic) first, and
+//! by site extractors that know their site runs KVS. [`is_kvs_page`] is the cheap test,
+//! [`license_token`] and [`real_url`] are the de-obfuscation, exposed because they are pure
+//! functions worth testing (and fuzzing) alone.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::kvs::is_kvs_page;
+//!
+//! let page = r#"<script src="https://cdn.example.com/player/kt_player.js?v=5.5.1"></script>"#;
+//! assert!(is_kvs_page(page));
+//! assert!(!is_kvs_page("<html>plain page</html>"));
+//! ```
 
 use crate::html;
 use crate::model::{Format, Info};
@@ -18,15 +34,19 @@ use crate::util::{clean_text, parse_duration, unified_date};
 use regex::Regex;
 use std::sync::OnceLock;
 
+/// Length of the obfuscated hash KVS permutes.
 const HASH_LENGTH: usize = 32;
+/// Marks a `video_url` whose hash segment is permuted.
 const OBFUSCATED_PREFIX: &str = "function/0/";
 
+/// Compiles `pattern` once and caches it in `cell` (literals only: cannot fail on input).
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).expect("static regex"))
 }
 
 /// Whether the page loads KVS's player: yt-dlp's two markers, the `kt_player.js?v=` script and
-/// the older `kt_player('id', '.../kt_player.swf?v=...', ...)` call.
+/// the older `kt_player('id', '.../kt_player.swf?v=...', ...)` call. A cheap regex test; no
+/// network, linear time.
 pub fn is_kvs_page(page: &str) -> bool {
     static SCRIPT: OnceLock<Regex> = OnceLock::new();
     static SWF: OnceLock<Regex> = OnceLock::new();
@@ -43,7 +63,18 @@ pub fn is_kvs_page(page: &str) -> bool {
 }
 
 /// yt-dlp's `_kvs_get_license_token`: the swap key derived from `license_code` (`$` and digits).
-/// `None` for a code that is not all digits or too long to compute.
+/// `None` for a code that is not all digits or too long to compute (more than 19 digits, which
+/// would overflow the arithmetic: a hostile page cannot panic it).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::kvs::license_token;
+///
+/// assert!(license_token("$123456789012345").is_some());
+/// assert_eq!(license_token("not-digits"), None);
+/// assert_eq!(license_token(""), None);
+/// ```
 pub fn license_token(license_code: &str) -> Option<Vec<u32>> {
     let code = license_code.replace('$', "");
     if code.is_empty() || code.len() > 19 || !code.bytes().all(|b| b.is_ascii_digit()) {
@@ -74,6 +105,20 @@ pub fn license_token(license_code: &str) -> Option<Vec<u32>> {
 /// yt-dlp's `_kvs_get_real_url`: `function/0/<url>` is decoded by permuting the first 32
 /// characters of the URL path's fourth segment; anything else is returned unchanged. `None` when
 /// the URL or the license code cannot be decoded (a short code, a path without the hash).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::kvs::real_url;
+///
+/// // A plain link needs no decoding, whatever the license says.
+/// assert_eq!(
+///     real_url("https://cdn.example.com/get_file/1/abc/1/2/2.mp4/", "").as_deref(),
+///     Some("https://cdn.example.com/get_file/1/abc/1/2/2.mp4/")
+/// );
+/// // An obfuscated one with a bad license code cannot be decoded.
+/// assert_eq!(real_url("function/0/https://cdn.example.com/get_file/1/h/1/2/2.mp4/", "x"), None);
+/// ```
 pub fn real_url(video_url: &str, license_code: &str) -> Option<String> {
     let Some(rest) = video_url.strip_prefix(OBFUSCATED_PREFIX) else {
         return Some(video_url.to_string());
@@ -305,7 +350,17 @@ fn is_url_key(key: &str) -> bool {
 
 /// The video of a KVS page, or `None` when the page does not run kt_player or offers no
 /// `get_file` stream. Formats are worst to best; one without a known resolution ranks above the
-/// sized ones, as yt-dlp's `quality: 1` makes it.
+/// sized ones, as yt-dlp's `quality: 1` makes it. `page_url` is used to resolve relative links
+/// and is sent as the `Referer` the CDN checks.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::{kvs::scrape, url::Url};
+///
+/// let url = Url::parse("https://tube.example/video/1/").unwrap();
+/// assert!(scrape(&url, "<html>not a KVS page</html>").is_none());
+/// ```
 pub fn scrape(page_url: &Url, page: &str) -> Option<Info> {
     if !is_kvs_page(page) {
         return None;

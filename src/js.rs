@@ -12,6 +12,59 @@
 //! One runtime lives for one [`Solver::solve`] call (an extraction makes one
 //! call for all its challenges), on a dedicated big-stack thread so a hostile
 //! player can neither blow the caller's stack nor outlive the deadline.
+//!
+//! This module exists only with the `js` cargo feature (on by default). Everything in it is
+//! deterministic and offline: the YouTube extractor ([`extractor::youtube`](crate::extractor))
+//! downloads the player through [`Fetcher`](crate::http::Fetcher) and hands the text here. The
+//! pieces are:
+//!
+//! - [`Solver`], the sandboxed runtime, and its request/response types ([`ChallengeRequest`],
+//!   [`ChallengeKind`], [`ChallengeResponse`], [`Solution`], [`PlayerInput`]);
+//! - [`parse_output`] / [`parse_solution`], the validation of what the bundle printed (public so
+//!   tests and fuzzing can feed hostile output);
+//! - [`ChallengeCache`] and the cache-directory functions ([`set_cache_dir`],
+//!   [`default_cache_dir`]): solved answers and preprocessed players are cached on disk, keyed by
+//!   player id, so only the first query per player version pays for the 2-3 MB download and the
+//!   ~2 s parse;
+//! - the memory and deadline limits ([`MEMORY_LIMIT`], [`DEFAULT_DEADLINE`],
+//!   [`set_default_memory_limit`]).
+//!
+//! # Examples
+//!
+//! Solving needs a real YouTube player, so this example is not run; it shows the shape of a
+//! call:
+//!
+//! ```no_run
+//! use std::time::Duration;
+//! use telluride::js::{ChallengeKind, ChallengeRequest, Solver};
+//!
+//! # fn main() -> telluride::Result<()> {
+//! let player_js = std::fs::read_to_string("base.js")?; // downloaded from youtube.com
+//! let request = ChallengeRequest {
+//!     kind: ChallengeKind::N,
+//!     challenges: vec!["abcdefghijklmnop".to_string()],
+//! };
+//! let responses = Solver::new()
+//!     .with_deadline(Duration::from_secs(10))
+//!     .solve(&player_js, &[request])?;
+//! match &responses[0] {
+//!     Ok(answers) => println!("{answers:?}"),
+//!     Err(solver_error) => eprintln!("{solver_error}"),
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! Validating the bundle's output is pure and runs anywhere:
+//!
+//! ```
+//! use telluride::js::parse_output;
+//!
+//! let stdout = r#"{"type":"result","responses":[{"type":"result","data":{"in":"out"}}]}"#;
+//! let responses = parse_output(stdout, 1).unwrap();
+//! assert_eq!(responses[0].as_ref().unwrap()["in"], "out");
+//! assert!(parse_output("garbage", 1).is_err());
+//! ```
 
 use crate::error::{Error, Result};
 use rquickjs::{Context, Function, Object, Runtime};
@@ -59,22 +112,32 @@ pub fn default_memory_limit() -> usize {
 
 /// How long a solve may run before the interpreter is interrupted.
 pub const DEFAULT_DEADLINE: Duration = Duration::from_secs(30);
-/// Native stack of the solver thread; meriyah recurses deeply on big players.
+/// Native stack of the solver thread; meriyah (the JS parser in the bundle) recurses deeply on
+/// big players, so the thread gets a generous stack of its own instead of the caller's.
 const THREAD_STACK: usize = 64 * 1024 * 1024;
 /// QuickJS's own JS stack limit, below [`THREAD_STACK`].
 const JS_STACK: usize = 8 * 1024 * 1024;
 
-/// Which puzzle a request carries.
+/// Which puzzle a request carries: YouTube hides stream URLs behind two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ChallengeKind {
-    /// The `n` throttling parameter.
+    /// The `n` throttling parameter: left unsolved, the CDN throttles the download to a crawl.
     N,
-    /// The `s` of a `signatureCipher`.
+    /// The `s` of a `signatureCipher`: without the solved signature the stream URL is refused.
     Sig,
 }
 
 impl ChallengeKind {
     /// The name the solver bundle uses (`n` / `sig`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use telluride::js::ChallengeKind;
+    ///
+    /// assert_eq!(ChallengeKind::N.as_str(), "n");
+    /// assert_eq!(ChallengeKind::Sig.as_str(), "sig");
+    /// ```
     pub fn as_str(self) -> &'static str {
         match self {
             ChallengeKind::N => "n",
@@ -83,7 +146,7 @@ impl ChallengeKind {
     }
 }
 
-/// A batch of challenges of one kind.
+/// A batch of challenges of one kind, answered together by one [`Solver::solve`] call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChallengeRequest {
     /// The kind of every challenge in the batch.
@@ -93,10 +156,16 @@ pub struct ChallengeRequest {
 }
 
 /// What the solver answered for one [`ChallengeRequest`]: challenge -> answer,
-/// or the solver's own error text.
+/// or the solver's own error text. The outer [`Result`] of a solve covers the
+/// *engine* failing; this one covers the *player* refusing a particular batch.
 pub type ChallengeResponse = std::result::Result<BTreeMap<String, String>, String>;
 
 /// The sandboxed solver. Cheap to build; holds only its limits.
+///
+/// Each [`solve`](Solver::solve) call starts a fresh QuickJS runtime on its own thread, with a
+/// heap limit, a native-stack limit and an execution deadline enforced by an interrupt handler:
+/// a hostile or broken player produces an [`Error::Js`], never a hang or an abort. The player
+/// is evaluated with no I/O objects, only `console.log`.
 #[derive(Debug, Clone)]
 pub struct Solver {
     deadline: Duration,
@@ -118,13 +187,15 @@ impl Solver {
         Self::default()
     }
 
-    /// Overrides the execution deadline (tests and fuzzing use short ones).
+    /// Overrides the execution deadline (tests and fuzzing use short ones). The default is
+    /// [`DEFAULT_DEADLINE`].
     pub fn with_deadline(mut self, deadline: Duration) -> Self {
         self.deadline = deadline;
         self
     }
 
-    /// Overrides the heap limit in bytes.
+    /// Overrides the heap limit in bytes. The default is [`default_memory_limit`]. Exceeding it is
+    /// an [`Error::Js`].
     pub fn with_memory_limit(mut self, bytes: usize) -> Self {
         self.memory_limit = bytes;
         self
@@ -197,7 +268,8 @@ impl Solver {
     }
 }
 
-/// The player text handed to [`Solver::solve_player`].
+/// The player text handed to [`Solver::solve_player`]: either the raw `base.js` or the solver's
+/// preprocessed form of it, which runs much faster.
 #[derive(Debug, Clone, Copy)]
 pub enum PlayerInput<'a> {
     /// The downloaded `base.js`.
@@ -206,7 +278,8 @@ pub enum PlayerInput<'a> {
     Preprocessed(&'a str),
 }
 
-/// What a solve returned.
+/// What a solve returned: one answer per request and, when asked for, the preprocessed player to
+/// cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Solution {
     /// One response per request, in order.
@@ -215,7 +288,9 @@ pub struct Solution {
     pub preprocessed_player: Option<String>,
 }
 
-/// Evaluates the bundle in a fresh runtime and returns what it logged last.
+/// Evaluates the bundle in a fresh runtime and returns what it logged last (the bundle reports
+/// by printing one JSON line). Distinguishes a deadline hit from other errors so the message tells
+/// the user which limit was reached.
 fn run_bundle(
     meta: &str,
     key: &str,
@@ -286,6 +361,8 @@ fn describe(ctx: &rquickjs::Ctx<'_>, e: rquickjs::Error) -> String {
 }
 
 /// Turns the bundle's JSON answer into per-request responses (public so tests can feed it hostile output).
+/// `expected` is the number of requests that were made; any other count is rejected so answers
+/// can never be matched to the wrong request.
 ///
 /// # Errors
 /// [`Error::Js`] when the text is not the expected JSON, is an error object, or has the wrong shape.
@@ -318,6 +395,8 @@ pub fn parse_solution(stdout: &str, expected: usize) -> Result<Solution> {
     })
 }
 
+/// One entry of `responses`: the solver's `data` map (non-string values are dropped) or its
+/// own error text.
 fn one_response(r: &Value) -> ChallengeResponse {
     if r.get("type").and_then(Value::as_str) == Some("error") {
         let msg = r.get("error").and_then(Value::as_str).unwrap_or("unknown");
@@ -333,6 +412,7 @@ fn one_response(r: &Value) -> ChallengeResponse {
         .collect())
 }
 
+/// The directory set by [`set_cache_dir`]; a `Mutex` rather than an atomic because it is a path.
 static CACHE_DIR_OVERRIDE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 /// Sets the process-wide cache directory, which wins over `$TELLURIDE_CACHE_DIR`
@@ -385,11 +465,33 @@ pub fn default_cache_dir() -> Option<PathBuf> {
 /// an atomic rename so concurrent runs and crashes never leave a torn entry;
 /// unreadable or corrupt entries read as misses. With no directory it is a
 /// no-op, so a read-only home never breaks extraction.
+///
+/// Entries live under `<dir>/youtube/<namespace>/<key>.json` with `namespace` and `key` sanitized
+/// to `[A-Za-z0-9._-]`, so a hostile player id cannot escape the directory.
+///
+/// # Examples
+///
+/// ```
+/// use serde_json::json;
+/// use telluride::js::ChallengeCache;
+///
+/// let dir = std::env::temp_dir().join(format!("telluride-doc-cache-{}", std::process::id()));
+/// let cache = ChallengeCache::at(&dir);
+/// assert_eq!(cache.load("n", "player123"), None);          // a miss
+/// cache.store("n", "player123", &json!({"abc": "xyz"}));
+/// assert_eq!(cache.load("n", "player123"), Some(json!({"abc": "xyz"})));
+///
+/// let off = ChallengeCache::disabled();                    // stores nothing, never fails
+/// off.store("n", "k", &json!(1));
+/// assert!(!off.contains("n", "k"));
+/// # let _ = std::fs::remove_dir_all(&dir);
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct ChallengeCache {
     dir: Option<PathBuf>,
 }
 
+/// Makes temporary file names unique within the process.
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 impl ChallengeCache {
@@ -412,6 +514,7 @@ impl ChallengeCache {
         Self::default()
     }
 
+    /// The file of an entry, or `None` for a cache without a directory.
     fn path(&self, namespace: &str, key: &str) -> Option<PathBuf> {
         let dir = self.dir.as_ref()?;
         Some(
@@ -494,6 +597,8 @@ fn sanitize(s: &str) -> String {
     }
 }
 
+/// Writes through a uniquely named temporary file and renames it into place, so a reader sees
+/// the old entry or the new one, never half of one, even across processes.
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent)?;

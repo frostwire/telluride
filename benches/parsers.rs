@@ -1,3 +1,5 @@
+#![allow(missing_docs)] // criterion_group! expands to undocumented public items
+
 //! Parser benchmarks. Run: `cargo bench 2>&1 | tee bench.txt`
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};

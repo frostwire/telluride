@@ -1,16 +1,46 @@
 //! Small helpers shared by extractors: logging-safe truncation, HTML
 //! unescaping, regex lookups, number and date parsing.
+//!
+//! Each function is a total function over untrusted text: it returns `None` or a best-effort
+//! value instead of panicking, which is why extractors can feed them whatever a page says
+//! (`"12K views"`, `"PT1H2M3S"`, `"Nov 07, 2017"`). They are exercised by a fuzz target
+//! (`fuzz/fuzz_targets/util_parsers.rs`).
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::util::{parse_duration, str_to_int, truncate_for_log, unified_date};
+//!
+//! assert_eq!(parse_duration("1:02:03"), Some(3723));
+//! assert_eq!(parse_duration("PT1H2M3S"), Some(3723));
+//! assert_eq!(str_to_int("1.5M"), Some(1_500_000));
+//! assert_eq!(unified_date("2024-03-09T10:00:00Z").as_deref(), Some("20240309"));
+//! assert_eq!(truncate_for_log("0123456789", 4), "0123...");
+//! ```
 
 use regex::Regex;
 use std::borrow::Cow;
 
-/// Most requests an extractor keeps in flight at once.
+/// Most requests an extractor keeps in flight at once (the thread cap of [`par_map`]): enough
+/// to hide round-trip latency, few enough not to look like an attack to a CDN or exhaust a phone.
 pub const MAX_PARALLEL: usize = 8;
 
 /// `f` over `items` on up to [`MAX_PARALLEL`] threads, the answers in the order of `items`.
 /// For the network waits that would otherwise add up one after another (a master playlist per
 /// quality, a manifest per format): on a phone, where each round trip is slow, that is the
 /// difference between one wait and ten.
+///
+/// Zero or one item runs on the calling thread. `f` must not panic: a panic in a worker
+/// propagates when the scope ends.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::util::par_map;
+///
+/// let squares = par_map(&[1, 2, 3, 4], |n| n * n);
+/// assert_eq!(squares, vec![1, 4, 9, 16]); // same order as the input
+/// ```
 pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     if items.len() < 2 {
         return items.iter().map(&f).collect();
@@ -30,6 +60,18 @@ pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec
 /// Cuts `s` to at most `max` characters (on a char boundary) and appends
 /// `...` when something was removed. Use it for any untrusted text that goes
 /// into an error message: a response body can still carry a live token.
+///
+/// `max` counts characters, not bytes, so multi-byte text is never split.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::util::truncate_for_log;
+///
+/// assert_eq!(truncate_for_log("short", 10), "short");
+/// assert_eq!(truncate_for_log("abcdefgh", 3), "abc...");
+/// assert_eq!(truncate_for_log("ééé", 2), "éé...");
+/// ```
 pub fn truncate_for_log(s: &str, max: usize) -> String {
     match s.char_indices().nth(max) {
         Some((i, _)) => format!("{}...", &s[..i]),
@@ -40,6 +82,18 @@ pub fn truncate_for_log(s: &str, max: usize) -> String {
 /// Decodes the HTML entities that appear in titles and attributes: named ones
 /// (the HTML 4 set plus `&quest;`, `&excl;` and the other punctuation names
 /// HTML5 added) and numeric `&#NN;` / `&#xHH;` references.
+///
+/// Returns the input borrowed (no allocation) when it contains nothing to decode. Unknown or
+/// malformed entities are left as written; `&nbsp;` becomes a plain space.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::util::html_unescape;
+///
+/// assert_eq!(html_unescape("Tom &amp; Jerry &#8211; &#x1F600;"), "Tom & Jerry \u{2013} \u{1F600}");
+/// assert_eq!(html_unescape("&bogus; stays"), "&bogus; stays");
+/// ```
 pub fn html_unescape(s: &str) -> Cow<'_, str> {
     if !s.contains('&') {
         return Cow::Borrowed(s);
@@ -73,6 +127,7 @@ pub fn html_unescape(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// One entity body (between `&` and `;`) to its character.
 fn decode_entity(e: &str) -> Option<char> {
     if let Some(num) = e.strip_prefix('#') {
         let code = match num.strip_prefix(['x', 'X']) {
@@ -395,7 +450,20 @@ const NAMED: &[(&str, u32)] = &[
 ];
 
 /// First capture group (or the whole match if the pattern has none) of the
-/// first pattern that matches `text`.
+/// first pattern that matches `text`. Patterns are tried in the order given, which is how an
+/// extractor expresses "the new page layout, else the old one".
+///
+/// # Examples
+///
+/// ```
+/// use regex::Regex;
+/// use telluride::util::search_regex;
+///
+/// let new = Regex::new(r#"data-id="(\d+)""#).unwrap();
+/// let old = Regex::new(r"video_id=(\d+)").unwrap();
+/// assert_eq!(search_regex(&[&new, &old], "x video_id=42 y"), Some("42"));
+/// assert_eq!(search_regex(&[&new, &old], "nothing"), None);
+/// ```
 pub fn search_regex<'a>(patterns: &[&Regex], text: &'a str) -> Option<&'a str> {
     patterns.iter().find_map(|re| {
         re.captures(text)
@@ -407,7 +475,18 @@ pub fn search_regex<'a>(patterns: &[&Regex], text: &'a str) -> Option<&'a str> {
 /// Turns the `Set-Cookie` lines of an answer (joined by `\n`, as
 /// `http::UreqFetcher` keeps repeated headers) into the value of a `Cookie`
 /// header: `name=value` pairs only, a later line replacing an earlier one with
-/// the same name, deleted (`=deleted`) and empty cookies left out.
+/// the same name, deleted (`=deleted`) and empty cookies left out. Attributes
+/// (`Path`, `Expires`, `HttpOnly`, ...) are dropped. Used to carry a session from a first request to the
+/// next.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::util::cookie_header;
+///
+/// let set_cookie = "a=1; Path=/; HttpOnly\nb=2; Secure\na=3\nold=deleted; Max-Age=0";
+/// assert_eq!(cookie_header(set_cookie), "a=3; b=2");
+/// ```
 pub fn cookie_header(set_cookie_lines: &str) -> String {
     let mut jar: Vec<(&str, &str)> = Vec::new();
     for line in set_cookie_lines.lines() {
@@ -430,7 +509,21 @@ pub fn cookie_header(set_cookie_lines: &str) -> String {
         .join("; ")
 }
 
-/// Parses `1234`, `1,234`, `1.234.567`-free integers, `12K`, `1.5M`, `2B`.
+/// Parses a count as sites write it: `1234`, `1,234`, `12K`, `1.5M`, `2B` (case-insensitive
+/// suffixes; thousands separators and spaces ignored). `None` for anything else, including
+/// negative or non-finite numbers.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::util::str_to_int;
+///
+/// assert_eq!(str_to_int("1,234"), Some(1234));
+/// assert_eq!(str_to_int("12k"), Some(12_000));
+/// assert_eq!(str_to_int("2B"), Some(2_000_000_000));
+/// assert_eq!(str_to_int("lots"), None);
+/// assert_eq!(str_to_int("-5"), None);
+/// ```
 pub fn str_to_int(s: &str) -> Option<u64> {
     let t = s.trim().replace([',', ' '], "");
     if t.is_empty() {
@@ -450,7 +543,21 @@ pub fn str_to_int(s: &str) -> Option<u64> {
 }
 
 /// Parses `90`, `1:30`, `01:02:03`, `PT1H2M3S`, `1h2m3s` and spelled-out
-/// `28 min`, `1 hour 2 minutes` into seconds.
+/// `28 min`, `1 hour 2 minutes` into seconds. A bare number is seconds; `h:m:s` groups
+/// are base 60. `None` when the text is not a duration (or overflows).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::util::parse_duration;
+///
+/// assert_eq!(parse_duration("90"), Some(90));
+/// assert_eq!(parse_duration("1:30"), Some(90));
+/// assert_eq!(parse_duration("PT1H2M3S"), Some(3723));
+/// assert_eq!(parse_duration("1h2m3s"), Some(3723));
+/// assert_eq!(parse_duration("28 min"), Some(1680));
+/// assert_eq!(parse_duration("soon"), None);
+/// ```
 pub fn parse_duration(s: &str) -> Option<u64> {
     let t = s.trim();
     if t.is_empty() {
@@ -523,7 +630,19 @@ fn parse_words(t: &str) -> Option<u64> {
 }
 
 /// Normalizes `2024-03-09`, `20240309`, `2024/03/09`, `2024-03-09T10:00:00Z`
-/// to `YYYYMMDD`, the shape of yt-dlp's `upload_date`.
+/// to `YYYYMMDD`, the shape of yt-dlp's `upload_date`. Only the leading numeric date is read
+/// (time and zone are ignored, no calendar validation); `None` when fewer than eight digits
+/// lead the text. For month names see [`scrape::text_date`](crate::scrape::text_date).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::util::unified_date;
+///
+/// assert_eq!(unified_date("2024/03/09").as_deref(), Some("20240309"));
+/// assert_eq!(unified_date("20240309").as_deref(), Some("20240309"));
+/// assert_eq!(unified_date("March 9").as_deref(), None);
+/// ```
 pub fn unified_date(s: &str) -> Option<String> {
     let digits: String = s
         .trim()
@@ -534,7 +653,13 @@ pub fn unified_date(s: &str) -> Option<String> {
     (digits.len() >= 8).then(|| digits[..8].to_string())
 }
 
-/// Collapses whitespace runs and trims.
+/// Collapses whitespace runs (including newlines and tabs) into single spaces and trims.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(telluride::util::clean_text("  a \n\t b  "), "a b");
+/// ```
 pub fn clean_text(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }

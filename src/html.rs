@@ -2,17 +2,55 @@
 //!
 //! These are regex scanners, not a DOM. They never panic and never recurse,
 //! and are a fuzz target (`fuzz/fuzz_targets/html_scrape.rs`).
+//!
+//! Real pages are not well-formed XML, and a full HTML parser would be a large dependency for
+//! what extractors need: the `og:video` meta tag, the `<video src>` element, the JSON-LD blob.
+//! So each function runs a compiled regular expression over the text and returns owned
+//! strings. The `regex` crate matches in linear time, which is what makes "never panics, cannot
+//! be made slow by a hostile page" true. Values are HTML-unescaped
+//! ([`util::html_unescape`](crate::util::html_unescape)).
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::html;
+//!
+//! let page = r#"<html><head><title> My  page </title>
+//!   <meta property="og:video" content="https://cdn.example.com/v.mp4">
+//!   <script type="application/ld+json">{"@type":"VideoObject","name":"Clip"}</script>
+//!   </head><body><video src="/media/clip.webm"></video></body></html>"#;
+//!
+//! assert_eq!(html::title(page).as_deref(), Some("My page"));
+//! assert_eq!(
+//!     html::meta_content(page, &["og:video"]).as_deref(),
+//!     Some("https://cdn.example.com/v.mp4")
+//! );
+//! assert_eq!(html::media_sources(page)[0].url, "/media/clip.webm");
+//! assert_eq!(html::json_ld(page)[0]["name"], "Clip");
+//! ```
 
 use crate::util::html_unescape;
 use regex::Regex;
 use std::sync::OnceLock;
 
+/// Compiles `pattern` once per process and caches it in `cell`. The patterns are literals in
+/// this file, so the `expect` can only fail at the first test run, never on input.
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).expect("static regex is valid"))
 }
 
 /// Parses the attributes of one start tag (`<meta a="b" c=d>`), names lower-cased,
-/// values HTML-unescaped.
+/// values HTML-unescaped. Values may be double-quoted, single-quoted or bare; a repeated
+/// attribute appears repeatedly, in order.
+///
+/// # Examples
+///
+/// ```
+/// let attrs = telluride::html::attributes(r#"<meta Property="og:title" content='A &amp; B' x=1>"#);
+/// assert_eq!(attrs[0], ("property".to_string(), "og:title".to_string()));
+/// assert_eq!(attrs[1], ("content".to_string(), "A & B".to_string()));
+/// assert_eq!(attrs[2], ("x".to_string(), "1".to_string()));
+/// ```
 pub fn attributes(tag: &str) -> Vec<(String, String)> {
     static ATTR: OnceLock<Regex> = OnceLock::new();
     let r = re(
@@ -31,7 +69,16 @@ pub fn attributes(tag: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The value of attribute `name` in `tag`.
+/// The value of attribute `name` (lower-case) in `tag`, the first one when repeated.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(
+///     telluride::html::attr(r#"<source src="a.mp4" type="video/mp4">"#, "type").as_deref(),
+///     Some("video/mp4")
+/// );
+/// ```
 pub fn attr(tag: &str, name: &str) -> Option<String> {
     attributes(tag)
         .into_iter()
@@ -39,6 +86,7 @@ pub fn attr(tag: &str, name: &str) -> Option<String> {
         .map(|(_, v)| v)
 }
 
+/// All start tags named `name` (`meta`, `video`, `audio`; anything else means `source`), as text.
 fn tags<'a>(html: &'a str, name: &str) -> Vec<&'a str> {
     static META: OnceLock<Regex> = OnceLock::new();
     static VIDEO: OnceLock<Regex> = OnceLock::new();
@@ -54,7 +102,19 @@ fn tags<'a>(html: &'a str, name: &str) -> Vec<&'a str> {
 }
 
 /// The `content` of the first `<meta>` whose `property`, `name` or `itemprop`
-/// equals one of `names` (checked in the order given).
+/// equals one of `names` (checked in the order given, compared case-insensitively). Empty
+/// contents are skipped, so a placeholder `content=""` falls through to the next candidate.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::html::meta_content;
+///
+/// let page = r#"<meta name="twitter:title" content="T"><meta property="og:title" content="O">"#;
+/// // The order of `names` decides, not the order in the page.
+/// assert_eq!(meta_content(page, &["og:title", "twitter:title"]).as_deref(), Some("O"));
+/// assert_eq!(meta_content(page, &["og:image"]), None);
+/// ```
 pub fn meta_content(html: &str, names: &[&str]) -> Option<String> {
     let metas: Vec<Vec<(String, String)>> =
         tags(html, "meta").into_iter().map(attributes).collect();
@@ -77,7 +137,16 @@ pub fn meta_content(html: &str, names: &[&str]) -> Option<String> {
     })
 }
 
-/// The page `<title>`, unescaped and whitespace-collapsed.
+/// The page `<title>`, unescaped and whitespace-collapsed; `None` when missing or empty.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(
+///     telluride::html::title("<title>\n  Tom &amp; Jerry \n</title>").as_deref(),
+///     Some("Tom & Jerry")
+/// );
+/// ```
 pub fn title(html: &str) -> Option<String> {
     static TITLE: OnceLock<Regex> = OnceLock::new();
     let r = re(&TITLE, r"(?is)<title[^>]*>(.*?)</title>");
@@ -86,17 +155,30 @@ pub fn title(html: &str) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
-/// A media element source found in the page.
+/// A media element source found in the page, as returned by [`media_sources`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaSource {
-    /// The (possibly relative) URL.
+    /// The `src` exactly as written: possibly relative, so resolve it with
+    /// [`Url::join`](crate::url::Url::join).
     pub url: String,
     /// The `type` attribute, if present.
     pub mime: Option<String>,
 }
 
 /// `src` of every `<video>`, `<audio>` and `<source>` tag, in document order
-/// of tag kind (video, audio, source).
+/// of tag kind (video tags first, then audio, then source). Tags without a `src`, and
+/// `blob:` / `data:` sources (nothing a downloader can fetch), are skipped.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::html::media_sources;
+///
+/// let page = r#"<video src="blob:abc"></video><video><source src="a.mp4" type="video/mp4"></video>"#;
+/// let found = media_sources(page);
+/// assert_eq!(found.len(), 1);
+/// assert_eq!(found[0].mime.as_deref(), Some("video/mp4"));
+/// ```
 pub fn media_sources(html: &str) -> Vec<MediaSource> {
     ["video", "audio", "source"]
         .iter()
@@ -118,7 +200,17 @@ pub fn media_sources(html: &str) -> Vec<MediaSource> {
 }
 
 /// Every JSON object inside `<script type="application/ld+json">`. Arrays and
-/// `@graph` wrappers are flattened.
+/// `@graph` wrappers are flattened (to a bounded depth); blocks that are not valid JSON are
+/// ignored. Sites publish `VideoObject` data there, with a `contentUrl`.
+///
+/// # Examples
+///
+/// ```
+/// let page = r#"<script type="application/ld+json">[{"a":1},{"@graph":[{"b":2}]}]</script>"#;
+/// let objects = telluride::html::json_ld(page);
+/// assert_eq!(objects.len(), 2);
+/// assert_eq!(objects[1]["b"], 2);
+/// ```
 pub fn json_ld(html: &str) -> Vec<serde_json::Value> {
     static LD: OnceLock<Regex> = OnceLock::new();
     let r = re(
@@ -134,6 +226,8 @@ pub fn json_ld(html: &str) -> Vec<serde_json::Value> {
     out
 }
 
+/// Flattens arrays and `@graph` wrappers into `out`; deeper than 4 levels is dropped, which bounds
+/// the recursion whatever a hostile page nests.
 fn flatten_ld(v: serde_json::Value, out: &mut Vec<serde_json::Value>, depth: u8) {
     if depth > 4 {
         return;

@@ -1,11 +1,63 @@
 //! HTTP access behind a trait, so extractors are tested against recorded
 //! fixtures (`tests/common`) and never touch the network in CI.
+//!
+//! **Every byte of network traffic in Telluride goes through [`Fetcher`].** Extractors,
+//! the probe, the HLS/DASH expanders and the downloader receive a `&dyn Fetcher` and never
+//! build an HTTP client themselves. That one rule gives the project its testing story (a test
+//! passes a map of canned responses), its portability (the Android library and the CLI share
+//! the code and differ only in the fetcher they construct) and its safety (timeouts, size
+//! limits and TLS settings live in one place).
+//!
+//! The module offers:
+//!
+//! - the trait [`Fetcher`] with two operations: [`fetch`](Fetcher::fetch) for pages and
+//!   manifests (whole body in memory) and [`open`](Fetcher::open) for media (a streaming reader);
+//! - plain data types describing a call: [`Request`], [`Method`], and its answers
+//!   [`Response`] and [`Stream`];
+//! - [`UreqFetcher`], the real implementation over one shared `ureq` agent;
+//! - helpers every extractor uses: [`get_ok`] (require 2xx, with a readable message for a
+//!   Cloudflare bot check) and [`std_headers`] (what yt-dlp sends with every request).
+//!
+//! # Examples
+//!
+//! A fetcher over an in-memory map: the whole technique behind Telluride's offline tests. See
+//! `examples/custom_fetcher.rs` for the full tutorial.
+//!
+//! ```
+//! use std::collections::BTreeMap;
+//! use telluride::error::{Error, Result};
+//! use telluride::http::{get_ok, Fetcher, Request, Response, Stream};
+//!
+//! struct Canned(BTreeMap<String, String>);
+//!
+//! impl Fetcher for Canned {
+//!     fn fetch(&self, req: &Request) -> Result<Response> {
+//!         let (status, body) = match self.0.get(&req.url) {
+//!             Some(text) => (200, text.clone().into_bytes()),
+//!             None => (404, Vec::new()),
+//!         };
+//!         Ok(Response { status, final_url: req.url.clone(), headers: BTreeMap::new(), body })
+//!     }
+//!     fn open(&self, req: &Request) -> Result<Stream> {
+//!         Err(Error::Network(format!("no media in this fake: {}", req.url)))
+//!     }
+//! }
+//!
+//! let fetcher = Canned(BTreeMap::from([("https://a.example/".to_string(), "hi".to_string())]));
+//! assert_eq!(get_ok(&fetcher, &Request::get("https://a.example/")).unwrap().text(), "hi");
+//! assert!(matches!(
+//!     get_ok(&fetcher, &Request::get("https://a.example/missing")),
+//!     Err(Error::Http { status: 404, .. })
+//! ));
+//! ```
 
 use crate::error::{Error, Result};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// The User-Agent used for page and API requests.
+/// The User-Agent used for page and API requests: a current desktop Chrome, because many sites
+/// refuse or degrade unfamiliar clients. It is also what [`std_headers`] advertises, and so what
+/// FrostWire sends on its own media requests.
 pub const USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
      Chrome/133.0.0.0 Safari/537.36";
@@ -14,6 +66,14 @@ pub const USER_AGENT: &str =
 /// `http_headers` of every format. FrostWire copies the allow-listed ones
 /// (`User-Agent`, `Accept`, `Accept-Language`, `Sec-Fetch-Mode`, `Referer`,
 /// ...) onto its own media requests.
+///
+/// # Examples
+///
+/// ```
+/// let h = telluride::http::std_headers();
+/// assert_eq!(h["User-Agent"], telluride::http::USER_AGENT);
+/// assert!(h.contains_key("Accept-Language"));
+/// ```
 pub fn std_headers() -> BTreeMap<String, String> {
     BTreeMap::from([
         ("User-Agent".to_string(), USER_AGENT.to_string()),
@@ -26,34 +86,59 @@ pub fn std_headers() -> BTreeMap<String, String> {
     ])
 }
 
-/// HTTP method.
+/// HTTP method: the three Telluride uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
-    /// GET
+    /// `GET`
     Get,
-    /// POST
+    /// `POST` (a JSON API call; see [`Request::post_json`]).
     Post,
-    /// HEAD
+    /// `HEAD`: headers only, the answer's body is empty.
     Head,
 }
 
-/// A request description.
+/// A request description: plain data, so a [`Fetcher`] (real or fake) can be a few lines.
+///
+/// Build one with [`Request::get`], [`Request::page`] or [`Request::post_json`] and add
+/// headers or a timeout with the chainable [`header`](Request::header) and
+/// [`timeout`](Request::timeout).
+///
+/// # Examples
+///
+/// ```
+/// use std::time::Duration;
+/// use telluride::http::{Method, Request};
+///
+/// let req = Request::get("https://api.example.com/v1/video/1")
+///     .header("Authorization", "Bearer t")
+///     .timeout(Duration::from_secs(5));
+/// assert_eq!(req.method, Method::Get);
+/// assert_eq!(req.headers["Authorization"], "Bearer t");
+/// assert_eq!(req.timeout, Some(Duration::from_secs(5)));
+/// ```
 #[derive(Debug, Clone)]
 pub struct Request {
     /// Method.
     pub method: Method,
     /// Absolute URL.
     pub url: String,
-    /// Extra headers (case-insensitive names are the caller's business).
+    /// Extra headers (case-insensitive names are the caller's business). Ordered by name.
     pub headers: BTreeMap<String, String>,
-    /// Request body for POST.
+    /// Request body for POST; empty otherwise.
     pub body: Vec<u8>,
     /// Overall time limit for this request; the fetcher's default when `None`.
     pub timeout: Option<Duration>,
 }
 
 impl Request {
-    /// A plain GET.
+    /// A plain `GET` with no headers (the fetcher's own User-Agent applies).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let r = telluride::http::Request::get("https://example.com/");
+    /// assert!(r.headers.is_empty() && r.body.is_empty());
+    /// ```
     pub fn get(url: impl Into<String>) -> Self {
         Request {
             method: Method::Get,
@@ -64,16 +149,33 @@ impl Request {
         }
     }
 
-    /// A GET of a web page with yt-dlp's standard headers, as yt-dlp sends on
+    /// A `GET` of a web page with yt-dlp's standard headers ([`std_headers`]), as yt-dlp sends on
     /// every request. Some sites (Threads, Instagram) only put a post's data in
     /// the page for a request that carries them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let r = telluride::http::Request::page("https://example.com/");
+    /// assert!(r.headers.contains_key("Accept"));
+    /// ```
     pub fn page(url: impl Into<String>) -> Self {
         let mut r = Request::get(url);
         r.headers = std_headers();
         r
     }
 
-    /// A POST with a JSON body.
+    /// A `POST` with `json` as the body and `Content-Type: application/json`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use telluride::http::{Method, Request};
+    ///
+    /// let r = Request::post_json("https://api.example.com/q", r#"{"id":1}"#);
+    /// assert_eq!(r.method, Method::Post);
+    /// assert_eq!(r.body, br#"{"id":1}"#);
+    /// ```
     pub fn post_json(url: impl Into<String>, json: &str) -> Self {
         let mut r = Request::get(url);
         r.method = Method::Post;
@@ -83,13 +185,14 @@ impl Request {
         r
     }
 
-    /// Adds a header.
+    /// Adds (or replaces, by exact name) a header and returns the request.
     pub fn header(mut self, name: &str, value: &str) -> Self {
         self.headers.insert(name.to_string(), value.to_string());
         self
     }
 
-    /// Limits the whole request to `limit` (connect, send and receive).
+    /// Limits the whole request to `limit` (connect, send and receive). The [`probe`](crate::probe)
+    /// uses 3 s so a slow CDN cannot stall extraction.
     pub fn timeout(mut self, limit: Duration) -> Self {
         self.timeout = Some(limit);
         self
@@ -97,41 +200,66 @@ impl Request {
 }
 
 /// A response, fully read into memory (pages and manifests only; media goes
-/// through [`Fetcher::open`]).
+/// through [`Fetcher::open`]). A non-2xx status is **not** an error at this level.
 #[derive(Debug, Clone)]
 pub struct Response {
-    /// Status code.
+    /// HTTP status code.
     pub status: u16,
-    /// URL after redirects.
+    /// URL after redirects: relative links in the body resolve against it, not against the
+    /// requested URL.
+    ///
+    /// (For a fake, repeat the request's URL.)
     pub final_url: String,
-    /// Lower-cased header names.
+    /// Lower-cased header names; a header sent several times (`set-cookie`) has its values
+    /// joined by `\n`.
     pub headers: BTreeMap<String, String>,
-    /// Body bytes.
+    /// Body bytes (at most 64 MiB with the real fetcher).
     pub body: Vec<u8>,
 }
 
 impl Response {
-    /// The body as text (lossy UTF-8).
+    /// The body as text; invalid UTF-8 is replaced by U+FFFD, never an error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::collections::BTreeMap;
+    /// use telluride::http::Response;
+    ///
+    /// let r = Response { status: 200, final_url: String::new(), headers: BTreeMap::new(), body: b"ok".to_vec() };
+    /// assert_eq!(r.text(), "ok");
+    /// ```
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
 
-    /// A header by lower-case name.
+    /// A header by **lower-case** name (`"content-type"`), `None` when absent.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).map(String::as_str)
     }
 }
 
-/// Anything that can perform requests.
+/// Anything that can perform requests: the single door to the network.
+///
+/// Implement it to run Telluride over another HTTP stack, to add caching or logging, or to
+/// replay recorded pages in tests (`tests/common::MockFetcher` does). The trait is `Sync`
+/// because the probe and [`util::par_map`](crate::util::par_map) call one fetcher from several
+/// threads at once; implementors must therefore be safe to share (interior mutability behind
+/// a `Mutex`, as the test mock does).
+///
+/// Implementations should follow redirects, decompress `gzip`, apply
+/// [`Request::timeout`] when set, and report **transport** failures as [`Error::Network`] while
+/// returning every HTTP status as a normal [`Response`].
 pub trait Fetcher: Sync {
-    /// Performs `req` and reads the whole body.
+    /// Performs `req` and reads the whole body into memory: for pages, API answers and manifests.
     ///
     /// # Errors
     /// [`Error::Network`] for transport failures. Non-2xx statuses are **not**
     /// errors here; use [`Response::status`] or [`get_ok`].
     fn fetch(&self, req: &Request) -> Result<Response>;
 
-    /// Opens `req` for streaming (media downloads).
+    /// Opens `req` for streaming (media downloads and the probe's first-bytes check): the
+    /// body is read by the caller, which may stop early.
     ///
     /// # Errors
     /// [`Error::Network`] / [`Error::Http`].
@@ -139,24 +267,44 @@ pub trait Fetcher: Sync {
 
     /// Whether answers worth keeping between runs (a site's public API key) may be stored on disk.
     /// Only the real network says yes: a test double must never write to the user's cache nor
-    /// read what another test left there.
+    /// read what another test left there. Defaults to `false`.
     fn persist_cache(&self) -> bool {
         false
     }
 }
 
-/// A streaming response body.
+/// A streaming response body, returned by [`Fetcher::open`]. Unlike [`Response`] nothing has
+/// been read yet: dropping the reader abandons the rest of the body.
 pub struct Stream {
     /// Status code.
     pub status: u16,
     /// Lower-cased header names.
     pub headers: BTreeMap<String, String>,
-    /// The body.
+    /// The body, to read incrementally. `Send` so the downloader can hand it to a worker thread.
     pub reader: Box<dyn std::io::Read + Send>,
 }
 
 /// Whether `resp` is Cloudflare's bot check ("Attention Required!", "Just a moment..."), which
 /// only a real browser passes, and not the page that was asked for.
+///
+/// Recognized by status (403, 429 or 503) *and* either the `cf-mitigated: challenge` header or
+/// a telltale string in the first 16 KiB of the body, so an ordinary 403 is not mistaken for it.
+///
+/// # Examples
+///
+/// ```
+/// use std::collections::BTreeMap;
+/// use telluride::http::{is_cloudflare_challenge, Response};
+///
+/// let challenge = Response {
+///     status: 403,
+///     final_url: String::new(),
+///     headers: BTreeMap::from([("cf-mitigated".to_string(), "challenge".to_string())]),
+///     body: Vec::new(),
+/// };
+/// assert!(is_cloudflare_challenge(&challenge));
+/// assert!(!is_cloudflare_challenge(&Response { headers: BTreeMap::new(), ..challenge }));
+/// ```
 pub fn is_cloudflare_challenge(resp: &Response) -> bool {
     if !matches!(resp.status, 403 | 429 | 503) {
         return false;
@@ -174,8 +322,14 @@ pub fn is_cloudflare_challenge(resp: &Response) -> bool {
         || (head.contains("Just a moment...") && head.contains("cloudflare"))
 }
 
-/// GET `url` and require a 2xx answer. A Cloudflare bot check says so, in words, instead of a
-/// bare "HTTP Error 403".
+/// Performs `req` and requires a 2xx answer: the `fetch` extractors almost always want.
+///
+/// A Cloudflare bot check says so, in words ([`Error::Extractor`] with key `Cloudflare`),
+/// instead of a bare "HTTP Error 403".
+///
+/// # Errors
+/// [`Error::Network`] from the fetcher, [`Error::Extractor`] for a bot check, otherwise
+/// [`Error::Http`] with the status and the (truncated) URL.
 pub fn get_ok(fetcher: &dyn Fetcher, req: &Request) -> Result<Response> {
     let resp = fetcher.fetch(req)?;
     if (200..300).contains(&resp.status) {
@@ -198,13 +352,30 @@ pub fn get_ok(fetcher: &dyn Fetcher, req: &Request) -> Result<Response> {
 }
 
 /// The real network, through one shared `ureq` agent (connection reuse).
+///
+/// Built once and shared (it is `Sync`): the CLI creates one in `main`, the JNI library keeps
+/// one for the process. Timeouts are a 15 s connect and a 60 s overall default (override per
+/// request with [`Request::timeout`]); bodies read by [`Fetcher::fetch`] are capped at 64 MiB;
+/// redirects are followed and `gzip` is decoded; TLS is `rustls` with the webpki roots.
+///
+/// # Examples
+///
+/// ```no_run
+/// use telluride::http::{get_ok, Fetcher, Request, UreqFetcher};
+///
+/// let fetcher = UreqFetcher::new(false);
+/// let page = get_ok(&fetcher, &Request::page("https://example.com/"))?;
+/// println!("{} bytes from {}", page.body.len(), page.final_url);
+/// # Ok::<(), telluride::Error>(())
+/// ```
 pub struct UreqFetcher {
     agent: ureq::Agent,
 }
 
 impl UreqFetcher {
     /// Builds an agent with sane timeouts. `insecure` disables certificate
-    /// verification (`--no-check-certificate`); it is off by default.
+    /// verification (`--no-check-certificate`); it is off by default and should only be turned on
+    /// behind a TLS-inspecting proxy, because it removes protection against interception.
     pub fn new(insecure: bool) -> Self {
         let tls = ureq::tls::TlsConfig::builder()
             .disable_verification(insecure)
@@ -220,6 +391,8 @@ impl UreqFetcher {
         UreqFetcher { agent }
     }
 
+    /// Sends `req` without reading the body; transport errors are truncated so a URL carrying a
+    /// token cannot fill a log line.
     fn send(&self, req: &Request) -> Result<ureq::http::Response<ureq::Body>> {
         let net =
             |e: ureq::Error| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300));

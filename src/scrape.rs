@@ -5,6 +5,45 @@
 //!
 //! Everything here treats its input as hostile: no panics, no recursion on
 //! attacker-controlled depth, no unbounded allocation beyond the input size.
+//!
+//! If [`html`](crate::html) answers "what does this *page* say?", this module answers the
+//! questions an extractor asks next. The functions fall into groups:
+//!
+//! - **JSON lookups** ([`json_get`], [`str_at`], [`u64_at`], [`f64_at`], [`u32_at`],
+//!   [`balanced_json`], [`search_json`]): tolerant `traverse_obj`, because sites are inconsistent
+//!   about numbers-as-strings and missing keys.
+//! - **Fetching** ([`get_text`], [`get_json`], [`parse_json`], [`json_with_status`],
+//!   [`json_array`]): thin wrappers over [`http::get_ok`](crate::http::get_ok) with the right error
+//!   mapping, and no response body ever in an error message.
+//! - **Small parsers** ([`determine_ext`], [`url_or_none`], [`date_from_timestamp`],
+//!   [`text_date`], [`truncate_string`], [`clean_html`], [`base64_decode`], [`xor_cipher`],
+//!   [`sha1_hex`], [`clean_podcast_url`], [`js_call_arg`]): ports of yt-dlp utilities.
+//! - **Manifests** ([`hls_formats`] and variants, [`dash_formats`]): fetch and expand a master
+//!   playlist or MPD into [`Format`]s.
+//! - **Building the answer** ([`new_info`], [`format_from_url`], [`ranked`] / [`sort_ranked`],
+//!   [`finish`] / [`finish_ordered`], [`dedupe_format_ids`], [`delegate`]): the beginning and the
+//!   end of every extractor.
+//!
+//! # Examples
+//!
+//! The shape of a typical extractor body, over an API answer already in hand:
+//!
+//! ```
+//! use telluride::scrape::{finish, format_from_url, new_info, parse_json, str_at, u32_at};
+//! use telluride::model::Extracted;
+//!
+//! let api = parse_json(r#"{"title":"Sunset","files":[{"url":"https://cdn.example.com/s.mp4","h":"720"}]}"#)?;
+//!
+//! let mut info = new_info("example", "Example", "s1", &str_at(&api, &["title"]).unwrap(), "https://example.com/s1");
+//! let mut f = format_from_url("720p", &str_at(&api, &["files", "0", "url"]).unwrap());
+//! f.height = u32_at(&api, &["files", "0", "h"]); // a number given as a string still works
+//! info.formats.push(f);
+//!
+//! let Extracted::Video(video) = finish("Example", info)? else { unreachable!() };
+//! assert_eq!(video.formats[0].height, Some(720));
+//! assert_eq!(video.ext, "mp4");
+//! # Ok::<(), telluride::Error>(())
+//! ```
 
 use crate::error::{Error, Result};
 use crate::http::{get_ok, Fetcher, Request};
@@ -13,6 +52,18 @@ use regex::Regex;
 use serde_json::Value;
 
 /// A lazily compiled, process-wide regex: `re!(r"...")` yields `&'static Regex`.
+///
+/// The pattern is compiled on first use and cached in a `static` at the call site, so calling
+/// it in a hot function costs a lookup, not a compile. The pattern **must be a valid regex
+/// literal**: an invalid one panics the first time it runs (a bug caught by any test that
+/// reaches the line, never by input). Exported at the crate root (`telluride::re!`).
+///
+/// # Examples
+///
+/// ```
+/// let id = telluride::re!(r"/video/(\d+)").captures("https://x.com/video/42").unwrap();
+/// assert_eq!(&id[1], "42");
+/// ```
 #[macro_export]
 macro_rules! re {
     ($pattern:expr) => {{
@@ -22,7 +73,19 @@ macro_rules! re {
 }
 
 /// Walks `path` through objects (by key) and arrays (by decimal index), like
-/// yt-dlp's `traverse_obj(data, ('a', 'b', 0))`.
+/// yt-dlp's `traverse_obj(data, ('a', 'b', 0))`. `None` as soon as a step is missing, is the wrong
+/// kind of value or an index is out of range; never panics.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::json_get;
+///
+/// let v = serde_json::json!({"a": {"b": [10, 20]}});
+/// assert_eq!(json_get(&v, &["a", "b", "1"]), Some(&serde_json::json!(20)));
+/// assert_eq!(json_get(&v, &["a", "x"]), None);
+/// assert_eq!(json_get(&v, &[]), Some(&v));
+/// ```
 pub fn json_get<'a>(v: &'a Value, path: &[&str]) -> Option<&'a Value> {
     path.iter().try_fold(v, |cur, key| match cur {
         Value::Object(m) => m.get(*key),
@@ -31,7 +94,17 @@ pub fn json_get<'a>(v: &'a Value, path: &[&str]) -> Option<&'a Value> {
     })
 }
 
-/// A non-empty string at `path`; numbers and booleans are not coerced.
+/// A non-empty string at `path`; numbers and booleans are not coerced (an empty string is `None`
+/// too, since "missing" and "empty" mean the same to an extractor).
+///
+/// # Examples
+///
+/// ```
+/// let v = serde_json::json!({"t": "hi", "e": "", "n": 5});
+/// assert_eq!(telluride::scrape::str_at(&v, &["t"]).as_deref(), Some("hi"));
+/// assert_eq!(telluride::scrape::str_at(&v, &["e"]), None);
+/// assert_eq!(telluride::scrape::str_at(&v, &["n"]), None);
+/// ```
 pub fn str_at(v: &Value, path: &[&str]) -> Option<String> {
     json_get(v, path)
         .and_then(Value::as_str)
@@ -40,7 +113,21 @@ pub fn str_at(v: &Value, path: &[&str]) -> Option<String> {
 }
 
 /// A non-negative integer at `path`: JSON integers, whole floats and numeric
-/// strings are accepted (sites are inconsistent about it).
+/// strings are accepted (sites are inconsistent about it). Negative and non-finite values are
+/// `None`; fractions are truncated.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::u64_at;
+///
+/// let v = serde_json::json!({"a": 7, "b": "8", "c": 9.0, "d": -1, "e": "x"});
+/// assert_eq!(u64_at(&v, &["a"]), Some(7));
+/// assert_eq!(u64_at(&v, &["b"]), Some(8));
+/// assert_eq!(u64_at(&v, &["c"]), Some(9));
+/// assert_eq!(u64_at(&v, &["d"]), None);
+/// assert_eq!(u64_at(&v, &["e"]), None);
+/// ```
 pub fn u64_at(v: &Value, path: &[&str]) -> Option<u64> {
     match json_get(v, path)? {
         Value::Number(n) => n.as_u64().or_else(|| {
@@ -53,7 +140,14 @@ pub fn u64_at(v: &Value, path: &[&str]) -> Option<u64> {
     }
 }
 
-/// A finite float at `path`; numeric strings are accepted.
+/// A finite float at `path`; numeric strings are accepted (frame rates, bitrates).
+///
+/// # Examples
+///
+/// ```
+/// let v = serde_json::json!({"fps": "29.97"});
+/// assert_eq!(telluride::scrape::f64_at(&v, &["fps"]), Some(29.97));
+/// ```
 pub fn f64_at(v: &Value, path: &[&str]) -> Option<f64> {
     match json_get(v, path)? {
         Value::Number(n) => n.as_f64().filter(|f| f.is_finite()),
@@ -62,13 +156,25 @@ pub fn f64_at(v: &Value, path: &[&str]) -> Option<f64> {
     }
 }
 
-/// `u64_at` narrowed to `u32` (heights, widths).
+/// [`u64_at`] narrowed to `u32` (heights, widths); `None` when it does not fit.
 pub fn u32_at(v: &Value, path: &[&str]) -> Option<u32> {
     u64_at(v, path).and_then(|n| u32::try_from(n).ok())
 }
 
 /// Returns the text of the balanced JSON object or array that starts at the
-/// first `{` or `[` of `text`, respecting string literals and escapes.
+/// first `{` or `[` of `text`, respecting string literals and escapes. A single linear scan
+/// with a depth counter (no recursion), so nesting depth cannot overflow the stack. `None` when
+/// the brackets never balance. The result is *not* validated as JSON.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::balanced_json;
+///
+/// let script = r#"var cfg = {"a": "}", "b": [1, {"c": 2}]}; other();"#;
+/// assert_eq!(balanced_json(script), Some(r#"{"a": "}", "b": [1, {"c": 2}]}"#));
+/// assert_eq!(balanced_json("{ unterminated"), None);
+/// ```
 pub fn balanced_json(text: &str) -> Option<&str> {
     let start = text.find(['{', '['])?;
     let bytes = text.as_bytes();
@@ -99,7 +205,19 @@ pub fn balanced_json(text: &str) -> Option<&str> {
 }
 
 /// yt-dlp's `_search_json`: finds `start` in `text` and parses the balanced
-/// JSON value that follows it.
+/// JSON value that follows it. How extractors read `ytInitialData = {...};`-style blobs out of
+/// a page's scripts. `None` when the marker is absent or what follows is not valid JSON.
+///
+/// # Examples
+///
+/// ```
+/// use regex::Regex;
+/// use telluride::scrape::search_json;
+///
+/// let page = "<script>window.__DATA__ = {\"id\": 5};</script>";
+/// let start = Regex::new(r"window\.__DATA__\s*=\s*").unwrap();
+/// assert_eq!(search_json(page, &start).unwrap()["id"], 5);
+/// ```
 pub fn search_json(text: &str, start: &Regex) -> Option<Value> {
     let m = start.find(text)?;
     let tail = &text[m.end()..];
@@ -109,11 +227,11 @@ pub fn search_json(text: &str, start: &Regex) -> Option<Value> {
 
 /// A format with the sort hints yt-dlp keeps beside it (`quality`,
 /// `preference`, ...), for extractors whose order the default sort alone
-/// does not give.
+/// does not give. Built by [`ranked`], sorted by [`sort_ranked`].
 pub struct Ranked {
     /// The format.
     pub format: Format,
-    /// Sort hints.
+    /// Sort hints (`quality`, `preference`, ...), see [`crate::formats::FormatExtra`].
     pub extra: crate::formats::FormatExtra,
 }
 
@@ -126,7 +244,20 @@ impl crate::formats::sort::Sortable for Ranked {
     }
 }
 
-/// `format` with yt-dlp's `quality` and `preference` set.
+/// Wraps `format` with yt-dlp's `quality` and `preference` hints (higher is better; `None`
+/// means "no opinion").
+///
+/// # Examples
+///
+/// ```
+/// use telluride::{model::Format, scrape::{ranked, sort_ranked}};
+///
+/// let sd = ranked(Format::new("sd", "https://e.com/sd.mp4", "mp4"), Some(2.0), None);
+/// let hd = ranked(Format::new("hd", "https://e.com/hd.mp4", "mp4"), Some(1.0), None);
+/// // The site's own quality hint beats everything else, so "sd" sorts last (best) here.
+/// let sorted = sort_ranked(vec![hd, sd], &[]);
+/// assert_eq!(sorted.last().map(|f| f.format_id.as_str()), Some("sd"));
+/// ```
 pub fn ranked(format: Format, quality: Option<f64>, preference: Option<f64>) -> Ranked {
     Ranked {
         format,
@@ -139,7 +270,8 @@ pub fn ranked(format: Format, quality: Option<f64>, preference: Option<f64>) -> 
 }
 
 /// Sorts worst to best with yt-dlp's order, `fields` being the extractor's
-/// `_format_sort_fields` (tried first).
+/// `_format_sort_fields` (tried first; an unparsable list falls back to the default order).
+/// See [`formats::sort`](crate::formats::sort) for the field syntax. The sort is stable.
 pub fn sort_ranked(mut items: Vec<Ranked>, fields: &[&str]) -> Vec<Format> {
     let spec = crate::formats::sort::SortSpec::parse(fields).unwrap_or_default();
     crate::formats::sort::sort_by_preference(&mut items, &spec);
@@ -148,7 +280,17 @@ pub fn sort_ranked(mut items: Vec<Ranked>, fields: &[&str]) -> Vec<Format> {
 
 /// The extension of a URL path (`.mp4`), lower-cased, like yt-dlp's
 /// `determine_ext`: query and fragment are ignored, and only short
-/// alphanumeric suffixes count.
+/// alphanumeric suffixes count (at most five characters).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::determine_ext;
+///
+/// assert_eq!(determine_ext("https://cdn.x.com/a/Clip.MP4?token=1#t").as_deref(), Some("mp4"));
+/// assert_eq!(determine_ext("https://x.com/watch"), None);
+/// assert_eq!(determine_ext("https://x.com/watch?f=a.mp4"), None); // the query is ignored
+/// ```
 pub fn determine_ext(url: &str) -> Option<String> {
     let path = url.split(['?', '#']).next()?;
     let last = path.rsplit('/').next()?;
@@ -158,7 +300,17 @@ pub fn determine_ext(url: &str) -> Option<String> {
 }
 
 /// yt-dlp's `url_or_none`: an `http(s)`, `rtmp*`, `mms`, `ftp` or
-/// scheme-relative URL; the latter is returned with `https:`.
+/// scheme-relative URL; the latter is returned with `https:`. Anything else (`javascript:`,
+/// `data:`, a bare path, an empty string) is `None`.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::url_or_none;
+///
+/// assert_eq!(url_or_none("//cdn.x.com/a.mp4").as_deref(), Some("https://cdn.x.com/a.mp4"));
+/// assert_eq!(url_or_none("javascript:void(0)"), None);
+/// ```
 pub fn url_or_none(s: &str) -> Option<String> {
     let t = s.trim();
     if t.is_empty() {
@@ -176,7 +328,17 @@ pub fn url_or_none(s: &str) -> Option<String> {
     ok.then(|| t.to_string())
 }
 
-/// Seconds since the epoch to `YYYYMMDD` (UTC), like `upload_date`.
+/// Seconds since the epoch to `YYYYMMDD` (UTC), like `upload_date`. Total over all `i64`
+/// inputs that fit the calendar arithmetic.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::date_from_timestamp;
+///
+/// assert_eq!(date_from_timestamp(0), "19700101");
+/// assert_eq!(date_from_timestamp(1_709_982_000), "20240309");
+/// ```
 pub fn date_from_timestamp(ts: i64) -> String {
     let z = ts.div_euclid(86_400) + 719_468;
     let era = z.div_euclid(146_097);
@@ -191,7 +353,18 @@ pub fn date_from_timestamp(ts: i64) -> String {
 }
 
 /// yt-dlp's `truncate_string(s, left)`: strings longer than `left` characters
-/// keep their first `left - 3` characters and end in `...`.
+/// keep their first `left - 3` characters and end in `...`, so the result is never longer than
+/// `left`. (Unlike [`util::truncate_for_log`](crate::util::truncate_for_log), which appends
+/// the ellipsis *after* `max` characters.)
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::truncate_string;
+///
+/// assert_eq!(truncate_string("abcdefghij", 6), "abc...");
+/// assert_eq!(truncate_string("short", 6), "short");
+/// ```
 pub fn truncate_string(s: &str, left: usize) -> String {
     if s.chars().count() <= left {
         s.to_string()
@@ -204,7 +377,16 @@ pub fn truncate_string(s: &str, left: usize) -> String {
 }
 
 /// yt-dlp's `clean_html`: `<br>` and paragraph ends become newlines, other
-/// tags vanish, entities are decoded, whitespace around lines is trimmed.
+/// tags vanish, entities are decoded, whitespace around lines is trimmed. For turning a
+/// description's HTML into the plain text FrostWire shows.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::clean_html;
+///
+/// assert_eq!(clean_html("Hello<br>&amp; <b>welcome</b></p><p>Bye"), "Hello\n& welcome\nBye");
+/// ```
 pub fn clean_html(s: &str) -> String {
     let breaks = crate::re!(r"(?i)<br\s*/?>|</p>\s*<p[^>]*>");
     let tags = crate::re!(r"<[^>]*>");
@@ -220,7 +402,17 @@ pub fn clean_html(s: &str) -> String {
 }
 
 /// Decodes standard (or URL-safe) base64, ignoring padding and whitespace.
-/// Returns `None` on any other character.
+/// Returns `None` on any other character. (Padding is optional because sites strip it.)
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::base64_decode;
+///
+/// assert_eq!(base64_decode("aGVsbG8"), Some(b"hello".to_vec()));
+/// assert_eq!(base64_decode("aGVs bG8="), Some(b"hello".to_vec()));
+/// assert_eq!(base64_decode("a$b"), None);
+/// ```
 pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let (mut acc, mut bits) = (0u32, 0u32);
@@ -245,7 +437,17 @@ pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// XORs `data` with `key` repeated (an empty key returns `data` unchanged).
+/// XORs `data` with `key` repeated (an empty key returns `data` unchanged). The weak obfuscation
+/// some players put on URLs; applying it twice is the identity.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::xor_cipher;
+///
+/// let secret = xor_cipher(b"k", b"abc");
+/// assert_eq!(xor_cipher(b"k", &secret), b"abc");
+/// ```
 pub fn xor_cipher(key: &[u8], data: &[u8]) -> Vec<u8> {
     if key.is_empty() {
         return data.to_vec();
@@ -258,7 +460,19 @@ pub fn xor_cipher(key: &[u8], data: &[u8]) -> Vec<u8> {
 
 /// Dates written with a month name (`Nov 07, 2017`, `7 November 2017`,
 /// `Monday, 29 Nov 2012`) or numerically (`2017-11-07`) to `YYYYMMDD`; the
-/// month-name subset of yt-dlp's `unified_strdate`.
+/// month-name subset of yt-dlp's `unified_strdate`. Month names are matched by their first
+/// three letters (English only); a day outside 1..=31 is `None`. Falls back to
+/// [`util::unified_date`](crate::util::unified_date) for numeric dates.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::text_date;
+///
+/// assert_eq!(text_date("Nov 07, 2017").as_deref(), Some("20171107"));
+/// assert_eq!(text_date("Monday, 29 Nov 2012").as_deref(), Some("20121129"));
+/// assert_eq!(text_date("2017-11-07").as_deref(), Some("20171107"));
+/// ```
 pub fn text_date(s: &str) -> Option<String> {
     const MONTHS: [&str; 12] = [
         "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
@@ -294,7 +508,17 @@ pub fn text_date(s: &str) -> Option<String> {
 }
 
 /// SHA-1 of `data` as lowercase hex. Some site APIs sign requests with it
-/// (Jamendo's `X-Jam-Call`); it is not used for anything security relevant.
+/// (Jamendo's `X-Jam-Call`); it is not used for anything security relevant. A hand-rolled SHA-1
+/// avoids a dependency; **do not use it to protect anything**.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(
+///     telluride::scrape::sha1_hex(b"abc"),
+///     "a9993e364706816aba3e25717850c26c9cd0d89d"
+/// );
+/// ```
 pub fn sha1_hex(data: &[u8]) -> String {
     let mut h: [u32; 5] = [
         0x6745_2301,
@@ -347,6 +571,17 @@ pub fn sha1_hex(data: &[u8]) -> String {
 /// yt-dlp's `clean_podcast_url`: drops the analytics redirect prefixes
 /// (`chtbl.com/track/...`, `dts.podtrac.com/redirect.mp3/...`, ...) that
 /// podcast hosts put in front of the real media URL.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::clean_podcast_url;
+///
+/// assert_eq!(
+///     clean_podcast_url("https://chtbl.com/track/ABC/traffic.example.com/ep1.mp3"),
+///     "https://traffic.example.com/ep1.mp3"
+/// );
+/// ```
 pub fn clean_podcast_url(url: &str) -> String {
     let stripped = crate::re!(
         r"(?:(?:chtbl\.com/track|media\.blubrry\.com|play\.podtrac\.com|chrt\.fm/track|mgln\.ai/e)(?:/[^/.]+)?|(?:dts|www)\.podtrac\.com/(?:pts/)?redirect\.[0-9a-z]{3,4}|flex\.acast\.com|pd(?:cn\.co|st\.fm)/e|[0-9]\.gum\.fm|pscrb\.fm/rss/p)/"
@@ -357,7 +592,7 @@ pub fn clean_podcast_url(url: &str) -> String {
         .into_owned()
 }
 
-/// GETs `url` (2xx required) and returns the body as text.
+/// GETs `url` (2xx required) and returns the body as text (lossy UTF-8).
 ///
 /// # Errors
 /// [`Error::Network`] / [`Error::Http`].
@@ -365,7 +600,7 @@ pub fn get_text(fetcher: &dyn Fetcher, url: &str) -> Result<String> {
     Ok(get_ok(fetcher, &Request::get(url))?.text())
 }
 
-/// Sends `req` and parses a 2xx body as JSON.
+/// Sends `req` and parses a 2xx body as JSON. The usual way to call a site's API.
 ///
 /// # Errors
 /// [`Error::Network`], [`Error::Http`], or [`Error::Parse`] for bad JSON.
@@ -374,7 +609,16 @@ pub fn get_json(fetcher: &dyn Fetcher, req: &Request) -> Result<Value> {
     parse_json(&resp.text())
 }
 
-/// Parses `text` as JSON without echoing it in the error.
+/// Parses `text` as JSON without echoing it in the error (a body can carry a token).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::{scrape::parse_json, Error};
+///
+/// assert_eq!(parse_json("[1,2]").unwrap()[1], 2);
+/// assert!(matches!(parse_json("<html>"), Err(Error::Parse(_))));
+/// ```
 ///
 /// # Errors
 /// [`Error::Parse`].
@@ -384,7 +628,8 @@ pub fn parse_json(text: &str) -> Result<Value> {
 }
 
 /// Sends `req` and returns the status plus the body as JSON when it is one.
-/// Used by sites whose error answers (404, 403) carry the reason in JSON.
+/// Used by sites whose error answers (404, 403) carry the reason in JSON; the status is the
+/// caller's to interpret, and a body that is not JSON is `None`, not an error.
 ///
 /// # Errors
 /// [`Error::Network`] only.
@@ -409,7 +654,19 @@ pub fn json_array(fetcher: &dyn Fetcher, req: &Request) -> Vec<Value> {
 
 /// A format from a bare media URL: extension from the URL, protocol from
 /// scheme and extension (`m3u8_native` for `.m3u8`, `http_dash_segments` for
-/// `.mpd`). Codecs stay `unknown` until the caller says otherwise.
+/// `.mpd`). Codecs stay `unknown` until the caller says otherwise. The extension defaults to
+/// `mp4` when the URL has none.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::format_from_url;
+///
+/// let f = format_from_url("hd", "https://cdn.x.com/a.m3u8?sig=1");
+/// assert_eq!(f.ext, "m3u8");
+/// assert_eq!(f.protocol.as_deref(), Some("m3u8_native"));
+/// assert_eq!(format_from_url("x", "https://cdn.x.com/play").ext, "mp4");
+/// ```
 pub fn format_from_url(format_id: &str, url: &str) -> Format {
     let ext = determine_ext(url).unwrap_or_else(|| "mp4".to_string());
     let protocol = match ext.as_str() {
@@ -428,6 +685,26 @@ pub fn format_from_url(format_id: &str, url: &str) -> Format {
 /// fetched or parsed (some CDNs refuse non-browser clients) the manifest
 /// itself is offered as one `m3u8_native` format, so the downloader can still
 /// try it; yt-dlp would drop it with a warning.
+///
+/// Network access goes through `fetcher`, so it can be exercised offline:
+///
+/// ```
+/// # use std::collections::BTreeMap;
+/// # use telluride::error::{Error, Result};
+/// # use telluride::http::{Fetcher, Request, Response, Stream};
+/// # struct Master;
+/// # impl Fetcher for Master {
+/// #     fn fetch(&self, req: &Request) -> Result<Response> {
+/// #         let body = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\nlow.m3u8\n\
+/// #                     #EXT-X-STREAM-INF:BANDWIDTH=2800000,RESOLUTION=1280x720\nhigh.m3u8\n";
+/// #         Ok(Response { status: 200, final_url: req.url.clone(), headers: BTreeMap::new(), body: body.as_bytes().to_vec() })
+/// #     }
+/// #     fn open(&self, _: &Request) -> Result<Stream> { Err(Error::Network("n/a".into())) }
+/// # }
+/// let formats = telluride::scrape::hls_formats(&Master, "https://cdn.example.com/master.m3u8", "hls", false);
+/// assert_eq!(formats.len(), 2);
+/// assert!(formats.iter().any(|f| f.height == Some(720)));
+/// ```
 pub fn hls_formats(fetcher: &dyn Fetcher, url: &str, id: &str, live: bool) -> Vec<Format> {
     hls_formats_with(fetcher, url, Some(id), live)
 }
@@ -445,7 +722,8 @@ pub fn hls_formats_with(
 
 /// [`hls_formats_with`] for CDNs that insist on request headers (a
 /// `Referer`, typically): they are sent for the playlist and recorded in each
-/// returned format's `http_headers` so the downloader repeats them.
+/// returned format's `http_headers` so the downloader repeats them. This is the function the
+/// others delegate to; yt-dlp's standard headers are always sent underneath.
 pub fn hls_formats_headers(
     fetcher: &dyn Fetcher,
     url: &str,
@@ -492,7 +770,16 @@ pub fn hls_formats_headers(
 
 /// The first quoted argument of the player-script call `name(...)` (either
 /// quote style), as in `html5player.setVideoTitle('...')`. XVideos and XNXX
-/// share this player.
+/// share this player. `None` when the call is absent or its argument is empty or unquoted.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::js_call_arg;
+///
+/// let page = "html5player.setVideoTitle('Hot summer');";
+/// assert_eq!(js_call_arg(page, "html5player.setVideoTitle").as_deref(), Some("Hot summer"));
+/// ```
 pub fn js_call_arg(page: &str, name: &str) -> Option<String> {
     let re = Regex::new(&format!(
         r#"{}\s*\(\s*(?:"([^"]+)"|'([^']+)')"#,
@@ -506,7 +793,21 @@ pub fn js_call_arg(page: &str, name: &str) -> Option<String> {
 
 /// Moves the format `better` after `worse` when the sorter left it before
 /// (yt-dlp ranks them with an explicit `quality`, which [`Format`] does not
-/// carry). Does nothing unless both are present.
+/// carry). Does nothing unless both are present. `formats` is worst to best, so "better" must
+/// come later.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::{model::Format, scrape::rank_above};
+///
+/// let mut v = vec![
+///     Format::new("hd", "https://e.com/hd.mp4", "mp4"),
+///     Format::new("sd", "https://e.com/sd.mp4", "mp4"),
+/// ];
+/// rank_above(&mut v, "hd", "sd"); // hd was sorted before sd: swap them
+/// assert_eq!(v[1].format_id, "hd");
+/// ```
 pub fn rank_above(formats: &mut [Format], better: &str, worse: &str) {
     let pos = |id: &str| formats.iter().position(|f| f.format_id == id);
     if let (Some(b), Some(w)) = (pos(better), pos(worse)) {
@@ -517,7 +818,9 @@ pub fn rank_above(formats: &mut [Format], better: &str, worse: &str) {
 }
 
 /// yt-dlp's `_check_formats`: keeps only the formats whose URL answers. Meant
-/// for manifest formats (small playlists), because the whole body is read.
+/// for manifest formats (small playlists), because the whole body is read. Non-`http` URLs are
+/// kept. Sequential (one request per format); compare [`probe`](crate::probe), which tests
+/// direct links in parallel and reads only their first bytes.
 pub fn check_formats(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
     formats.retain(|f| {
         if !f.url.starts_with("http") {
@@ -532,7 +835,8 @@ pub fn check_formats(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
 }
 
 /// Drops the formats whose link the server refuses (see [`crate::probe`]).
-/// Extractors do not need this: the core probes every video it returns.
+/// Extractors do not need this: the core probes every video it returns. Sends no base headers
+/// besides each format's own.
 pub fn probe_formats(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
     crate::probe::probe_formats(fetcher, formats, &std::collections::BTreeMap::new());
 }
@@ -541,6 +845,8 @@ pub fn probe_formats(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
 /// named `{id}-...` (yt-dlp's `_extract_mpd_formats`). Falls back to one
 /// `http_dash_segments` format holding the manifest URL when it cannot be
 /// fetched or parsed; DRM representations are dropped.
+///
+/// Mirror of [`hls_formats`] for `.mpd` manifests (see [`formats::mpd`](crate::formats::mpd)).
 pub fn dash_formats(fetcher: &dyn Fetcher, url: &str, id: &str) -> Vec<Format> {
     use crate::formats::mpd::{parse_mpd, MpdOptions};
     let parsed = get_ok(fetcher, &Request::get(url)).ok().and_then(|resp| {
@@ -563,7 +869,18 @@ pub fn dash_formats(fetcher: &dyn Fetcher, url: &str, id: &str) -> Vec<Format> {
     }
 }
 
-/// A fresh [`Info`] with the identity fields every extractor sets.
+/// A fresh [`Info`] with the identity fields every extractor sets: `extractor` (display name),
+/// `key` (yt-dlp's `extractor_key`), `id`, `title` (whitespace-collapsed) and the page URL.
+/// Everything else is empty for the extractor to fill.
+///
+/// # Examples
+///
+/// ```
+/// let info = telluride::scrape::new_info("vimeo", "Vimeo", "76979871", "  A\n title ", "https://vimeo.com/76979871");
+/// assert_eq!(info.title, "A title");
+/// assert_eq!(info.extractor_key, "Vimeo");
+/// assert!(info.formats.is_empty());
+/// ```
 pub fn new_info(extractor: &str, key: &str, id: &str, title: &str, webpage_url: &str) -> Info {
     Info {
         id: id.to_string(),
@@ -576,7 +893,8 @@ pub fn new_info(extractor: &str, key: &str, id: &str, title: &str, webpage_url: 
 }
 
 /// Final step of every extractor: drops unusable formats, orders them, picks
-/// the default container and refuses an empty result with yt-dlp's wording.
+/// the default container and refuses an empty result with yt-dlp's wording. Every extractor
+/// ends with `finish(KEY, info)`.
 ///
 /// # Errors
 /// [`Error::Extractor`] when no format has a URL.
@@ -587,7 +905,23 @@ pub fn finish(key: &'static str, mut info: Info) -> Result<Extracted> {
 
 /// yt-dlp's `process_video_result` turns whitespace in format ids into `_`
 /// (`Audio Only` becomes `Audio_Only`) and renames repeated ids to `id-0`,
-/// `id-1`, ... (by position among the repeats).
+/// `id-1`, ... (by position among the repeats). FrostWire keys its UI on `format_id`, so ids
+/// must be unique within a video.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::{model::Format, scrape::dedupe_format_ids};
+///
+/// let mut v = vec![
+///     Format::new("Audio Only", "https://e.com/1", "m4a"),
+///     Format::new("x", "https://e.com/2", "mp4"),
+///     Format::new("x", "https://e.com/3", "mp4"),
+/// ];
+/// dedupe_format_ids(&mut v);
+/// let ids: Vec<_> = v.iter().map(|f| f.format_id.as_str()).collect();
+/// assert_eq!(ids, ["Audio_Only", "x-0", "x-1"]);
+/// ```
 pub fn dedupe_format_ids(formats: &mut [Format]) {
     for f in formats.iter_mut() {
         if f.format_id.contains(char::is_whitespace) {
@@ -631,6 +965,7 @@ pub fn finish_ordered(key: &'static str, mut info: Info) -> Result<Extracted> {
 }
 
 thread_local! {
+    /// How many [`delegate`] hops this thread is inside; bounds the recursion.
     static DELEGATION_DEPTH: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 

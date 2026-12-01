@@ -28,10 +28,22 @@ exclude = [
     "/AGENTS.md",
     "/Entitlements.plist",
     "/notarize*",
+    "/notarizationLog.sh",
     "/sign.*",
     "/telluride_*",
     "/telluride.exe",
 ]
+
+[lints.rust]
+# Every public item is documented: the docs are the manual, published on docs.rs.
+missing_docs = "deny"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+missing_crate_level_docs = "deny"
+invalid_html_tags = "deny"
+bare_urls = "deny"
 
 [lib]
 name = "telluride"

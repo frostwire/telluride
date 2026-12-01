@@ -1,3 +1,5 @@
+#![allow(missing_docs)] // criterion_group! expands to undocumented public items
+
 //! Copy-loop throughput: the real downloader (64 KiB buffer, progress
 //! accounting, `.part` + rename) against a plain `std::io::copy` into a file,
 //! both reading the same in-memory 32 MiB body and doing the same file

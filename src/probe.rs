@@ -24,6 +24,28 @@
 //!   probed, and neither are the extractors in [`EXEMPT`].
 //! - If probing leaves nothing, the video is reported as unavailable, as yt-dlp
 //!   does, instead of returning an empty format list.
+//!
+//! The decision logic is split into small pure functions ([`is_refusal`], [`is_direct`],
+//! [`classify`]) so it can be tested without a network; [`probe_formats`] and [`check_info`] add
+//! the I/O through a [`Fetcher`], so they run against fakes too (`tests/test_probe*.rs`).
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::model::Format;
+//! use telluride::probe::{classify, is_direct, is_refusal, Served};
+//!
+//! assert!(is_refusal(403) && is_refusal(410));
+//! assert!(!is_refusal(429) && !is_refusal(503)); // rate limits and outages say nothing about the link
+//!
+//! assert!(is_direct(&Format::new("a", "https://cdn.example.com/a.mp4", "mp4")));
+//! assert!(!is_direct(&Format::new("b", "https://cdn.example.com/b.m3u8", "m3u8")));
+//!
+//! // A login page served with 200 is not a video.
+//! assert_eq!(classify(Some("text/html; charset=utf-8"), b"<!DOCTYPE html><html>"), Served::Page);
+//! assert_eq!(classify(None, b"#EXTM3U\n#EXT-X-STREAM-INF:"), Served::Playlist);
+//! assert_eq!(classify(Some("video/mp4"), b"\x00\x00\x00\x18ftypmp42"), Served::Media);
+//! ```
 
 use crate::error::{Error, Result};
 use crate::http::{Fetcher, Request};
@@ -31,7 +53,8 @@ use crate::model::{Format, Info};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// How many direct formats are probed per video, best first.
+/// How many direct formats are probed per video, best first: a bound on the requests one
+/// extraction can trigger (sites with dozens of formats would otherwise fire dozens at once).
 pub const MAX_PROBED: usize = 12;
 
 /// The longest any one probe may take; the probes run at the same time, so
@@ -43,16 +66,19 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 /// video, so a second pass would only add latency.
 pub const EXEMPT: &[&str] = &["Youtube"];
 
-/// The message yt-dlp gives when no format survives.
+/// The message yt-dlp gives when no format survives; the text of the [`Error::Download`] that
+/// [`check_info`] returns. FrostWire matches it, so do not reword it.
 pub const NOT_AVAILABLE: &str = "Requested format is not available";
 
 /// Whether a server answer means the link is dead: a client error other than
-/// 429 (rate limiting says nothing about the link itself).
+/// 429 (rate limiting says nothing about the link itself). Redirects, successes and server
+/// errors are never a refusal.
 pub fn is_refusal(status: u16) -> bool {
     (400..500).contains(&status) && status != 429
 }
 
-/// Whether `f` is a plain file this check can test.
+/// Whether `f` is a plain file this check can test: an `http(s)` URL whose protocol is plain
+/// (`None`, `http` or `https`) and which does not look like an HLS or DASH manifest.
 pub fn is_direct(f: &Format) -> bool {
     let plain_protocol = matches!(f.protocol.as_deref(), None | Some("http" | "https"));
     let lower = f.url.to_ascii_lowercase();
@@ -76,7 +102,10 @@ pub enum Served {
 }
 
 /// Classifies an answer by its `Content-Type` and its first bytes. The first
-/// bytes win over the type, which servers get wrong or leave out.
+/// bytes win over the type, which servers get wrong or leave out. Only the first 256 bytes are
+/// looked at; a BOM and leading whitespace are skipped. A `text/plain` or `application/json`
+/// answer counts as [`Served::Page`] (an API error is not media), and anything unrecognized
+/// counts as [`Served::Media`] so an odd but real file is never dropped.
 pub fn classify(content_type: Option<&str>, head: &[u8]) -> Served {
     let ct = content_type
         .unwrap_or("")
@@ -108,7 +137,7 @@ pub fn classify(content_type: Option<&str>, head: &[u8]) -> Served {
     }
 }
 
-/// What the check decided about one direct link.
+/// What the check decided about one direct link (private: only [`probe_formats`] consumes it).
 enum Verdict {
     /// Keep it.
     Alive,
@@ -121,7 +150,8 @@ enum Verdict {
 /// How many leading bytes of a link's answer are read to tell what it is.
 const SNIFF_BYTES: u64 = 256;
 
-/// Asks the link for its first bytes and decides what to do with it.
+/// Asks the link for its first bytes and decides what to do with it. Any transport failure keeps
+/// the link: a flaky network must not make good links vanish.
 fn check_link(fetcher: &dyn Fetcher, f: &Format, base: &BTreeMap<String, String>) -> Verdict {
     let headers = crate::download::transfer::merge_headers(base, &f.http_headers);
     let mut req = Request::get(&f.url).timeout(PROBE_TIMEOUT);
@@ -171,7 +201,8 @@ fn check_link(fetcher: &dyn Fetcher, f: &Format, base: &BTreeMap<String, String>
 /// Checks the [`MAX_PROBED`] best direct `formats`: drops the dead links and
 /// swaps a link that serves a playlist or manifest for the streams it lists.
 /// `base` holds the headers every format inherits (the page's and the
-/// standard ones); each format's own win.
+/// standard ones); each format's own win. The probes run in parallel threads (hence the
+/// `Sync` bound on [`Fetcher`]), so the whole call takes about one [`PROBE_TIMEOUT`] at most.
 pub fn probe_formats(
     fetcher: &dyn Fetcher,
     formats: &mut Vec<Format>,

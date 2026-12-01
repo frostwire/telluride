@@ -4,11 +4,42 @@
 //! share of this binary. Telluride only needs to split, join and percent
 //! (de)code http(s) URLs, so that is all this module does. It is a fuzz
 //! target (`fuzz/fuzz_targets/url_parse.rs`).
+//!
+//! [`Url`] is what every [`Extractor::suitable`](crate::extractor::Extractor::suitable) receives,
+//! so the matching helpers ([`Url::host_is`], [`Url::bare_host`], [`Url::query_param`],
+//! [`Url::last_segment`]) are the vocabulary of URL matching. [`Url::join`] resolves the relative links
+//! found in pages and manifests. A parsed URL always prints back (`Display`) to something that
+//! parses to the same value, which the fuzz target asserts.
+//!
+//! This is **not** a WHATWG URL implementation: there is no IDNA, no userinfo (it is dropped),
+//! no normalization of the path or query beyond what is documented below.
+//!
+//! # Examples
+//!
+//! ```
+//! use telluride::url::Url;
+//!
+//! let url = Url::parse("https://WWW.Example.com:8443/watch/abc?v=1&t=90#top").unwrap();
+//! assert_eq!(url.host, "www.example.com");      // lower-cased
+//! assert_eq!(url.bare_host(), "example.com");   // without www.
+//! assert!(url.host_is("example.com"));          // the domain or a subdomain of it
+//! assert_eq!(url.port, Some(8443));
+//! assert_eq!(url.query_param("t").as_deref(), Some("90"));
+//! assert_eq!(url.last_segment().as_deref(), Some("abc"));
+//!
+//! // Resolve a link found in the page, RFC 3986 style.
+//! let next = url.join("../list?page=2").unwrap();
+//! assert_eq!(next.to_string(), "https://www.example.com:8443/list?page=2");
+//! ```
 
 use crate::error::{Error, Result};
 use std::fmt;
 
 /// A parsed `http`, `https` (or other `scheme://`) URL.
+///
+/// A plain data struct with public fields (so extractors can read `path` and `query` directly);
+/// construct one with [`Url::parse`] to get the invariants documented on each field.
+/// `Display` reassembles it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Url {
     /// Lower-cased scheme, without `://`.
@@ -26,11 +57,26 @@ pub struct Url {
 }
 
 impl Url {
-    /// Parses an absolute URL.
+    /// Parses an absolute URL of the form `scheme://[userinfo@]host[:port][/path][?query][#fragment]`.
+    ///
+    /// Surrounding whitespace is trimmed, the scheme and host are lower-cased, userinfo is
+    /// dropped, a missing path becomes `/`. Never panics, on any input.
     ///
     /// # Errors
     /// [`Error::InvalidUrl`] when there is no `scheme://host`, the host is
-    /// empty, or the port is not a number.
+    /// empty or contains characters that cannot be in a host, or the port is not a number.
+    /// The error carries the input truncated to 200 characters.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use telluride::{url::Url, Error};
+    ///
+    /// let u = Url::parse("http://[::1]:8080/x").unwrap();
+    /// assert_eq!(u.host, "[::1]");
+    /// assert!(matches!(Url::parse("example.com/no-scheme"), Err(Error::InvalidUrl(_))));
+    /// assert!(Url::parse("https://host:notaport/").is_err());
+    /// ```
     pub fn parse(input: &str) -> Result<Url> {
         let bad = || Error::InvalidUrl(crate::util::truncate_for_log(input, 200));
         let s = input.trim();
@@ -75,11 +121,31 @@ impl Url {
     }
 
     /// The host without a leading `www.`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let u = telluride::url::Url::parse("https://www.vimeo.com/1").unwrap();
+    /// assert_eq!(u.bare_host(), "vimeo.com");
+    /// ```
     pub fn bare_host(&self) -> &str {
         self.host.strip_prefix("www.").unwrap_or(&self.host)
     }
 
-    /// True when the host is `domain` or a subdomain of it.
+    /// True when the host is `domain` or a subdomain of it, on a label boundary: `host_is("x.com")`
+    /// is true for `x.com` and `m.x.com`, false for `notx.com`. `domain` must be lower-case.
+    ///
+    /// The right tool for [`Extractor::suitable`](crate::extractor::Extractor::suitable).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use telluride::url::Url;
+    ///
+    /// let m = Url::parse("https://m.youtube.com/watch?v=1").unwrap();
+    /// assert!(m.host_is("youtube.com"));
+    /// assert!(!Url::parse("https://notyoutube.com/").unwrap().host_is("youtube.com"));
+    /// ```
     pub fn host_is(&self, domain: &str) -> bool {
         self.host == domain
             || self
@@ -88,7 +154,17 @@ impl Url {
                 .is_some_and(|prefix| prefix.ends_with('.'))
     }
 
-    /// The decoded value of the first query parameter called `key`.
+    /// The decoded value of the first query parameter called `key` (`None` when absent; a
+    /// parameter without `=` has the value `""`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let u = telluride::url::Url::parse("https://y.com/watch?v=abc&t=1%2C5").unwrap();
+    /// assert_eq!(u.query_param("v").as_deref(), Some("abc"));
+    /// assert_eq!(u.query_param("t").as_deref(), Some("1,5"));
+    /// assert_eq!(u.query_param("x"), None);
+    /// ```
     pub fn query_param(&self, key: &str) -> Option<String> {
         self.query_pairs()
             .into_iter()
@@ -96,7 +172,8 @@ impl Url {
             .map(|(_, v)| v)
     }
 
-    /// All query parameters, percent-decoded, in order.
+    /// All query parameters, percent-decoded, in order; empty segments are skipped. `+` is **not**
+    /// turned into a space (use [`form_decode`] on a value if the site means it).
     pub fn query_pairs(&self) -> Vec<(String, String)> {
         let Some(q) = &self.query else {
             return Vec::new();
@@ -110,7 +187,14 @@ impl Url {
             .collect()
     }
 
-    /// The last non-empty path segment, decoded.
+    /// The last non-empty path segment, percent-decoded: usually the video id.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let u = telluride::url::Url::parse("https://site.com/v/my%20clip/").unwrap();
+    /// assert_eq!(u.last_segment().as_deref(), Some("my clip"));
+    /// ```
     pub fn last_segment(&self) -> Option<String> {
         self.path
             .split('/')
@@ -119,7 +203,24 @@ impl Url {
     }
 
     /// Resolves `reference` (absolute, scheme-relative, absolute-path,
-    /// query-only or relative) against this URL, RFC 3986 style.
+    /// query-only or relative) against this URL, RFC 3986 style, removing `.` and `..`
+    /// segments. Used for every relative link in a page or manifest.
+    ///
+    /// # Errors
+    /// [`Error::InvalidUrl`] when the result is not a valid URL (for instance a scheme-relative
+    /// reference with an empty host).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use telluride::url::Url;
+    ///
+    /// let base = Url::parse("https://cdn.example.com/a/b/index.html?x=1").unwrap();
+    /// assert_eq!(base.join("c.mp4").unwrap().to_string(), "https://cdn.example.com/a/b/c.mp4");
+    /// assert_eq!(base.join("/root.mp4").unwrap().to_string(), "https://cdn.example.com/root.mp4");
+    /// assert_eq!(base.join("//other.org/z").unwrap().to_string(), "https://other.org/z");
+    /// assert_eq!(base.join("?y=2").unwrap().to_string(), "https://cdn.example.com/a/b/index.html?y=2");
+    /// ```
     pub fn join(&self, reference: &str) -> Result<Url> {
         let r = reference.trim();
         if r.contains("://") && Url::parse(r).is_ok() {
@@ -175,7 +276,7 @@ impl fmt::Display for Url {
     }
 }
 
-/// A host is a bracketed IPv6 literal or a non-empty run of characters that
+/// Whether `host` is acceptable: a bracketed IPv6 literal or a non-empty run of characters that
 /// cannot be confused with URL delimiters. Control characters and whitespace
 /// are rejected so a parsed URL always prints back to something that parses.
 fn valid_host(host: &str) -> bool {
@@ -211,6 +312,8 @@ fn valid_host(host: &str) -> bool {
         })
 }
 
+/// Splits `host[:port]` (a bracketed IPv6 host keeps its brackets); `None` for a port that is not
+/// a `u16` or text after the closing bracket.
 fn split_host_port(authority: &str) -> Option<(&str, Option<u16>)> {
     if authority.starts_with('[') {
         let end = authority.find(']')?;
@@ -229,6 +332,8 @@ fn split_host_port(authority: &str) -> Option<(&str, Option<u16>)> {
     }
 }
 
+/// RFC 3986 section 5.2.4, simplified: collapses `.`, `..` and empty segments and keeps a
+/// trailing slash. `..` above the root is ignored instead of an error.
 fn remove_dot_segments(path: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     let trailing_slash = path.ends_with('/') || path.ends_with("/.") || path.ends_with("/..");
@@ -248,9 +353,20 @@ fn remove_dot_segments(path: &str) -> String {
     joined
 }
 
-/// Decodes `%XX` escapes (and `+` as space is **not** applied; use
-/// [`form_decode`] for query values). Invalid escapes are kept as-is, and
-/// invalid UTF-8 is replaced.
+/// Decodes `%XX` escapes (`+` is **not** turned into a space; use [`form_decode`] for
+/// query values). Invalid escapes are kept as-is, and invalid UTF-8 is replaced by U+FFFD, so it
+/// cannot fail.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::url::percent_decode;
+///
+/// assert_eq!(percent_decode("a%20b%2Fc"), "a b/c");
+/// assert_eq!(percent_decode("100%"), "100%");        // lone percent kept
+/// assert_eq!(percent_decode("%zz"), "%zz");          // not hex: kept
+/// assert_eq!(percent_decode("a+b"), "a+b");
+/// ```
 pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -271,11 +387,27 @@ pub fn percent_decode(s: &str) -> String {
 
 /// Like [`percent_decode`] but also turns `+` into a space
 /// (`application/x-www-form-urlencoded`).
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(telluride::url::form_decode("hello+world%21"), "hello world!");
+/// ```
 pub fn form_decode(s: &str) -> String {
     percent_decode(&s.replace('+', " "))
 }
 
-/// Percent-encodes everything except RFC 3986 unreserved characters.
+/// Percent-encodes everything except RFC 3986 unreserved characters (`A-Z a-z 0-9 - . _ ~`),
+/// one `%XX` (uppercase hex) per UTF-8 byte: safe to use for a query value or a path segment.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::url::{percent_decode, percent_encode};
+///
+/// assert_eq!(percent_encode("a b&c/ü"), "a%20b%26c%2F%C3%BC");
+/// assert_eq!(percent_decode(&percent_encode("a b&c/ü")), "a b&c/ü");
+/// ```
 pub fn percent_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for &b in s.as_bytes() {
@@ -288,6 +420,7 @@ pub fn percent_encode(s: &str) -> String {
     out
 }
 
+/// The value of one hex digit.
 fn hex_val(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),

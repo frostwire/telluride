@@ -1,0 +1,46 @@
+name: telluride-rs JNI library for desktop JVMs (manual)
+
+# Builds libtelluride_jni for a regular (desktop/server) Java VM on every OS and CPU we support, as workflow
+# artifacts. It is NOT part of a release and nothing here is published: on a desktop JVM we recommend running
+# the `telluride` command-line program instead (README.md, "Use from Java"). Run it from the Actions tab when
+# you want the libraries for your own application.
+
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: -D warnings
+
+jobs:
+  jni:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, lib: libtelluride_jni.so }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, lib: libtelluride_jni.so }
+          - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin, lib: libtelluride_jni.dylib }
+          - { name: macos-x86_64, os: macos-15, target: x86_64-apple-darwin, lib: libtelluride_jni.dylib }
+          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, lib: telluride_jni.dll }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: jni
+          key: desktop-${{ matrix.name }}
+      - name: Build
+        run: tools/build_jni.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telluride-jni-${{ matrix.name }}
+          path: jni/target/${{ matrix.target }}/release/${{ matrix.lib }}
+          if-no-files-found: error

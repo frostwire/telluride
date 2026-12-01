@@ -21,7 +21,8 @@
 //!
 //! Audius is decentralised, so every request starts with
 //! `GET https://api.audius.co/`, which lists API hosts. yt-dlp picks one at
-//! random; we use the first (`data[0]`). Then, against that host's `/v1`:
+//! random; we try the first three in order, moving on only when a host itself is down
+//! (no connection or a 5xx). Then, against that host's `/v1`:
 //!
 //! - tracks and playlists: `resolve?url=PAGE_URL` (after [`prepare_url`]) maps
 //!   the page URL to the record; a track streams from
@@ -152,14 +153,35 @@ fn title_of(url: &str) -> String {
     }
 }
 
-/// First API host from the network directory; yt-dlp picks a random one.
-fn api_base(fetcher: &dyn Fetcher) -> Result<String> {
+/// The API hosts from the network directory, in the order it lists them (at most
+/// [`MAX_HOSTS`]). yt-dlp picks one at random; we try them in order so one dead host does not
+/// break every Audius link.
+fn api_bases(fetcher: &dyn Fetcher) -> Result<Vec<String>> {
     let hosts = get_json(fetcher, &Request::get("https://api.audius.co/"))?;
-    json_get(&hosts, &["data", "0"])
-        .and_then(Value::as_str)
-        .and_then(url_or_none)
-        .map(|h| h.trim_end_matches('/').to_string())
-        .ok_or_else(|| Error::extractor(KEY, "Unable to get available API hosts"))
+    let bases: Vec<String> = json_get(&hosts, &["data"])
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .filter_map(url_or_none)
+                .map(|h| h.trim_end_matches('/').to_string())
+                .take(MAX_HOSTS)
+                .collect()
+        })
+        .unwrap_or_default();
+    if bases.is_empty() {
+        return Err(Error::extractor(KEY, "Unable to get available API hosts"));
+    }
+    Ok(bases)
+}
+
+/// How many API hosts one extraction may try before giving up.
+const MAX_HOSTS: usize = 3;
+
+/// True for a failure of the host itself (no connection, a 5xx), as opposed to an answer about
+/// the track: only the first kind is worth retrying on another host.
+fn host_is_down(e: &Error) -> bool {
+    matches!(e, Error::Network(_)) || matches!(e, Error::Http { status, .. } if *status >= 500)
 }
 
 /// GET `{base}/v1{path}` and unwrap the `data` envelope, or turn `message` into an error.
@@ -252,11 +274,18 @@ impl Extractor for Audius {
 
     fn extract(&self, ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
         let target = classify(url).ok_or_else(|| Error::Unsupported(url.to_string()))?;
-        let base = api_base(ctx.fetcher)?;
-        match target {
-            Target::Track(u) => extract_track(ctx, &base, &u),
-            Target::Playlist(u) => extract_playlist(ctx, &base, &u),
-            Target::Profile(h) => extract_profile(ctx, &base, &h),
+        let mut last = None;
+        for base in api_bases(ctx.fetcher)? {
+            let result = match &target {
+                Target::Track(u) => extract_track(ctx, &base, u),
+                Target::Playlist(u) => extract_playlist(ctx, &base, u),
+                Target::Profile(h) => extract_profile(ctx, &base, h),
+            };
+            match result {
+                Err(e) if host_is_down(&e) => last = Some(e),
+                other => return other,
+            }
         }
+        Err(last.unwrap_or_else(|| Error::extractor(KEY, "Unable to get available API hosts")))
     }
 }

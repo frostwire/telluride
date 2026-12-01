@@ -249,3 +249,45 @@ fn test_audius_live() {
     };
     assert!(!p.entries.is_empty());
 }
+
+#[test]
+fn test_audius_moves_to_the_next_host_when_the_first_is_down_but_not_on_a_real_answer() {
+    let second = "https://api2.audius.example";
+    let directory = format!(r#"{{"data":["{BASE}","{second}"]}}"#);
+    let track = fixture("sites/audius/track.json");
+    let resolve_on = |base: &str| format!("{base}/v1/resolve?url={}", percent_encode(TRACK));
+
+    // First host answers 503: the second one serves the track.
+    let f = MockFetcher::new()
+        .page("https://api.audius.co/", &directory)
+        .route(&resolve_on(BASE), 503, "text/plain", b"down".to_vec())
+        .page(&resolve_on(second), &track);
+    let i = video(&f, TRACK).unwrap();
+    assert_eq!(i.id, "3Rzoyb8");
+    assert!(
+        i.formats[0].url.starts_with(second),
+        "the stream link must come from the host that answered: {}",
+        i.formats[0].url
+    );
+
+    // First host says "not found": that is the answer, the second host is never asked.
+    let f = MockFetcher::new()
+        .page("https://api.audius.co/", &directory)
+        .page(&resolve_on(BASE), r#"{"message":"Not found"}"#)
+        .page(&resolve_on(second), &track);
+    assert_eq!(
+        video(&f, TRACK).unwrap_err().to_string(),
+        "[Audius] API error: Not found"
+    );
+    assert!(!f.requested().iter().any(|u| u.starts_with(second)));
+
+    // Every host down: the last failure is reported.
+    let f = MockFetcher::new()
+        .page("https://api.audius.co/", &directory)
+        .route(&resolve_on(BASE), 503, "text/plain", b"down".to_vec())
+        .route(&resolve_on(second), 502, "text/plain", b"down".to_vec());
+    assert!(matches!(
+        video(&f, TRACK),
+        Err(Error::Http { status: 502, .. })
+    ));
+}

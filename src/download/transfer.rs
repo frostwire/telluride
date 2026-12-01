@@ -1,6 +1,48 @@
 //! The progressive HTTP downloader: streams the body through a fixed 64 KiB
 //! buffer into `<file>.part`, resumes with `Range`, retries with backoff and
 //! renames atomically when complete. Mirrors `yt_dlp/downloader/http.py`.
+//!
+//! ```text
+//!   download_file
+//!     ├─ dest exists?  ─▶ "[download] <dest> has already been downloaded"
+//!     ├─ print "[download] Destination: <dest>"
+//!     └─ loop attempt():
+//!          GET (Range: bytes=<part length>- when resuming, or bytes=a-b per chunk)
+//!            ├─ 200   body from 0 (server ignored Range: part is truncated)
+//!            ├─ 206   Content-Range must start at our offset
+//!            ├─ 416   part already whole? done : stale, restart
+//!            ├─ 5xx / network / short body ─▶ retry with exponential backoff
+//!            └─ other 4xx ─▶ fatal ("HTTP Error 403: Forbidden")
+//!          first 1 KiB sniffed: a web page or a playlist is refused
+//!        success ─▶ rename <dest>.part -> <dest>, print the 100% line
+//! ```
+//!
+//! # Guarantees
+//!
+//! - Memory is bounded: one [`BUFFER_SIZE`] buffer, whatever the file size.
+//! - A half-written file never carries the final name: bytes go to
+//!   `<dest>.part` and the rename is the commit.
+//! - Retries are for *consecutive* failures; any progress resets the count,
+//!   and the delay doubles up to 16 times the base ([`backoff_for`]).
+//! - A link that serves HTML (a login or error page) or an HLS/DASH
+//!   manifest is not saved as a video: it fails with [`WEB_PAGE_MESSAGE`] or
+//!   [`PLAYLIST_MESSAGE`], and the caller reroutes playlists to the HLS
+//!   downloader.
+//!
+//! # Example
+//!
+//! ```
+//! use std::path::Path;
+//! use std::time::Duration;
+//! use telluride::download::transfer::{backoff_for, parse_content_range, part_path, TransferConfig};
+//!
+//! assert_eq!(part_path(Path::new("clip.mp4")), Path::new("clip.mp4.part"));
+//! assert_eq!(parse_content_range("bytes 100-199/1000"), Some((Some(100), Some(1000))));
+//!
+//! let cfg = TransferConfig::default();
+//! assert_eq!(backoff_for(&cfg, 1), Duration::from_millis(500));
+//! assert_eq!(backoff_for(&cfg, 3), Duration::from_millis(2000));
+//! ```
 
 use super::progress::Reporter;
 use crate::error::{Error, Result};
@@ -14,13 +56,22 @@ use std::time::Duration;
 /// Size of the single copy buffer; a download never holds more than this.
 pub const BUFFER_SIZE: usize = 64 * 1024;
 
-/// yt-dlp's `http_chunk_size` for sites that throttle long requests.
+/// yt-dlp's `http_chunk_size` for sites that throttle long requests: 10 MiB.
+/// Extractors opt in per format through
+/// [`Format::http_chunk_size`](crate::model::Format::http_chunk_size).
 pub const CHUNK_SIZE: u64 = 10 * 1024 * 1024;
 
-/// Consecutive failed attempts tolerated before giving up.
+/// Consecutive failed attempts tolerated before giving up (yt-dlp's
+/// `retries` default).
 pub const DEFAULT_RETRIES: u32 = 5;
 
 /// Knobs of a transfer; tests shrink the delays.
+///
+/// ```
+/// use telluride::download::transfer::{TransferConfig, DEFAULT_RETRIES};
+/// let c = TransferConfig::default();
+/// assert_eq!(c.retries, DEFAULT_RETRIES);
+/// ```
 #[derive(Debug, Clone)]
 pub struct TransferConfig {
     /// Consecutive failures (network, truncation, 5xx) before giving up.
@@ -31,6 +82,7 @@ pub struct TransferConfig {
     pub progress_interval: Duration,
 }
 
+/// 5 retries, 500 ms base backoff, a progress line at most every 500 ms.
 impl Default for TransferConfig {
     fn default() -> Self {
         TransferConfig {
@@ -41,7 +93,8 @@ impl Default for TransferConfig {
     }
 }
 
-/// What to fetch and where to put it.
+/// What to fetch and where to put it: one progressive HTTP download, handed to
+/// [`download_file`]. Borrows everything, so a job is cheap to build per file.
 pub struct Job<'a> {
     /// Media URL.
     pub url: &'a str,
@@ -53,14 +106,17 @@ pub struct Job<'a> {
     pub dest: &'a Path,
 }
 
-/// The answer to a link that serves a web page instead of a video.
+/// The error text for a link that serves a web page instead of a video
+/// (a login wall, an error page with status 200). Matched by tests and shown
+/// to the user.
 pub const WEB_PAGE_MESSAGE: &str = "the server answered with a web page, not a video";
 
-/// The answer to a link that serves an HLS playlist or a DASH manifest instead of a file. The
-/// caller downloads a playlist as HLS (see `download::fetch_format`).
+/// The error text for a link that serves an HLS playlist or a DASH manifest
+/// instead of a file. The caller downloads a playlist as HLS (see
+/// `download::fetch_format`).
 pub const PLAYLIST_MESSAGE: &str = "the server answered with a playlist, not a video file";
 
-/// Why one attempt ended without a finished file.
+/// Why one attempt ended without a finished file (internal retry policy).
 enum Fail {
     /// Worth another try (network error, truncated body, 5xx).
     Retry(String),
@@ -82,14 +138,31 @@ enum Step {
     More,
 }
 
-/// `<dest>.part`.
+/// `<dest>.part`: where bytes land until the file is complete.
+///
+/// ```
+/// use std::path::Path;
+/// use telluride::download::transfer::part_path;
+/// assert_eq!(part_path(Path::new("a/b.mp4")), Path::new("a/b.mp4.part"));
+/// ```
 pub fn part_path(dest: &Path) -> PathBuf {
     let mut s = dest.as_os_str().to_os_string();
     s.push(".part");
     PathBuf::from(s)
 }
 
-/// Merges header maps case-insensitively, `over` winning.
+/// Merges header maps case-insensitively, `over` winning (format headers over
+/// the video's default headers).
+///
+/// ```
+/// use std::collections::BTreeMap;
+/// use telluride::download::transfer::merge_headers;
+/// let base = BTreeMap::from([("User-Agent".to_string(), "a".to_string())]);
+/// let over = BTreeMap::from([("user-agent".to_string(), "b".to_string())]);
+/// let merged = merge_headers(&base, &over);
+/// assert_eq!(merged.len(), 1);
+/// assert_eq!(merged["user-agent"], "b");
+/// ```
 pub fn merge_headers(
     base: &BTreeMap<String, String>,
     over: &BTreeMap<String, String>,
@@ -102,7 +175,14 @@ pub fn merge_headers(
     out
 }
 
-/// The standard reason phrase of the statuses a media server answers with.
+/// The standard reason phrase of the statuses a media server answers with
+/// (`Unknown` for the rest), for yt-dlp-style `HTTP Error 403: Forbidden`.
+///
+/// ```
+/// use telluride::download::transfer::reason;
+/// assert_eq!(reason(403), "Forbidden");
+/// assert_eq!(reason(299), "Unknown");
+/// ```
 pub fn reason(status: u16) -> &'static str {
     match status {
         400 => "Bad Request",
@@ -121,6 +201,7 @@ pub fn reason(status: u16) -> &'static str {
     }
 }
 
+/// The fatal error for an HTTP status, with a hint for 429.
 pub(crate) fn http_failure(status: u16) -> Error {
     let hint = if status == 429 {
         " (rate limited, try again later)"
@@ -133,15 +214,27 @@ pub(crate) fn http_failure(status: u16) -> Error {
     ))
 }
 
+/// Size of a file, 0 when it does not exist or cannot be read.
 pub(crate) fn len_of(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |m| m.len())
 }
 
+/// A numeric header (names are stored lower-cased), `None` if absent/garbled.
 fn header_u64(headers: &BTreeMap<String, String>, name: &str) -> Option<u64> {
     headers.get(name)?.trim().parse().ok()
 }
 
-/// Parses `bytes 100-199/1000` (or `bytes */1000`) into `(start, total)`.
+/// Parses a `Content-Range` value such as `bytes 100-199/1000` (or
+/// `bytes */1000`) into `(start, total)`; either part is `None` when it is
+/// `*` or malformed, and the whole result is `None` when the value is not a
+/// `bytes` range with a `/`.
+///
+/// ```
+/// use telluride::download::transfer::parse_content_range;
+/// assert_eq!(parse_content_range("bytes 100-199/1000"), Some((Some(100), Some(1000))));
+/// assert_eq!(parse_content_range("bytes */1000"), Some((None, Some(1000))));
+/// assert_eq!(parse_content_range("items 1-2/3"), None);
+/// ```
 pub fn parse_content_range(value: &str) -> Option<(Option<u64>, Option<u64>)> {
     let rest = value.trim().strip_prefix("bytes")?.trim();
     let (range, total) = rest.split_once('/')?;
@@ -152,6 +245,8 @@ pub fn parse_content_range(value: &str) -> Option<(Option<u64>, Option<u64>)> {
     Some((start, total))
 }
 
+/// The GET for one attempt: identity encoding (so byte counts match the
+/// file), and a `Range` header when resuming or fetching in chunks.
 fn request_for(job: &Job<'_>, resume: u64) -> Request {
     let mut req = Request::get(job.url);
     req.headers = job.headers.clone();
@@ -176,6 +271,7 @@ fn request_for(job: &Job<'_>, resume: u64) -> Request {
     req
 }
 
+/// Opens the part file, appending when resuming, truncating otherwise.
 fn open_part(part: &Path, append: bool) -> std::io::Result<File> {
     let mut o = OpenOptions::new();
     o.create(true).write(true);
@@ -224,6 +320,9 @@ struct Plan {
     body_len: Option<u64>,
 }
 
+/// Interprets the status and headers: where the body starts and how long it
+/// is, deciding between full restart (200), clean resume (206 at our offset)
+/// and the retryable/fatal failures.
 fn plan_of(stream: &Stream, resume: u64, part: &Path) -> std::result::Result<Plan, Fail> {
     let content_length = header_u64(&stream.headers, "content-length");
     match stream.status {
@@ -313,6 +412,7 @@ fn attempt(
     }
 }
 
+/// A retryable "body ended early" failure.
 fn incomplete(on_disk: u64, total: Option<u64>) -> Fail {
     match total {
         Some(t) => Fail::Retry(format!("incomplete read ({on_disk} of {t} bytes)")),
@@ -341,6 +441,17 @@ fn range_not_satisfiable(
     Err(Fail::Retry("stale partial file, restarting".into()))
 }
 
+/// The delay before retry number `failures` (1-based): the base backoff
+/// doubled per consecutive failure, capped at 16 times the base.
+///
+/// ```
+/// use std::time::Duration;
+/// use telluride::download::transfer::{backoff_for, TransferConfig};
+/// let cfg = TransferConfig { backoff: Duration::from_secs(1), ..TransferConfig::default() };
+/// assert_eq!(backoff_for(&cfg, 1), Duration::from_secs(1));
+/// assert_eq!(backoff_for(&cfg, 2), Duration::from_secs(2));
+/// assert_eq!(backoff_for(&cfg, 50), Duration::from_secs(16)); // capped
+/// ```
 pub fn backoff_for(cfg: &TransferConfig, failures: u32) -> Duration {
     let factor = 1u32 << failures.saturating_sub(1).min(4);
     cfg.backoff.saturating_mul(factor)
@@ -362,6 +473,10 @@ pub fn already_downloaded(dest: &Path, rep: &mut Reporter<'_>) -> Option<u64> {
 
 /// Downloads `job` to `job.dest`, printing progress through `rep`. Returns the
 /// file size.
+///
+/// An existing, non-empty `dest` counts as finished (yt-dlp's "has already
+/// been downloaded"). An existing `<dest>.part` is resumed with a `Range`
+/// request. With [`Job::chunk_size`] the file is fetched in ranged pieces.
 ///
 /// # Errors
 /// [`Error::Download`] for HTTP refusals (403, 404, 429, 416, ...) and when the

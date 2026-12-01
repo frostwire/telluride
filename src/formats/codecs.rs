@@ -1,24 +1,46 @@
 //! RFC 6381 codec strings, as understood by yt-dlp's `parse_codecs`.
+//!
+//! HLS (`CODECS="avc1.64001f,mp4a.40.2"`) and DASH (`codecs="avc1.64001f"`)
+//! describe their streams with a comma-separated list of codec identifiers.
+//! [`parse_codecs`] classifies each as video, audio or subtitle by its
+//! four-character prefix, producing the `vcodec`/`acodec` fields of
+//! [`crate::model::Format`] and the HDR hint the sorter uses.
+//!
+//! ```
+//! use telluride::formats::codecs::parse_codecs;
+//! // Audio-only: the video side is the literal "none", as in yt-dlp.
+//! let c = parse_codecs("mp4a.40.2").unwrap();
+//! assert_eq!(c.vcodec, "none");
+//! // Dolby Vision is recognised by its prefix.
+//! let dv = parse_codecs("dvh1.05.06,ec-3").unwrap();
+//! assert_eq!(dv.dynamic_range.as_deref(), Some("DV"));
+//! ```
 
 use crate::model::NO_CODEC;
 
-/// What a `CODECS="..."` / `codecs="..."` attribute says about a stream.
+/// What a `CODECS="..."` / `codecs="..."` attribute says about a stream, as
+/// returned by [`parse_codecs`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Codecs {
-    /// First video codec, or `"none"`.
+    /// First video codec as written (prefix lower-cased), or `"none"` when
+    /// the list names none.
     pub vcodec: String,
-    /// First audio codec, or `"none"`.
+    /// First audio codec as written (prefix lower-cased), or `"none"` when
+    /// the list names none.
     pub acodec: String,
     /// First subtitle codec (`stpp`, `wvtt`), when present.
     pub scodec: Option<String>,
-    /// `DV` or `HDR10` when the video codec string says so.
+    /// `DV` (Dolby Vision: `dvh1`, `dvhe`) or `HDR10` (AV1 profile string with
+    /// bit depth 10, VP9 profile 2) when the video codec string says so.
     pub dynamic_range: Option<String>,
 }
 
+/// Four-character prefixes recognised as video codecs (yt-dlp's list).
 const VIDEO: &[&str] = &[
     "avc1", "avc2", "avc3", "avc4", "vp9", "vp8", "hev1", "hev2", "h263", "h264", "mp4v", "hvc1",
     "av1", "theora", "dvh1", "dvhe",
 ];
+/// Four-character prefixes recognised as audio codecs (yt-dlp's list).
 const AUDIO: &[&str] = &[
     "flac", "mp4a", "opus", "vorbis", "mp3", "aac", "ac-4", "ac-3", "ec-3", "eac3", "dtsc", "dtse",
     "dtsh", "dtsl",
@@ -114,6 +136,9 @@ pub fn parse_codecs(codecs_str: &str) -> Option<Codecs> {
     None
 }
 
+/// Dynamic range implied by a video codec's dotted parts: Dolby Vision by
+/// prefix, AV1 `av01.P.LLT.10` (fourth part is the bit depth) and VP9
+/// profile 2 as HDR10. `parts` come after leading-zero normalisation.
 fn video_dynamic_range(parts: &[&str]) -> Option<String> {
     match parts[0] {
         "dvh1" | "dvhe" => Some("DV".into()),

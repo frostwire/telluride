@@ -4,11 +4,43 @@
 //! Ported from `yt_dlp/utils/_utils.py::sanitize_filename` (restricted mode,
 //! `is_id=NO_DEFAULT`) and `YoutubeDL._prepare_filename`; cross-checked
 //! against Python over `tests/fixtures/download/sanitize.tsv`.
+//!
+//! The names matter beyond looks: FrostWire reads the `Destination:` line and
+//! finds the file on disk by it, so a single differing character would make a
+//! finished download unfindable.
+//!
+//! # Sanitizing rules (restricted mode)
+//!
+//! 1. NFKC-normalise (full-width and compatibility characters become plain).
+//! 2. `12:30:05` style timestamps keep their digits, colons become `_`.
+//! 3. Latin letters with diacritics are transliterated (`é` to `e`, `Æ` to
+//!    `AE`, `ß` to `ss`).
+//! 4. `?`, `"` and control characters vanish; `:` becomes `_-`; `\ / | * < >`
+//!    become `_`; spaces, quotes, brackets, punctuation and every non-ASCII
+//!    character become `_` (non-ASCII control, format and combining marks
+//!    vanish instead).
+//! 5. Runs of the same substitution collapse, and `_`, `-` and spaces are
+//!    stripped from both ends where a substitution touches them.
+//! 6. An empty result is `_`; an empty *field* (title, id) renders as `NA`.
+//! 7. The stem is trimmed to [`TRIM_FILE_NAME`] characters, keeping the
+//!    extension.
+//!
+//! The result never contains a path separator, so it cannot escape the
+//! download directory.
+//!
+//! ```
+//! use telluride::download::filename::{output_filename, sanitize_filename};
+//! assert_eq!(sanitize_filename("Café déjà vu: part 2"), "Cafe_deja_vu_-_part_2");
+//! assert_eq!(output_filename("My Video", "x1", "mp4"), "My_Video-[x1].mp4");
+//! assert_eq!(output_filename("", "", "mp4"), "NA-[NA].mp4");
+//! ```
 
 use unicode_normalization::char::{is_combining_mark, is_public_assigned};
 use unicode_normalization::UnicodeNormalization;
 
-/// `trim_file_name` of `base_ydl_opts`: the stem is cut to this many characters.
+/// `trim_file_name` of `base_ydl_opts`: the stem is cut to this many
+/// characters, so the whole name stays under common 255-byte filesystem
+/// limits.
 pub const TRIM_FILE_NAME: usize = 200;
 
 /// Unicode `Cf` (format) ranges as of Unicode 16: the one category the
@@ -37,7 +69,7 @@ const FORMAT_RANGES: &[(u32, u32)] = &[
     (0xE0020, 0xE007F),
 ];
 
-/// `unicodedata.category(c)[0] in 'CM'`: control, format, unassigned,
+/// Python's `unicodedata.category(c)[0] in 'CM'`: control, format, unassigned,
 /// private-use, or a combining mark.
 fn is_other_or_mark(c: char) -> bool {
     let cp = c as u32;
@@ -50,6 +82,7 @@ fn is_other_or_mark(c: char) -> bool {
 }
 
 /// yt-dlp's `ACCENT_CHARS`: Latin letters with diacritics to ASCII.
+/// `None` for any other character.
 fn accent(c: char) -> Option<&'static str> {
     Some(match c {
         'Â' | 'Ã' | 'Ä' | 'À' | 'Á' | 'Å' => "A",
@@ -122,7 +155,9 @@ fn replace_timestamp_colons(s: &str) -> String {
     out
 }
 
-/// `replace_insane` for restricted mode, appending to `toks`.
+/// `replace_insane` for restricted mode, appending to `toks`. Characters that
+/// vanish (`?`, quotes, controls) append nothing; `Mark`s are substitutes the
+/// later tidy pass may collapse or strip.
 fn replace_insane(c: char, toks: &mut Vec<Tok>) {
     if let Some(a) = accent(c) {
         toks.extend(a.chars().map(Tok::Lit));
@@ -146,7 +181,8 @@ fn is_strippable(t: Tok) -> bool {
     matches!(t, Tok::Mark(_) | Tok::Lit(' ' | '_' | '-'))
 }
 
-/// Collapses runs of the same substitute pair and strips them from both ends.
+/// Collapses runs of the same substitute pair and strips them from both ends
+/// (yt-dlp's `STRIP_RE`), so `"-- a --"` does not become `"_a_"`.
 fn tidy_marks(toks: Vec<Tok>) -> Vec<Tok> {
     let mut collapsed: Vec<Tok> = Vec::with_capacity(toks.len());
     for t in toks {
@@ -169,6 +205,17 @@ fn tidy_marks(toks: Vec<Tok>) -> Vec<Tok> {
 
 /// `sanitize_filename(s, restricted=True)` as `YoutubeDL` calls it for every
 /// template field: ASCII only, no spaces, never a path separator.
+///
+/// An empty input gives an empty string; an input that sanitizes away
+/// entirely gives `_`. See the module docs for the rules.
+///
+/// ```
+/// use telluride::download::filename::sanitize_filename;
+/// assert_eq!(sanitize_filename("a/b\\c"), "a_b_c");
+/// assert_eq!(sanitize_filename("What?"), "What");
+/// assert_eq!(sanitize_filename("12:30:05 news"), "12_30_05_news");
+/// assert_eq!(sanitize_filename(""), "");
+/// ```
 pub fn sanitize_filename(s: &str) -> String {
     if s.is_empty() {
         return String::new();
@@ -192,7 +239,8 @@ pub fn sanitize_filename(s: &str) -> String {
     }
 }
 
-/// A template field: empty or missing values render as `NA`, then are sanitized.
+/// A template field: empty values render as `NA` (yt-dlp's placeholder for a
+/// missing field), others are sanitized.
 fn field(value: &str) -> String {
     if value.is_empty() {
         "NA".to_string()
@@ -218,6 +266,9 @@ fn trim_file_name(filename: &str, max_chars: usize) -> String {
 /// `restrictfilenames` the stock template `%(title)s [%(id)s].%(ext)s` becomes
 /// `%(title)s-[%(id)s].%(ext)s` (yt-dlp swaps its spaces for `-`).
 ///
+/// Each field is sanitized separately, then the stem is trimmed to
+/// [`TRIM_FILE_NAME`] characters keeping the extension.
+///
 /// ```
 /// use telluride::download::filename::output_filename;
 /// assert_eq!(output_filename("Hello: World?", "abc123", "mp4"), "Hello_-_World-[abc123].mp4");
@@ -229,6 +280,12 @@ pub fn output_filename(title: &str, id: &str, ext: &str) -> String {
 
 /// `prepend_extension(filename, "f137")`: `a.mp4` becomes `a.f137.mp4`, the
 /// name of one half of a merged download.
+///
+/// ```
+/// use telluride::download::filename::prepend_extension;
+/// assert_eq!(prepend_extension("a.mp4", "f137"), "a.f137.mp4");
+/// assert_eq!(prepend_extension("noext", "f1"), "noext.f1");
+/// ```
 pub fn prepend_extension(filename: &str, tag: &str) -> String {
     match filename.rsplit_once('.') {
         Some((stem, ext)) => format!("{stem}.{tag}.{ext}"),
@@ -236,7 +293,14 @@ pub fn prepend_extension(filename: &str, tag: &str) -> String {
     }
 }
 
-/// `replace_extension(filename, ext)`.
+/// `replace_extension(filename, ext)`: swaps the last extension, or appends
+/// one when there is none.
+///
+/// ```
+/// use telluride::download::filename::replace_extension;
+/// assert_eq!(replace_extension("a.b.webm", "mp3"), "a.b.mp3");
+/// assert_eq!(replace_extension("a", "mp3"), "a.mp3");
+/// ```
 pub fn replace_extension(filename: &str, ext: &str) -> String {
     match filename.rsplit_once('.') {
         Some((stem, _)) => format!("{stem}.{ext}"),

@@ -5,6 +5,38 @@
 //! mirrors `bestaudio/best` plus `FFmpegExtractAudio` to mp3/192. Everything
 //! printed follows yt-dlp's wording because FrostWire's `TellurideParser`
 //! reads it (see [`progress`]).
+//!
+//! # Pipeline
+//!
+//! ```text
+//!   Info.formats
+//!     │ expand_manifests   bare .m3u8/.mpd URLs -> the streams they list
+//!     ▼                    (formats::m3u8 / formats::mpd)
+//!   select::choose / choose_audio ──▶ Plan::Single(fmt) | Plan::Merge{video,audio}
+//!     │
+//!     ▼ per format, by select::protocol_of
+//!   Http : transfer::download_file     (resume, retries, ranged chunks)
+//!   Hls  : hls::plan  ─┐
+//!   Dash : dash::plan ─┴▶ fragments::download_fragments (concatenate,
+//!                          AES-128 decrypt, skip 404/410 fragments)
+//!     │
+//!     ▼
+//!   Merge : ffmpeg::merge (video + audio -> <name>.<ext>, halves deleted)
+//!   Audio : ffmpeg::extract_mp3     Hls : FixupM3u8 (MPEG-TS -> MP4 remux)
+//! ```
+//!
+//! Output file names come from [`filename`]; every line printed while this
+//! runs is built by [`progress`] (see its format contract).
+//!
+//! # Modules
+//!
+//! - [`select`]: which format (or video+audio pair) to download.
+//! - [`transfer`]: one HTTP file, resumable, with retries and throttling.
+//! - [`hls`] and [`dash`]: turn a manifest format into fragment jobs.
+//! - [`fragments`]: download fragment jobs into one file.
+//! - [`ffmpeg`]: locate and drive the system ffmpeg.
+//! - [`filename`]: yt-dlp-compatible output names.
+//! - [`progress`]: the `[download]` lines FrostWire parses.
 
 pub mod dash;
 pub mod ffmpeg;
@@ -27,7 +59,15 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use transfer::{Job, TransferConfig};
 
-/// Where files go and which tools to use.
+/// Where files go and which tools to use: everything [`download_with`] needs
+/// besides the extracted [`Info`].
+///
+/// ```
+/// use telluride::download::Config;
+/// let cfg = Config::from_env();
+/// assert_eq!(cfg.dir, std::path::PathBuf::from("."));
+/// assert!(cfg.skip_unavailable_fragments);
+/// ```
 #[derive(Debug, Clone)]
 pub struct Config {
     /// Output directory; FrostWire sets the process cwd, so `.`.
@@ -42,7 +82,8 @@ pub struct Config {
 }
 
 impl Config {
-    /// The cwd, the ffmpeg next to the executable or on `PATH`, default knobs.
+    /// The cwd, the ffmpeg next to the executable or on `PATH` (see
+    /// [`ffmpeg::find_ffmpeg`]), default knobs.
     pub fn from_env() -> Self {
         Config {
             dir: PathBuf::from("."),
@@ -66,6 +107,13 @@ impl Config {
 /// Downloads the best format of `info` into the current directory, printing
 /// `[download] Destination:` and progress lines to `out`.
 ///
+/// `audio_only` selects `-a` behaviour: best audio, converted to mp3 at 192
+/// kbit/s. Otherwise the best video and best audio are fetched separately and
+/// merged by ffmpeg (or the best muxed file is saved when there is no
+/// ffmpeg or no separate streams). The saved file is named
+/// `<title>-[<id>].<ext>` (see [`filename::output_filename`]); an existing
+/// complete file is not downloaded again.
+///
 /// # Errors
 /// [`Error::Download`], [`Error::Io`], [`Error::Postprocessing`] and friends;
 /// the caller prints them as `ERROR: ...`.
@@ -78,7 +126,15 @@ pub fn download<W: Write>(
     download_with(ctx, info, audio_only, out, &Config::from_env())
 }
 
-/// [`download`] with explicit [`Config`] (tests use a temp directory).
+/// [`download`] with explicit [`Config`] (tests use a temp directory, a mock
+/// fetcher and a fake ffmpeg).
+///
+/// Manifest-level formats are expanded first so that an HLS master playlist
+/// offered as a single format still yields separate video and audio streams.
+///
+/// # Errors
+/// As [`download`]; "Requested format is not available" when nothing in
+/// `info` can be downloaded.
 pub fn download_with<W: Write>(
     ctx: &Context<'_>,
     info: &Info,
@@ -95,10 +151,13 @@ pub fn download_with<W: Write>(
     }
 }
 
+/// yt-dlp's wording for "nothing to download", which FrostWire shows.
 fn no_format() -> Error {
     Error::Download("Requested format is not available".to_string())
 }
 
+/// The default mode: warn when ffmpeg is missing, then either download one
+/// muxed file or a video and an audio stream and merge them.
 fn download_video(
     fetcher: &dyn Fetcher,
     info: &Info,
@@ -164,6 +223,8 @@ fn merge_formats(
     Ok(())
 }
 
+/// `-a` mode: best audio stream, then ffmpeg to mp3. The ffmpeg check comes
+/// first so no bandwidth is spent on a download that cannot be converted.
 fn download_audio(
     fetcher: &dyn Fetcher,
     info: &Info,

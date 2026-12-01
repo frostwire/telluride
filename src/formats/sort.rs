@@ -1,7 +1,13 @@
 //! yt-dlp's format ordering (`FormatSorter`).
 //!
+//! A video page usually offers dozens of formats; which one is "best" is a
+//! policy, and FrostWire expects the same answer yt-dlp would give. This
+//! module reimplements `yt_dlp.utils.FormatSorter` so the pick agrees.
+//!
 //! Formats are sorted worst to best, so the **last** element is what
-//! `-f best` picks. The default order is yt-dlp's:
+//! `-f best` picks. Formats are compared field by field in the order of a
+//! [`SortSpec`]; the first field where two formats differ decides, and later
+//! fields only break ties. The default order is yt-dlp's:
 //!
 //! ```text
 //! hidden, aud_or_vid, hasvid, ie_pref, lang, quality, res, fps, hdr:12,
@@ -15,6 +21,43 @@
 //! express is sorted on: `quality`, `preference`, `source_preference`,
 //! `language_preference`, `asr`, `channels` and `dynamic_range` default to
 //! yt-dlp's "not set" values unless a [`FormatExtra`] provides them.
+//!
+//! # Semantics worth knowing
+//!
+//! - Numeric fields rank bigger-is-better; a missing value ranks below every
+//!   present one. `res` is the smaller of height and width (so portrait and
+//!   landscape rank alike), `br` the first non-zero of `tbr`, `vbr`, `abr`,
+//!   `size` the exact size else the estimate.
+//! - `vcodec`, `acodec`, `hdr`, `proto`, `vext` and `aext` are *ordered*
+//!   fields: they rank by position in a preference list (AV1 above VP9.2
+//!   above VP9 above HEVC above AVC above VP8 for video; FLAC, WAV, Opus,
+//!   Vorbis, AAC, MP4A, MP3, AC-4, E-AC-3, AC-3, DTS for audio; DV, HDR12,
+//!   HDR10+, HDR10, HLG, SDR for dynamic range; https over http over HLS over
+//!   DASH for protocol).
+//! - A `:limit` (`res:720`) prefers the best value not exceeding the limit
+//!   and only then values above it, smallest first; `~limit` prefers the
+//!   value closest to it; a leading `+` reverses the field.
+//! - `id` compares as text and is the last tie-break, so the order is total
+//!   and deterministic.
+//!
+//! # Example
+//!
+//! ```
+//! use telluride::formats::sort::{sort_by_preference, SortSpec};
+//! use telluride::model::Format;
+//!
+//! let mk = |id: &str, height: u32| {
+//!     let mut f = Format::new(id, "https://e.example/v.mp4", "mp4");
+//!     f.height = Some(height);
+//!     f.vcodec = "avc1.64001f".into();
+//!     f
+//! };
+//! let mut formats = vec![mk("1080", 1080), mk("360", 360), mk("720", 720)];
+//! // Cap at 720p: the best format not above the limit comes last.
+//! let spec = SortSpec::parse(&["res:720"]).unwrap();
+//! sort_by_preference(&mut formats, &spec);
+//! assert_eq!(formats.last().unwrap().format_id, "720");
+//! ```
 
 use super::codecs::parse_codecs;
 use super::m3u8::extension_of;
@@ -26,6 +69,10 @@ use std::cmp::Ordering;
 use std::sync::OnceLock;
 
 /// Something that has a [`Format`] and, optionally, the extra sort hints.
+///
+/// Implemented for [`Format`] (no hints), [`ManifestFormat`] and
+/// [`super::mpd::MpdFormat`]; lets [`sort_by_preference`] rank any of them
+/// without converting.
 pub trait Sortable {
     /// The format to rank.
     fn format(&self) -> &Format;
@@ -59,7 +106,11 @@ impl Sortable for super::mpd::MpdFormat {
     }
 }
 
-/// Sorts worst to best with yt-dlp's default order.
+/// Sorts worst to best with yt-dlp's default order ([`SortSpec::default`]).
+///
+/// The sort is stable and total (ties fall through to `format_id`), so the
+/// result does not depend on the input order. After sorting, the best format
+/// is the last element.
 ///
 /// ```
 /// use telluride::formats::sort::sort_formats;
@@ -80,11 +131,29 @@ pub fn sort_formats(formats: &mut [Format]) {
 
 /// Sorts anything [`Sortable`] by `spec`, worst to best. Equal formats keep
 /// their relative order.
+///
+/// Use this instead of [`sort_formats`] to apply an extractor's own field
+/// order (see [`SortSpec::parse`]) or to sort [`ManifestFormat`]s with their
+/// hints.
+///
+/// ```
+/// use telluride::formats::sort::{sort_by_preference, SortSpec};
+/// use telluride::model::Format;
+/// let mut small = Format::new("a", "https://e.example/a.mp4", "mp4");
+/// small.filesize = Some(10);
+/// let mut big = Format::new("b", "https://e.example/b.mp4", "mp4");
+/// big.filesize = Some(1000);
+/// let mut v = vec![big.clone(), small.clone()];
+/// // "+size" reverses the size field: smaller is better.
+/// sort_by_preference(&mut v, &SortSpec::parse(&["+size"]).unwrap());
+/// assert_eq!(v.last(), Some(&small));
+/// ```
 pub fn sort_by_preference<T: Sortable>(items: &mut [T], spec: &SortSpec) {
     items.sort_by_cached_key(|it| SortKey(spec.keys(&Prepared::new(it.format(), it.extra()))));
 }
 
-/// A format's keys, compared field by field.
+/// A format's keys, compared field by field (lexicographically, like the
+/// Python tuples yt-dlp sorts on).
 struct SortKey(Vec<Key>);
 
 impl Ord for SortKey {
@@ -116,6 +185,9 @@ impl Eq for SortKey {}
 // Sort keys: yt-dlp's (class, value, tie-break) tuples
 // ---------------------------------------------------------------------------
 
+/// One comparable key. `class` orders first: -10 for a missing value, -1 for
+/// a value above a `:limit` (worse than any in range), 0 for a normal value,
+/// 1 for text. `num`/`tie` mirror yt-dlp's `(value, tie-break)` pair.
 #[derive(Debug, Clone, PartialEq)]
 struct Key {
     class: i32,
@@ -125,6 +197,7 @@ struct Key {
 }
 
 impl Key {
+    /// Python's `None` field value: sorts below everything.
     const MISSING: Key = Key {
         class: -10,
         num: 0.0,
@@ -142,6 +215,7 @@ impl Key {
         }
     }
 
+    /// Class, then text (when both are text), then number, then tie-break.
     fn cmp_key(&self, o: &Key) -> Ordering {
         self.class
             .cmp(&o.class)
@@ -156,7 +230,8 @@ impl Key {
 // Fields
 // ---------------------------------------------------------------------------
 
-/// A sortable field (after alias resolution).
+/// A sortable field (after alias resolution). Variant names follow yt-dlp's
+/// canonical field names; see [`resolve_name`] for the accepted aliases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Field {
     Hidden,
@@ -195,6 +270,9 @@ enum Resolved {
     Two(Field, Field),
 }
 
+/// Maps a name from a sort string (case-insensitive, with yt-dlp's aliases:
+/// `resolution` for `res`, `bitrate` for `br`, ...) to its field(s). `codec`
+/// and `ext` stand for the video and audio field pair.
 fn resolve_name(name: &str) -> Option<Resolved> {
     use Field::*;
     let one = |f| Some(Resolved::One(f));
@@ -233,7 +311,7 @@ fn resolve_name(name: &str) -> Option<Resolved> {
     }
 }
 
-/// One entry of the sort order.
+/// One entry of the sort order: a field with its modifiers.
 #[derive(Debug, Clone, PartialEq)]
 struct Setting {
     field: Field,
@@ -242,13 +320,18 @@ struct Setting {
     limit: Option<f64>,
 }
 
-/// The ordered list of fields formats are compared on.
+/// The ordered list of fields formats are compared on, with each field's
+/// modifiers (`+` reverse, `:limit`, `~closest`).
+///
+/// Built with [`SortSpec::parse`]; the [`Default`] is yt-dlp's default order.
+/// Pass it to [`sort_by_preference`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SortSpec {
     order: Vec<Setting>,
 }
 
-/// yt-dlp's `FormatSorter.default`.
+/// yt-dlp's `FormatSorter.default`: the order applied after any
+/// extractor-specific fields.
 const DEFAULT_ORDER: [&str; 20] = [
     "hidden",
     "aud_or_vid",
@@ -272,6 +355,7 @@ const DEFAULT_ORDER: [&str; 20] = [
     "id",
 ];
 
+/// yt-dlp's default order, with no extractor fields.
 impl Default for SortSpec {
     fn default() -> Self {
         SortSpec::parse(&[]).expect("the built-in default order is valid")
@@ -308,11 +392,13 @@ impl SortSpec {
         Ok(SortSpec { order })
     }
 
+    /// The key vector of one prepared format, one entry per setting.
     fn keys(&self, p: &Prepared) -> Vec<Key> {
         self.order.iter().map(|s| p.key(s)).collect()
     }
 }
 
+/// The error yt-dlp prints for an unparsable sort entry.
 fn bad(entry: &str) -> Error {
     Error::Usage(format!("Invalid format sort string \"{entry}\""))
 }
@@ -342,6 +428,8 @@ fn split_entry(entry: &str) -> Option<Entry<'_>> {
     }
 }
 
+/// Adds one sort entry, expanding aliases that stand for two fields and
+/// skipping a field already present (the first mention wins, as in yt-dlp).
 fn add_entry(order: &mut Vec<Setting>, entry: &str) -> Result<()> {
     let (reverse, name, limit) = split_entry(entry).ok_or_else(|| bad(entry))?;
     let closest = limit.is_some_and(|(sep, _)| sep == '~');
@@ -392,6 +480,11 @@ fn resolve_limit(field: Field, text: &str) -> Option<f64> {
 
 /// yt-dlp's `parse_bytes`: `10M`, `1.5GiB`, `500k`, plain numbers.
 ///
+/// Units are case-insensitive. A bare `k`, `m`, ... or a `kb` suffix is
+/// decimal (powers of 1000); an `i` (`KiB`, `MiB`) makes it binary (powers of
+/// 1024). Returns `None` for text that is not a number with a known unit.
+/// Used for `size:` limits in sort strings.
+///
 /// ```
 /// use telluride::formats::sort::parse_bytes;
 /// assert_eq!(parse_bytes("10M"), Some(10_000_000.0));
@@ -429,6 +522,9 @@ enum Pat {
     Null,
 }
 
+/// One ordered-field preference list (video codecs, protocols, ...). Entries
+/// are tried in order and the rank is `len - index`, so earlier is better.
+/// Patterns compile lazily, once.
 struct Ordered {
     patterns: &'static [Pat],
     /// Entries are regular expressions (matched at the start) rather than
@@ -439,6 +535,8 @@ struct Ordered {
 
 use Pat::{Null, Re};
 
+/// Video codec preference: AV1, VP9.2, VP9, HEVC, AVC, VP8, MPEG-4/H.263,
+/// Theora, other, unset, `none`.
 static VCODEC: Ordered = Ordered {
     patterns: &[
         Re("av0?1"),
@@ -456,6 +554,8 @@ static VCODEC: Ordered = Ordered {
     regex: true,
     compiled: OnceLock::new(),
 };
+/// Audio codec preference: lossless first, then Opus, Vorbis, AAC, MP4A, MP3,
+/// AC-4, E-AC-3, AC-3, DTS, other, unset, `none`.
 static ACODEC: Ordered = Ordered {
     patterns: &[
         Re("[af]lac"),
@@ -476,6 +576,8 @@ static ACODEC: Ordered = Ordered {
     regex: true,
     compiled: OnceLock::new(),
 };
+/// Dynamic range preference: Dolby Vision, HDR12, HDR10+, HDR10, HLG, other,
+/// SDR, unset.
 static HDR: Ordered = Ordered {
     patterns: &[
         Re("dv"),
@@ -490,6 +592,8 @@ static HDR: Ordered = Ordered {
     regex: true,
     compiled: OnceLock::new(),
 };
+/// Protocol preference: https/ftps, http/ftp, HLS, DASH, websocket
+/// fragments, RTMP, other, websocket, f4m.
 static PROTO: Ordered = Ordered {
     patterns: &[
         Re("(ht|f)tps"),
@@ -505,6 +609,7 @@ static PROTO: Ordered = Ordered {
     regex: true,
     compiled: OnceLock::new(),
 };
+/// Video container preference: mp4, mov, webm, flv, other, none.
 static VEXT: Ordered = Ordered {
     patterns: &[
         Re("mp4"),
@@ -517,6 +622,8 @@ static VEXT: Ordered = Ordered {
     regex: false,
     compiled: OnceLock::new(),
 };
+/// Audio container preference: m4a, aac, mp3, ogg, opus, webm/weba, other,
+/// none.
 static AEXT: Ordered = Ordered {
     patterns: &[
         Re("m4a"),
@@ -533,6 +640,7 @@ static AEXT: Ordered = Ordered {
 };
 
 impl Ordered {
+    /// The compiled patterns (`None` for `Null` and the empty catch-all).
     fn regexes(&self) -> &[Option<Regex>] {
         self.compiled.get_or_init(|| {
             self.patterns
@@ -547,7 +655,8 @@ impl Ordered {
 }
 
 /// yt-dlp's ordered-field rank: higher is better. `None` is Python's `None`
-/// (field not set).
+/// (field not set). A value matching no pattern ranks as the empty catch-all
+/// entry; regex lists match at the start of the value.
 fn rank(list: &Ordered, value: Option<&str>) -> f64 {
     let len = list.patterns.len();
     let empty_pos = list
@@ -606,6 +715,7 @@ fn hevc_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new("^(?:[hx]265|he?vc?)").expect("constant regex is valid"))
 }
 
+/// A codec string as a rankable value: empty and `unknown` mean "unset".
 fn codec_value(c: &str) -> Option<String> {
     match c {
         "" | "unknown" => None,
@@ -613,10 +723,13 @@ fn codec_value(c: &str) -> Option<String> {
     }
 }
 
+/// Python truthiness for numbers: zero and non-finite count as unset.
 fn truthy(v: Option<f64>) -> Option<f64> {
     v.filter(|x| *x != 0.0 && x.is_finite())
 }
 
+/// yt-dlp's `determine_protocol`: the format's own protocol, else inferred
+/// from the URL (`rtmp`, `.m3u8`, `.f4m`, or the URL scheme).
 fn determine_protocol(f: &Format) -> String {
     if let Some(p) = f.protocol.as_ref().filter(|p| !p.is_empty()) {
         return p.clone();
@@ -635,6 +748,9 @@ fn determine_protocol(f: &Format) -> String {
 }
 
 impl Prepared {
+    /// Derives the sort values yt-dlp's `_fill_sorting_fields` computes:
+    /// container names from the codecs, bitrates from each other, and the
+    /// -100 preference for HEVC in FLV (which the container cannot carry).
     fn new(f: &Format, extra: Option<&FormatExtra>) -> Prepared {
         let default_extra = FormatExtra::default();
         let e = extra.unwrap_or(&default_extra);
@@ -700,6 +816,7 @@ impl Prepared {
         }
     }
 
+    /// The comparable key of this format for one sort setting.
     fn key(&self, s: &Setting) -> Key {
         use Field::*;
         let num = |v: Option<f64>| Value::Num(v);
@@ -750,10 +867,12 @@ impl Prepared {
     }
 }
 
+/// yt-dlp's boolean fields: `0` when true, `-1` when false.
 fn boolean(has: bool) -> Value {
     Value::Num(Some(if has { 0.0 } else { -1.0 }))
 }
 
+/// The first value that is set and non-zero.
 fn first_truthy(values: &[Option<f64>]) -> Option<f64> {
     values.iter().copied().find_map(truthy)
 }
@@ -782,6 +901,7 @@ fn fill_bitrates(
     (tbr, vbr, abr)
 }
 
+/// A raw field value before limits and reversal turn it into a [`Key`].
 enum Value {
     Num(Option<f64>),
     Text(String),

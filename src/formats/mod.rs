@@ -11,6 +11,26 @@
 //! few more per-format hints that matter for sorting and downloading (audio
 //! sample rate, language, DRM, ...); those travel in [`FormatExtra`] next to
 //! the `Format` inside a [`ManifestFormat`].
+//!
+//! # Data flow
+//!
+//! ```text
+//!   manifest text ─┬─ m3u8::parse_master ─┐
+//!                  └─ mpd::parse_mpd ─────┼─▶ Vec<ManifestFormat> / MpdFormat
+//!   "CODECS=..." ──── codecs::parse_codecs ┘            │
+//!                                                       ▼
+//!                                  sort::sort_by_preference  (worst .. best)
+//!                                                       │
+//!                                                       ▼
+//!                                   crate::download::select (pick by -f)
+//! ```
+//!
+//! # Modules
+//!
+//! - [`codecs`]: RFC 6381 codec strings to `vcodec`/`acodec`.
+//! - [`m3u8`]: HLS master and media playlists (RFC 8216).
+//! - [`mpd`]: MPEG-DASH manifests (ISO/IEC 23009-1).
+//! - [`sort`]: yt-dlp's format ordering.
 
 pub mod codecs;
 pub mod m3u8;
@@ -25,6 +45,15 @@ use crate::model::Format;
 pub const MAX_SEGMENTS: usize = 1_000_000;
 
 /// A byte range inside a resource (`EXT-X-BYTERANGE`, DASH `range`).
+///
+/// Converts to an HTTP `Range: bytes=offset-(offset+length-1)` request in the
+/// downloader. Unlike HTTP's inclusive end, `length` is a count.
+///
+/// ```
+/// use telluride::formats::ByteRange;
+/// let r = ByteRange { offset: 100, length: 50 };
+/// assert_eq!(r.offset + r.length - 1, 149); // last byte requested
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ByteRange {
     /// First byte.
@@ -34,6 +63,10 @@ pub struct ByteRange {
 }
 
 /// Hints yt-dlp keeps beside a format that [`Format`] has no field for.
+///
+/// `Format` is FrostWire's output contract and stays small; these extras only
+/// steer sorting ([`sort`]) and downloading. The default is "nothing known":
+/// every option `None`, `has_drm` false.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct FormatExtra {
     /// ISO language tag of the track, when the manifest names one.
@@ -60,7 +93,8 @@ pub struct FormatExtra {
     pub container: Option<String>,
 }
 
-/// A [`Format`] plus the hints that do not fit in it.
+/// A [`Format`] plus the hints that do not fit in it: the common currency of
+/// the HLS parser and the sorter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ManifestFormat {
     /// What FrostWire reads.

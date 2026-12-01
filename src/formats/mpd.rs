@@ -1,4 +1,32 @@
-//! MPEG-DASH manifests (`.mpd`).
+//! MPEG-DASH manifests (`.mpd`, ISO/IEC 23009-1).
+//!
+//! A DASH manifest (Media Presentation Description) is an XML tree: a
+//! `Period` holds `AdaptationSet`s (video, audio, text) and each holds
+//! `Representation`s (one rendition at one bitrate). How the bytes of a
+//! representation are addressed depends on which segment description
+//! applies, searched on the Representation, then its AdaptationSet, then the
+//! Period (children override parents):
+//!
+//! - `SegmentTemplate` with `$Number$` or `$Time$` URLs, driven by either a
+//!   fixed `duration` or a `SegmentTimeline` of `S` entries (`t`, `d`, and
+//!   `r` repeats; `r="-1"` runs to the end of the period);
+//! - `SegmentList` with explicit `SegmentURL`s (and optional `mediaRange`);
+//! - `SegmentBase`: the whole representation is one file and a `sidx` box at
+//!   `indexRange` locates the pieces;
+//! - none of those: a lone `BaseURL` is the media file itself.
+//!
+//! ```text
+//!   MPD text ─parse_dom─▶ bounded XML tree
+//!                            │ per Period / AdaptationSet / Representation
+//!                            ▼
+//!               inherited MsInfo (template, timeline, list, init)
+//!                            │ plan_fragments
+//!                            ▼
+//!      Mpd { formats: Vec<MpdFormat { fragments }>, subtitles, .. }
+//!                            │ identical representations of later periods
+//!                            ▼ merged (fragments appended)
+//!                crate::download::dash  (fetch and concatenate)
+//! ```
 //!
 //! [`parse_mpd`] ports yt-dlp's `_parse_mpd_periods` / `_merge_mpd_periods`:
 //! every `Representation` of video, audio and text `AdaptationSet`s becomes
@@ -10,9 +38,36 @@
 //!
 //! Manifests are untrusted. The XML is read into a bounded tree (nesting and
 //! node caps), the total number of segments is capped at
-//! [`MAX_SEGMENTS`](super::MAX_SEGMENTS), and every malformed attribute
+//! [`MAX_SEGMENTS`], and every malformed attribute
 //! skips one representation (with a warning) instead of the whole manifest
 //! or the process.
+//!
+//! # Example
+//!
+//! ```
+//! use telluride::formats::mpd::{parse_mpd, MpdOptions};
+//! use telluride::url::Url;
+//!
+//! let mpd = r#"<?xml version="1.0"?>
+//! <MPD type="static" mediaPresentationDuration="PT20S">
+//!  <Period>
+//!   <AdaptationSet mimeType="video/mp4" codecs="avc1.64001f">
+//!    <SegmentTemplate timescale="1000" duration="10000" startNumber="1"
+//!      initialization="init-$RepresentationID$.mp4"
+//!      media="seg-$RepresentationID$-$Number%03d$.m4s"/>
+//!    <Representation id="v1" bandwidth="1500000" width="1280" height="720"/>
+//!   </AdaptationSet>
+//!  </Period>
+//! </MPD>"#;
+//! let base = Url::parse("https://cdn.example/dash/manifest.mpd").unwrap();
+//! let parsed = parse_mpd(mpd, &base, &MpdOptions::default()).unwrap();
+//! let f = &parsed.formats[0];
+//! assert_eq!(f.format.format_id, "dash-v1");
+//! assert!(f.is_fragmented());
+//! // init segment + 2 media segments of 10 s
+//! assert_eq!(f.fragments.len(), 3);
+//! assert_eq!(f.fragments[1].url, "https://cdn.example/dash/seg-v1-001.m4s");
+//! ```
 
 use super::codecs::parse_codecs;
 use super::{ByteRange, FormatExtra, MAX_SEGMENTS};
@@ -25,12 +80,23 @@ use regex::Regex;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-/// Deepest element nesting accepted (real MPDs stay under 8).
+/// Deepest element nesting accepted (real MPDs stay under 8). Deeper
+/// manifests are rejected with [`Error::Parse`] so the recursive consumers
+/// cannot overflow the stack.
 pub const MAX_DEPTH: usize = 64;
-/// Most elements accepted in one manifest.
+/// Most elements accepted in one manifest ([`MAX_SEGMENTS`]),
+/// bounding the memory a hostile document can take.
 pub const MAX_NODES: usize = MAX_SEGMENTS;
 
-/// How the manifest is turned into formats.
+/// Knobs that decide how [`parse_mpd`] names the formats it produces.
+///
+/// Mirrors yt-dlp's `mpd_id` argument; extractors that pass another id to
+/// yt-dlp pass the same here so `format_id`s match.
+///
+/// ```
+/// use telluride::formats::mpd::MpdOptions;
+/// assert_eq!(MpdOptions::default().mpd_id.as_deref(), Some("dash"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MpdOptions {
     /// Prefix of every `format_id` (`dash-video_1`). yt-dlp extractors pass
@@ -38,6 +104,7 @@ pub struct MpdOptions {
     pub mpd_id: Option<String>,
 }
 
+/// `mpd_id` of `dash`.
 impl Default for MpdOptions {
     fn default() -> Self {
         MpdOptions {
@@ -46,7 +113,8 @@ impl Default for MpdOptions {
     }
 }
 
-/// One downloadable piece of a representation.
+/// One downloadable piece of a representation: an initialization segment or a
+/// media segment, in playback order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MpdFragment {
     /// Absolute URL.
@@ -59,7 +127,9 @@ pub struct MpdFragment {
     pub is_init: bool,
 }
 
-/// Single-file representation indexed by a `sidx` box.
+/// Single-file representation indexed by a `sidx` box (`SegmentBase`): the
+/// byte ranges a player needs to start random access. Telluride downloads the
+/// file whole, so these are informational.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SegmentBaseInfo {
     /// `SegmentBase@indexRange` (the `sidx`).
@@ -68,7 +138,8 @@ pub struct SegmentBaseInfo {
     pub init_range: Option<ByteRange>,
 }
 
-/// A video or audio representation.
+/// A video or audio representation: the [`Format`] FrostWire reads plus the
+/// fragment list the downloader needs. Produced by [`parse_mpd`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct MpdFormat {
     /// What FrostWire reads. For fragmented media `url` is the manifest URL
@@ -88,13 +159,16 @@ pub struct MpdFormat {
 }
 
 impl MpdFormat {
-    /// True when downloading means fetching `fragments` one by one.
+    /// True when downloading means fetching `fragments` one by one
+    /// (protocol `http_dash_segments`), false for a single file at
+    /// `format.url`.
     pub fn is_fragmented(&self) -> bool {
         self.format.protocol.as_deref() == Some("http_dash_segments")
     }
 }
 
-/// A text (subtitle) representation.
+/// A text (subtitle) representation (`contentType="text"`, or a text MIME
+/// type such as `application/ttml+xml`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MpdSubtitle {
     /// `lang`, `und` when absent.
@@ -107,7 +181,7 @@ pub struct MpdSubtitle {
     pub fragments: Vec<MpdFragment>,
 }
 
-/// A parsed manifest.
+/// A parsed manifest, as returned by [`parse_mpd`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Mpd {
     /// Video and audio representations, equal ones of different periods merged.
@@ -123,7 +197,8 @@ pub struct Mpd {
 }
 
 impl Mpd {
-    /// The formats that are not DRM protected.
+    /// The formats that are not DRM protected (no `ContentProtection`
+    /// element on the representation or its adaptation set).
     pub fn usable(&self) -> impl Iterator<Item = &MpdFormat> {
         self.formats.iter().filter(|f| !f.extra.has_drm)
     }
@@ -133,6 +208,8 @@ impl Mpd {
 // XML tree
 // ---------------------------------------------------------------------------
 
+/// A bounded, owned XML element: the manifest is read into this tree once so
+/// the inheritance rules (child over parent) are simple lookups.
 #[derive(Debug, Default)]
 struct Node {
     name: String,
@@ -188,6 +265,9 @@ fn push_entity(text: &mut String, name: &str, as_char: Option<char>) {
     }
 }
 
+/// Reads the document into a [`Node`] tree, enforcing [`MAX_DEPTH`] and
+/// [`MAX_NODES`] and rejecting malformed XML (unbalanced or unclosed tags, no
+/// root) with [`Error::Parse`]. Only `BaseURL` text is retained.
 fn parse_dom(text: &str) -> Result<Node> {
     let bad = |what: &str| Error::Parse(format!("invalid MPD XML: {what}"));
     let mut reader = Reader::from_str(text);
@@ -318,6 +398,7 @@ fn designators(s: &str, units: &[(char, f64)]) -> Option<f64> {
     num.is_empty().then_some(total)
 }
 
+/// An attribute parsed as a number; `None` if absent or malformed.
 fn int_attr<T: std::str::FromStr>(node: &Node, key: &str) -> Option<T> {
     node.attr(key).and_then(|v| v.trim().parse().ok())
 }
@@ -349,11 +430,14 @@ fn parse_range(s: &str) -> Option<ByteRange> {
     })
 }
 
+/// Whether a reference carries an `http(s)://` scheme.
 fn is_http(s: &str) -> bool {
     let head = s.get(..8).unwrap_or(s).to_ascii_lowercase();
     head.starts_with("http://") || head.starts_with("https://")
 }
 
+/// yt-dlp's `MIMETYPE2EXT` table: exact MIME types with a non-obvious
+/// extension; everything else uses the subtype.
 const MIME_MAP: &[(&str, &str)] = &[
     ("3gpp", "3gp"),
     ("mp2t", "ts"),
@@ -420,7 +504,8 @@ const MIME_MAP: &[(&str, &str)] = &[
     ("zip", "zip"),
 ];
 
-/// yt-dlp's `mimetype2ext`.
+/// yt-dlp's `mimetype2ext`: the file extension for a MIME type (parameters
+/// such as `; codecs=` are ignored; a subtype's `+` becomes `.`).
 ///
 /// ```
 /// use telluride::formats::mpd::mimetype2ext;
@@ -444,6 +529,9 @@ pub fn mimetype2ext(mime: &str) -> String {
 // Segment templates
 // ---------------------------------------------------------------------------
 
+/// Matches `$Number$`, `$Bandwidth$`, `$Time$` with an optional printf width
+/// (`$Number%05d$`). `$RepresentationID$` is substituted beforehand and `$$`
+/// is an escaped dollar (ISO/IEC 23009-1 section 5.3.9.4.4).
 fn template_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -458,12 +546,14 @@ struct Template {
     parts: Vec<Piece>,
 }
 
+/// One part of a template: literal text or a substituted value.
 #[derive(Debug, Clone, PartialEq)]
 enum Piece {
     Text(String),
     Value(Ident, Spec),
 }
 
+/// The identifiers a segment template may substitute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ident {
     Number,
@@ -625,6 +715,8 @@ impl Template {
 // Multi-segment info (inherited Period -> AdaptationSet -> Representation)
 // ---------------------------------------------------------------------------
 
+/// One `S` element of a `SegmentTimeline`: start `t` (ticks), duration `d`
+/// (ticks) and `r` extra repeats (`-1`: until the period ends).
 #[derive(Debug, Clone, Copy)]
 struct TimelineEntry {
     t: i64,
@@ -632,12 +724,18 @@ struct TimelineEntry {
     r: i64,
 }
 
+/// One `SegmentURL` of a `SegmentList`.
 #[derive(Debug, Clone, PartialEq)]
 struct SegUrl {
     media: Option<String>,
     range: Option<ByteRange>,
 }
 
+/// yt-dlp's "multi-segment info": the segment description in force at one
+/// level of the tree. Each level starts from its parent's value
+/// ([`MsInfo::extend_from`]) and overrides what it declares itself;
+/// `timeline` and `segment_urls` are shared (`Rc`) because every
+/// representation of a set reads the same list.
 #[derive(Debug, Clone)]
 struct MsInfo {
     start_number: i64,
@@ -730,6 +828,8 @@ impl MsInfo {
     }
 }
 
+/// Reads the `S` children of a `SegmentTimeline`. An entry without a numeric
+/// `d` is skipped; `t` defaults to 0 and `r` to 0 (no repeats).
 fn timeline_entries(timeline: &Node) -> Vec<TimelineEntry> {
     timeline
         .children_named("S")
@@ -748,6 +848,9 @@ fn timeline_entries(timeline: &Node) -> Vec<TimelineEntry> {
 // Parsing
 // ---------------------------------------------------------------------------
 
+/// Parse context shared down the Period/AdaptationSet/Representation walk:
+/// naming options, the manifest's own URL and directory, and the remaining
+/// segment `budget` (see [`MAX_SEGMENTS`]), plus collected warnings.
 struct Cx<'a> {
     opts: &'a MpdOptions,
     manifest_url: String,
@@ -758,6 +861,7 @@ struct Cx<'a> {
     warnings: Vec<String>,
 }
 
+/// What one `Representation` turned into.
 enum Produced {
     Format(Box<MpdFormat>),
     Subtitle(MpdSubtitle),
@@ -768,10 +872,31 @@ enum Produced {
 /// `base` is the URL the manifest was fetched from; relative `BaseURL`s and
 /// segment paths resolve against its directory.
 ///
+/// Every video and audio `Representation` becomes an [`MpdFormat`] with id
+/// `<mpd_id>-<representation id>` (the content type name when the
+/// representation has no `id`). Representations with a `ContentProtection`
+/// element are returned but flagged (see [`Mpd::usable`]);
+/// representations with an unusable attribute (non-numeric `bandwidth`, a
+/// template with an unsupported format, an unresolvable URL) are skipped and
+/// named in [`Mpd::warnings`]. Representations identical across periods are
+/// merged so ad breaks and chapters become one continuous download.
+/// Subtitle sets land in [`Mpd::subtitles`].
 /// # Errors
 /// [`Error::Parse`] for malformed XML, a root element other than `MPD`,
 /// nesting deeper than [`MAX_DEPTH`], more than [`MAX_NODES`] elements, or
 /// more than [`MAX_SEGMENTS`] segments in total.
+///
+/// # Examples
+///
+/// A manifest that is not DASH is a typed error, never a panic:
+///
+/// ```
+/// use telluride::formats::mpd::{parse_mpd, MpdOptions};
+/// use telluride::url::Url;
+/// let base = Url::parse("https://cdn.example/m.mpd").unwrap();
+/// assert!(parse_mpd("<html/>", &base, &MpdOptions::default()).is_err());
+/// assert!(parse_mpd("not xml", &base, &MpdOptions::default()).is_err());
+/// ```
 pub fn parse_mpd(text: &str, base: &Url, opts: &MpdOptions) -> Result<Mpd> {
     let root = parse_dom(text.trim_start_matches('\u{feff}').trim_start())?;
     if root.name != "MPD" {
@@ -815,6 +940,8 @@ pub fn parse_mpd(text: &str, base: &Url, opts: &MpdOptions) -> Result<Mpd> {
 /// yt-dlp's `_merge_mpd_periods`: a representation that is identical in a
 /// later period (same URL base, codecs, bitrate, ...) continues the earlier
 /// one, so its fragments are appended.
+///
+/// Keyed by the identity fields; `index` maps a key to its slot in `formats`.
 struct Merger {
     formats: Vec<MpdFormat>,
     index: std::collections::HashMap<String, usize>,
@@ -822,6 +949,7 @@ struct Merger {
 }
 
 impl Merger {
+    /// Adds a format, or appends its fragments to the identical earlier one.
     fn add(&mut self, f: MpdFormat) {
         let mut shape = f.format.clone();
         shape.format_id.clear();
@@ -839,12 +967,15 @@ impl Merger {
     }
 }
 
+/// The trimmed text of an element, `None` when absent or blank.
 fn text_of(node: Option<&Node>) -> Option<String> {
     node.map(|n| n.text.trim().to_string())
         .filter(|t| !t.is_empty())
 }
 
 impl Cx<'_> {
+    /// Walks one `Period`: resolves its `BaseURL` and duration and turns every
+    /// `Representation` of every `AdaptationSet` into formats or subtitles.
     fn period(&mut self, mpd: &Node, period: &Node, idx: usize) -> Result<Vec<Produced>> {
         let period_id = period
             .attr("id")
@@ -874,6 +1005,7 @@ impl Cx<'_> {
         Ok(out)
     }
 
+    /// Records a warning and drops one representation (`Ok(None)`).
     fn skip(&mut self, rep: &Node, why: &str) -> Result<Option<Produced>> {
         let id = rep.attr("id").unwrap_or("?");
         self.warnings
@@ -901,6 +1033,7 @@ impl Cx<'_> {
         }
     }
 
+    /// Builds the format (or subtitle) of one `Representation`.
     fn representation(
         &mut self,
         s: &Scope<'_>,
@@ -1007,6 +1140,9 @@ impl Cx<'_> {
     }
 }
 
+/// The four enclosing elements of the representation being processed, for
+/// attribute lookups that fall back from Representation to AdaptationSet to
+/// Period to MPD.
 struct Scope<'a> {
     mpd: &'a Node,
     period: &'a Node,
@@ -1037,6 +1173,7 @@ fn media_attrs<'a>(attr: &impl Fn(&str) -> Option<&'a str>) -> MediaAttrs<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The kind of an adaptation set, decided by [`content_type`].
 enum ContentType {
     Video,
     Audio,
@@ -1088,6 +1225,7 @@ fn content_type(
     .then_some(ContentType::Text)
 }
 
+/// Total seconds of the fragments, `None` when no fragment has a duration.
 fn sum_durations(fragments: &[MpdFragment]) -> Option<f64> {
     if fragments.is_empty() || fragments.iter().any(|f| f.is_init) {
         return None;
@@ -1099,6 +1237,8 @@ fn sum_durations(fragments: &[MpdFragment]) -> Option<f64> {
     Some(total).filter(|t| *t != 0.0)
 }
 
+/// Fills codecs, size, frame rate, bitrate and extension of a video or audio
+/// [`Format`] from the representation's attributes.
 fn fill_media_format(
     format: &mut Format,
     extra: &mut FormatExtra,
@@ -1133,6 +1273,7 @@ fn fill_media_format(
     }
 }
 
+/// `SegmentBase` ranges (`indexRange`, `Initialization@range`), when present.
 fn segment_base_info(s: &Scope<'_>) -> Option<SegmentBaseInfo> {
     let sb = [s.rep, s.aset, s.period]
         .into_iter()
@@ -1170,6 +1311,9 @@ fn is_plain_relative(r: &str) -> bool {
 }
 
 /// The fragments of one representation, or `None` for unfragmented media.
+///
+/// `None` fragments with an `Ok` plan means the representation is a single
+/// file addressed by its `BaseURL`.
 struct Plan {
     fragments: Option<Vec<MpdFragment>>,
 }
@@ -1236,6 +1380,8 @@ impl Cx<'_> {
         Ok(Ok(Plan { fragments }))
     }
 
+    /// Spends `n` segments of the manifest-wide budget, failing the whole
+    /// parse with [`Error::Parse`] when it is exhausted.
     fn take_budget(&mut self, n: u64) -> Result<usize> {
         let n = usize::try_from(n).unwrap_or(usize::MAX);
         if n > self.budget {
@@ -1247,6 +1393,8 @@ impl Cx<'_> {
     }
 
     #[allow(clippy::type_complexity)]
+    /// Fragments of a `SegmentList` or a plain `SegmentTemplate` with a fixed
+    /// `duration` (number-addressed segments sized from the period).
     fn media_fragments(
         &mut self,
         ms: &MsInfo,
@@ -1322,6 +1470,9 @@ impl Cx<'_> {
         Ok(Ok(Some(out)))
     }
 
+    /// Fragments of a `SegmentTemplate` driven by a `SegmentTimeline`:
+    /// each `S` yields `1 + r` segments whose `$Time$` advances by `d`, and
+    /// `$Number$` counts from `startNumber`.
     #[allow(clippy::type_complexity)]
     fn template_fragments(
         &mut self,

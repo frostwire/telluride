@@ -1,6 +1,19 @@
 //! DASH segment downloading (`http_dash_segments`): re-reads the manifest the
 //! format came from, finds the representation by `format_id` and fetches its
 //! initialization and media fragments. Mirrors `yt_dlp/downloader/dash.py`.
+//!
+//! The extractor's [`Format`] for a fragmented DASH stream carries the
+//! *manifest* URL (see [`crate::formats::mpd::MpdFormat`]), not media bytes:
+//! `format_id` is the key that finds the representation again.
+//!
+//! ```text
+//!   Format{url: manifest, format_id} ─fetch─▶ parse_mpd ─▶ pick by format_id
+//!                                                             │
+//!                         Vec<FragmentJob> (init first) ◀─────┘
+//! ```
+//!
+//! Static (VOD) manifests only: live (`type="dynamic"`) and DRM protected
+//! streams are refused with a message FrostWire can show.
 
 use super::fragments::FragmentJob;
 use super::hls::fetch_text;
@@ -21,6 +34,8 @@ fn same_representation(wanted: &str, candidate: &str) -> bool {
     wanted == candidate || tail(wanted) == tail(candidate)
 }
 
+/// The representation to download: an exact `format_id` match, else the one
+/// whose id matches after dropping the `mpd_id` prefix.
 fn pick<'a>(formats: &'a [MpdFormat], wanted: &Format) -> Option<&'a MpdFormat> {
     formats
         .iter()
@@ -33,6 +48,10 @@ fn pick<'a>(formats: &'a [MpdFormat], wanted: &Format) -> Option<&'a MpdFormat> 
 }
 
 /// Fetches the manifest at `fmt.url` and plans the fragments of `fmt`.
+///
+/// The jobs come back in download order: the initialization segment first
+/// (flagged `is_init`, so its loss is fatal), then the media segments. They
+/// are never encrypted (`decrypt` is `None`): CENC DRM is refused instead.
 ///
 /// # Errors
 /// [`Error::Download`] when the manifest cannot be fetched, is live or DRM

@@ -4,6 +4,43 @@
 //! fragment-style progress (`of ~12.30MiB ... (frag 5/20)`).
 //!
 //! Mirrors `yt_dlp/downloader/fragment.py` and the AES step of `hls.py`.
+//!
+//! ```text
+//!   [FragmentJob]  ──for each, in order──▶  GET (Range if byte_range)
+//!                                              │ 404/410: skip (media) / fail (init)
+//!                                              │ 5xx, network: retry with backoff
+//!                                              ▼
+//!                                  decrypt AES-128-CBC (key fetched once, cached)
+//!                                              ▼
+//!                       append to <dest>.part ─▶ write <dest>.part.frag state
+//!                                              ▼ after the last fragment
+//!                                        rename .part -> dest
+//! ```
+//!
+//! # Resuming
+//!
+//! After every fragment a one-line state file `<dest>.part.frag` records
+//! `signature count next_index bytes`. The signature (FNV-1a over the URLs and
+//! byte ranges) ties the state to one fragment list, so a changed playlist
+//! starts over instead of corrupting the output. On the next run the `.part`
+//! is truncated to the recorded byte count and downloading continues at
+//! `next_index`.
+//!
+//! # Limits
+//!
+//! Each fragment is buffered in memory to be decrypted, capped at
+//! [`MAX_FRAGMENT_BYTES`]; a hostile server cannot make the process allocate
+//! more.
+//!
+//! # Example
+//!
+//! ```
+//! use telluride::download::fragments::{decrypt_aes128_cbc, FragmentJob};
+//! // Malformed ciphertext is a typed error, never a panic.
+//! assert!(decrypt_aes128_cbc(vec![1, 2, 3], &[0; 16], &[0; 16]).is_err());
+//! let job = FragmentJob::plain("https://cdn.example/seg1.ts");
+//! assert!(!job.is_init && job.decrypt.is_none());
+//! ```
 
 use super::progress::Reporter;
 use super::transfer::{
@@ -20,19 +57,23 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 /// Largest single fragment held in memory (a hostile server cannot make us
-/// buffer more).
+/// buffer more). A fragment above it fails the download.
 pub const MAX_FRAGMENT_BYTES: u64 = 256 * 1024 * 1024;
 
-/// AES-128-CBC parameters of one fragment.
+/// AES-128-CBC parameters of one fragment (from `EXT-X-KEY`, RFC 8216
+/// section 4.3.2.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decrypt {
     /// Absolute URL of the 16-byte key.
     pub key_url: String,
-    /// Initialization vector.
+    /// Initialization vector: the playlist's `IV`, else the segment's media
+    /// sequence number as a big-endian 128-bit integer.
     pub iv: [u8; 16],
 }
 
-/// One piece of the output.
+/// One piece of the output: a URL (optionally a byte range of it) whose
+/// bytes are appended to the destination file, in list order. Built by
+/// [`super::hls::jobs_of`] and [`super::dash::plan`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FragmentJob {
     /// Absolute URL.
@@ -41,7 +82,9 @@ pub struct FragmentJob {
     pub byte_range: Option<ByteRange>,
     /// Decryption, when the fragment is encrypted.
     pub decrypt: Option<Decrypt>,
-    /// An initialization section (its loss is fatal).
+    /// An initialization section (`EXT-X-MAP`, DASH `Initialization`): without
+    /// it the media is unplayable, so a missing one is fatal even when
+    /// [`OnMissing::Skip`] is set.
     pub is_init: bool,
 }
 
@@ -57,7 +100,8 @@ impl FragmentJob {
     }
 }
 
-/// Removes PKCS#7 padding; `None` when it is malformed.
+/// Removes PKCS#7 padding in place; `None` when it is malformed (zero or
+/// over-long pad count, or bytes that disagree with it).
 fn unpad(data: &mut Vec<u8>) -> Option<()> {
     let pad = usize::from(*data.last()?);
     if pad == 0
@@ -75,9 +119,22 @@ fn unpad(data: &mut Vec<u8>) -> Option<()> {
 
 /// AES-128-CBC decrypt with PKCS#7 padding (RFC 8216 section 4.3.2.4).
 ///
+/// Decrypts a whole fragment at once; HLS restarts CBC with the segment's IV
+/// for every segment, so no state carries over between calls.
+///
 /// # Errors
 /// [`Error::Download`] when the length is not a multiple of 16 or the padding
 /// is wrong (usually the wrong key).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::download::fragments::decrypt_aes128_cbc;
+/// // Not a whole number of AES blocks.
+/// assert!(decrypt_aes128_cbc(vec![0; 17], &[0; 16], &[0; 16]).is_err());
+/// // Empty input is rejected too.
+/// assert!(decrypt_aes128_cbc(Vec::new(), &[0; 16], &[0; 16]).is_err());
+/// ```
 pub fn decrypt_aes128_cbc(mut data: Vec<u8>, key: &[u8; 16], iv: &[u8; 16]) -> Result<Vec<u8>> {
     let bad = || {
         Error::Download("unable to download video data: could not decrypt a fragment (wrong key or truncated data)".into())
@@ -94,7 +151,9 @@ pub fn decrypt_aes128_cbc(mut data: Vec<u8>, key: &[u8; 16], iv: &[u8; 16]) -> R
 }
 
 /// Whether a failed fragment may be skipped (yt-dlp's default
-/// `skip_unavailable_fragments`) instead of failing the download.
+/// `skip_unavailable_fragments`) instead of failing the download. Only
+/// 404/410 answers for non-initial media fragments are ever skipped; the first
+/// fragment is always required.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnMissing {
     /// Skip 404/410 media fragments with a warning, like yt-dlp.
@@ -103,6 +162,8 @@ pub enum OnMissing {
     Fail,
 }
 
+/// Why one fragment attempt failed: worth retrying (network, 5xx), fatal
+/// (4xx other than 404/410, bad key, oversize), or missing (404/410).
 enum FragFail {
     Retry(String),
     Fatal(Error),
@@ -128,6 +189,7 @@ fn signature(jobs: &[FragmentJob]) -> u64 {
     h
 }
 
+/// Where the resume state of `part` lives (`<part>.frag`).
 fn state_path(part: &Path) -> PathBuf {
     let mut s = part.as_os_str().to_os_string();
     s.push(".frag");
@@ -147,10 +209,13 @@ fn read_state(part: &Path, sig: u64, count: usize) -> Option<(usize, u64)> {
     (s == sig && n == count && idx <= count && len_of(part) >= len).then_some((idx, len))
 }
 
+/// Records progress; best effort (a failed write just means no resume).
 fn write_state(part: &Path, sig: u64, count: usize, idx: usize, len: u64) {
     let _ = std::fs::write(state_path(part), format!("{sig} {count} {idx} {len}\n"));
 }
 
+/// Fetches fragments with the request headers of the stream and caches
+/// AES keys by URL so a key shared by thousands of segments is fetched once.
 struct Engine<'a> {
     fetcher: &'a dyn Fetcher,
     headers: &'a BTreeMap<String, String>,
@@ -158,6 +223,8 @@ struct Engine<'a> {
 }
 
 impl Engine<'_> {
+    /// The 16-byte key at `url`: cached, else fetched (5xx is retryable, any
+    /// other non-200 or a wrong length is fatal).
     fn key(&mut self, url: &str) -> std::result::Result<[u8; 16], FragFail> {
         if let Some(k) = self.keys.get(url) {
             return Ok(*k);
@@ -276,7 +343,12 @@ impl Engine<'_> {
 
 /// Appends every fragment of `jobs` to `<dest>.part` and renames it to `dest`.
 /// Returns the file size. Interrupted downloads resume at the first
-/// unfinished fragment.
+/// unfinished fragment (see the module docs).
+///
+/// Prints `[download] Destination: <dest>` first and yt-dlp's fragment
+/// progress while running (the total is estimated from the fragments done so
+/// far, hence the `~`). A `dest` that already exists is reported and returned
+/// without any request.
 ///
 /// # Errors
 /// [`Error::Download`] for refusals, missing first/init fragments (or any
@@ -356,6 +428,8 @@ pub fn download_fragments(
     Ok(bytes)
 }
 
+/// Runs [`Engine::fetch`] up to `cfg.retries` extra times with the transfer
+/// backoff, announcing each retry the way yt-dlp does.
 fn fetch_with_retries(
     engine: &mut Engine<'_>,
     job: &FragmentJob,

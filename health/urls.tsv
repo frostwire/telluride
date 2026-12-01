@@ -23,8 +23,8 @@ Mixcloud	https://www.mixcloud.com/dholbach/cryptkeeper/	audio	ok
 Bluesky	https://bsky.app/profile/bsky.app/post/3l3vgf77uco2g	video	ok		
 Vimeo	https://vimeo.com/76979871	video	ok		
 MedalTV	https://medal.tv/games/valorant/clips/jTBFnLKdLy15K	video	ok		
-VidLii	https://www.vidlii.com/watch?v=tJluaH4BJ3v	video	ok		
-Soundcloud	https://soundcloud.com/forss/flickermood	audio	ok		
+VidLii	https://www.vidlii.com/watch?v=tJluaH4BJ3v	video	blocked-ci		
+Soundcloud	https://soundcloud.com/forss/flickermood	audio	blocked-ci		
 Soundcloud	https://soundcloud.com/forss/tracks	playlist	ok	user page	
 PeerTube	https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d	video	ok		
 PeerTube	https://framatube.org/c/joinpeertube/videos	playlist	ok		
@@ -53,9 +53,9 @@ Facebook	https://www.facebook.com/watch/?v=647537299265662	video	ok
 Facebook	https://www.facebook.com/cnn/videos/10155529876156509/	video	ok		
 TikTok	https://www.tiktok.com/@_/video/7106594312292453675	video	ok		
 XVideos	https://www.xvideos.com/video.olutcti3fd3/is_she_hot_or_what_carwash_milf	video	ok	pasted by the maintainer (empty result list, fixed in FrostWire d30386143)	
-XNXX	https://www.xnxx.com/video-55awb78/skyrim_test_video	video	ok		
-XHamster	https://xhamster.com/videos/she-came-so-hard-her-head-turned-red-xhRHeMK	video	ok	pasted: plain MP4 links 403, HLS only	
-XHamster	https://xhamster.com/videos/a-beautiful-amateur-couple-shares-incredible-sexual-energy-in-their-passionate-morning-sex-best-of-hottiestwo-xhj2XMX	video	ok	pasted	
+XNXX	https://www.xnxx.com/video-55awb78/skyrim_test_video	video	blocked-ci		
+XHamster	https://xhamster.com/videos/she-came-so-hard-her-head-turned-red-xhRHeMK	video	blocked-ci	pasted: plain MP4 links 403, HLS only	
+XHamster	https://xhamster.com/videos/a-beautiful-amateur-couple-shares-incredible-sexual-energy-in-their-passionate-morning-sex-best-of-hottiestwo-xhj2XMX	video	blocked-ci	pasted	
 YouPorn	https://www.youporn.com/watch/189122931/	video	ok	pasted: plain MP4 links 410, HLS only	
 YouPorn	https://www.youporn.com/watch/234056491/	video	ok	pasted	
 YouPorn	https://www.youporn.com/category/popular-with-women/popular/	playlist	ok	category listing	

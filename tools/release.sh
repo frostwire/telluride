@@ -141,20 +141,30 @@ phase_tag() {
   sleep 15
 }
 
+# Jobs that build the binaries. A run of an older tag may still carry jobs this script replaced (CI used to
+# sign and draft the release): their result is irrelevant, only a failed build job counts.
+failed_build_jobs() {
+  gh run view "$1" --repo "$REPO" --json jobs --jq '.jobs[] | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped") | .name' \
+    | grep -v -i -E 'draft release|sign ' || true
+}
+
 phase_build() {
-  local id="" status conclusion
+  local id="" status failed
   for _ in 1 2 3 4 5 6; do id="$(run_id)"; [ -n "$id" ] && break; sleep 10; done
   [ -n "$id" ] || die "no CI run for $TAG (gh workflow run rs-release.yml --ref $TAG)"
-  status="$(gh run view "$id" --repo "$REPO" --json status --jq .status)"
-  conclusion="$(gh run view "$id" --repo "$REPO" --json conclusion --jq .conclusion)"
-  if [ "$status" = completed ] && [ "$conclusion" != success ]; then
-    say "run $id ended as '$conclusion': re-running its failed jobs"
+  gh run watch "$id" --repo "$REPO" --interval 20 >/dev/null 2>&1 || true
+  failed="$(failed_build_jobs "$id")"
+  if [ -n "$failed" ]; then
+    say "build jobs failed: $(echo "$failed" | tr '\n' ';') re-running them"
     gh run rerun "$id" --repo "$REPO" --failed
     sleep 10
+    gh run watch "$id" --repo "$REPO" --interval 20 >/dev/null 2>&1 || true
+    failed="$(failed_build_jobs "$id")"
+    [ -z "$failed" ] || die "build jobs failed again ($failed): gh run view $id --repo $REPO --log-failed ; fix, then run this command again"
   fi
-  gh run watch "$id" --repo "$REPO" --exit-status --interval 20 >/dev/null \
-    || die "CI run $id failed: gh run view $id --repo $REPO --log-failed ; fix, then run this command again"
-  say "CI run $id succeeded"
+  status="$(gh run view "$id" --repo "$REPO" --json status --jq .status)"
+  [ "$status" = completed ] || die "CI run $id is $status"
+  say "CI run $id: every build job succeeded"
 }
 
 phase_download() {

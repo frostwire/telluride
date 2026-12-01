@@ -16,6 +16,7 @@ build 49 - dec/01/2026
  - fix:a video the site has deleted is reported as deleted instead of "Unable to extract hash"
  - update:the extractor health report names no media URLs, and its model of FrostWire now includes SoundCloud tracks that only exist as HLS audio
  - update:dependencies updated (aes 0.9, cbc 0.2, http 1.6, benchmark framework 0.8); a Makefile now fronts every build, test, release and CI command (run make)
+ - update:the license is now MIT (it was Apache 2.0); the README has a Legal section: Telluride is a backup tool for your own, public domain, Creative Commons and other legal videos
 
 build 48 - oct/28/2026
  - yt-dlp 2026.8.19 -> 2026.10.26

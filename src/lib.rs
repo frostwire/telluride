@@ -215,7 +215,7 @@
 //!
 //! # License
 //!
-//! Apache-2.0. Copyright 2020 onwards FrostWire LLC. The extractor logic, format sorting and
+//! MIT. Copyright 2020 onwards FrostWire LLC. The extractor logic, format sorting and
 //! the challenge-solver bundle are ported from [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 //! (public domain, Unlicense); the ledger `docs/PORTED.tsv` records which yt-dlp file and
 //! commit each module mirrors.

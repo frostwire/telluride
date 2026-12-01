@@ -86,7 +86,7 @@ pub fn welcome<W: Write>(out: &mut W, year: i64, cwd: &str) -> std::io::Result<(
     writeln!(out, "Telluride Cloud Video Downloader. Build {BUILD}")?;
     writeln!(
         out,
-        "Copyright 2020-{year} FrostWire LLC. Licensed under Apache 2.0."
+        "Copyright 2020-{year} FrostWire LLC. Licensed under the MIT License."
     )?;
     writeln!(
         out,

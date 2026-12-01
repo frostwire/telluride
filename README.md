@@ -13,6 +13,8 @@ Give Telluride the address of a page and it finds the video or audio on it, tell
 
 Telluride started as a wrapper around [yt-dlp](https://github.com/yt-dlp/yt-dlp). From build 49 it is a rewrite in Rust with its own extractors and its own downloader. The extractors are ports of yt-dlp's, kept current with its fixes (see [Staying current with yt-dlp](#staying-current-with-yt-dlp)). The old Python implementation is tag [`telluride-build-48`](https://github.com/frostwire/telluride/tree/telluride-build-48).
 
+**Telluride is a video backup tool. Use it for your own videos and for videos that are in the public domain, under a Creative Commons license, or otherwise legal for you to download. Please read the [Legal](#legal) section.**
+
 |  | Python build 48 | Rust build 49 |
 |---|---|---|
 | Binary (macOS arm64) | about 17 MB | about 4 MB |
@@ -216,23 +218,31 @@ Sites change every week, and yt-dlp's maintainers fix their extractors within da
 
 Telluride is not affiliated with the yt-dlp project. Its extractors are ports of yt-dlp's work, and its YouTube challenge solver is yt-dlp's public-domain [yt-dlp-ejs](https://github.com/yt-dlp/ejs). Thank you to everyone who maintains them.
 
+## Legal
+
+**What Telluride is for.** Telluride is a backup tool for video and audio. It lets you keep a copy of *your own* videos, of works in the **public domain**, of works released under a **Creative Commons** (or similar open) license, and of any other content you have the right to download. That matters well beyond convenience: independent journalists, educators, archivists and ordinary people have seen videos disappear when a platform, a government or an account owner took them down. A tool that lets anyone keep a copy of what they are allowed to keep is one of the ways to push back against censorship and the loss of the public record.
+
+**What it is not for.** Do not use Telluride to download or share content you do not have the right to copy. Downloading Telluride, running it, or reading its code is not a permission or a license to obtain or distribute unauthorized files, and it is illegal in most countries to copy or distribute copyrighted works without the permission of their owners. The people who write and release Telluride condemn copyright infringement, in the same way FrostWire does in its [terms and legal notices](https://www.frostwire.com/legal).
+
+**You are responsible for what you download.** What you download, where you keep it and what you do with it is your decision and your responsibility. Check the license of a work and the terms of the site you take it from, and follow the laws that apply to you. Telluride does not decide for you whether a download is lawful, and nothing here is legal advice.
+
+**What Telluride does not do.**
+
+- It does not decrypt DRM. When a site only offers protected media, Telluride says so instead of working around it.
+- It does not log in, buy or subscribe on your behalf, and it does not host, index or distribute any media. It reads the same public pages and files a browser would, and downloads what the site offers to anyone who asks.
+- It carries no media of its own. The videos you fetch come from the sites you point it at, not from us.
+
+**Third-party names.** Site and company names that appear in this repository (for example in the list of supported sites, in tests and in documentation) belong to their owners and are used only to say what works with what. Telluride is not affiliated with, endorsed by or sponsored by any of them, nor by the yt-dlp project.
+
+**No warranty.** Telluride is provided under the [MIT License](LICENSE) "as is", without warranties of any kind, and its authors are not liable for how it is used. Sites change and so do laws: check that what you are about to download is yours to download.
+
+Legal content to try it on, from the same places FrostWire points people to: [Creative Commons](https://creativecommons.org/), the [Internet Archive](https://archive.org/details/movies) public domain films, [Wikimedia Commons](https://commons.wikimedia.org/) and [Vodo](https://vodo.net/).
+
 ## License
 
-```
-Copyright 2020-2026 FrostWire LLC.
+[MIT](LICENSE). Copyright (c) 2020-2026 FrostWire LLC.
 
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    https://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-```
+Telluride build 49.0.0, as published on crates.io before this change, was released under the Apache License 2.0; every later version is MIT. MIT is permissive and compatible with the Apache License 2.0 and with the GPL, so Telluride can be bundled with FrostWire (GPL 3.0) and used from Apache-licensed projects; all its dependencies are under MIT, Apache 2.0, ISC, BSD, Zlib or similar permissive licenses. The extractors are ports of [yt-dlp](https://github.com/yt-dlp/yt-dlp)'s work, which is in the public domain (Unlicense).
 
 ## Donations
 

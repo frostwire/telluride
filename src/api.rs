@@ -101,8 +101,29 @@ pub fn query_video_answer(
         fetcher,
         max_entries: MAX_PLAYLIST_ENTRIES,
     };
-    let info = extract_video(&ctx, &percent_decode(page_url)).map_err(|e| e.to_string())?;
+    let info = extract_video(&ctx, &unwrap_encoded_url(page_url)).map_err(|e| e.to_string())?;
     serde_json::to_string(&info).map_err(|e| e.to_string())
+}
+
+/// Undoes percent-encoding only when the *whole* URL was encoded (`https%3A%2F%2Fhost%2Fp`), which
+/// the old Python API tolerated and callers may still send. A normal URL, recognised by its
+/// literal `://`, is returned untouched: decoding it would change its meaning (`?q=a%26b` would
+/// become `?q=a&b`, `%20` a literal space).
+///
+/// # Examples
+///
+/// ```
+/// use telluride::api::unwrap_encoded_url;
+///
+/// assert_eq!(unwrap_encoded_url("https%3A%2F%2Fexample.com%2Fa%2Fb.mp4"), "https://example.com/a/b.mp4");
+/// assert_eq!(unwrap_encoded_url("https://example.com/?q=a%26b"), "https://example.com/?q=a%26b");
+/// ```
+pub fn unwrap_encoded_url(page_url: &str) -> String {
+    if page_url.contains("://") {
+        page_url.to_string()
+    } else {
+        percent_decode(page_url)
+    }
 }
 
 /// A playlist or channel (at most [`MAX_PLAYLIST_ENTRIES`] entries) as compact JSON; failures are
@@ -129,7 +150,7 @@ pub fn query_playlist_json(fetcher: &dyn Fetcher, page_url: &str) -> String {
         fetcher,
         max_entries: MAX_PLAYLIST_ENTRIES,
     };
-    match extract_playlist(&ctx, &percent_decode(page_url)) {
+    match extract_playlist(&ctx, &unwrap_encoded_url(page_url)) {
         Ok(playlist) => {
             serde_json::to_string(&playlist).unwrap_or_else(|e| error_json(&e.to_string()))
         }

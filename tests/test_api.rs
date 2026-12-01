@@ -84,3 +84,18 @@ fn test_error_json_escapes_the_message() {
 fn test_version_mentions_the_build() {
     assert!(version().contains("build 49"));
 }
+
+/// A normal URL keeps its percent-escapes: only a wholly encoded URL is decoded.
+#[test]
+fn test_query_video_json_leaves_the_escapes_of_a_normal_url_alone() {
+    let f = MockFetcher::new();
+    let text = query_video_json(&f, "https://cdn.example.com/a%20b/c.mp4?q=a%26b").unwrap();
+    assert!(
+        text.contains("https://cdn.example.com/a%20b/c.mp4?q=a%26b"),
+        "{text}"
+    );
+    assert_eq!(
+        telluride::api::unwrap_encoded_url("https%3A%2F%2Fcdn.example.com%2Fa%2Fb.mp4"),
+        "https://cdn.example.com/a/b.mp4"
+    );
+}

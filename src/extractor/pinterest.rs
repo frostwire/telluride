@@ -1,4 +1,4 @@
-//! Pinterest video pins, through the unauthenticated pin resource API.
+//! The social media website video pins, through the unauthenticated pin resource API.
 //!
 //! Ported from yt-dlp's `pinterest.py` (`PinterestIE`); see `docs/PORTED.tsv`.
 //!
@@ -19,7 +19,7 @@
 //! # Failure modes
 //!
 //! A removed or private pin, or one without video, gives `Unable to extract the pin data` or
-//! `No video formats found`. Pinterest may also answer `403`/`429` to datacenter addresses;
+//! `No video formats found`. The social media website may also answer `403`/`429` to datacenter addresses;
 //! that surfaces as [`Error::Http`].
 //!
 //! # What `Info` contains
@@ -53,7 +53,7 @@ use crate::scrape::{
 use crate::url::{percent_encode, Url};
 use serde_json::{json, Value};
 
-/// The extractor for Pinterest pin URLs on any country domain.
+/// The extractor for the social media website pin URLs on any country domain.
 pub struct Pinterest;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.

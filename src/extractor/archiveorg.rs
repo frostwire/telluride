@@ -1,4 +1,4 @@
-//! Internet Archive items: `archive.org/details/ID`, `archive.org/details/ID/FILE`
+//! The media archive website items: `archive.org/details/ID`, `archive.org/details/ID/FILE`
 //! and `archive.org/embed/ID`.
 //!
 //! Ported from yt-dlp's `archiveorg.py` (`ArchiveOrgIE`; see `docs/PORTED.tsv`).
@@ -71,7 +71,7 @@ use crate::url::{form_decode, percent_encode, Url};
 use crate::util::{parse_duration, unified_date};
 use serde_json::Value;
 
-/// The Internet Archive extractor: `https://archive.org/details/ID[/file]` and
+/// The media archive website extractor: `https://archive.org/details/ID[/file]` and
 /// `https://archive.org/embed/ID`. See the [module documentation](self).
 pub struct ArchiveOrg;
 

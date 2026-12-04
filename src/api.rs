@@ -66,7 +66,7 @@ use crate::url::percent_decode;
 /// use telluride::{api, http::UreqFetcher};
 ///
 /// let fetcher = UreqFetcher::new(false);
-/// if let Some(json) = api::query_video_json(&fetcher, "https://vimeo.com/76979871") {
+/// if let Some(json) = api::query_video_json(&fetcher, "https://video.example.com/watch?v=ID") {
 ///     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
 ///     println!("{}", v["title"]);
 /// }
@@ -77,7 +77,7 @@ pub fn query_video_json(fetcher: &dyn Fetcher, page_url: &str) -> Option<String>
 
 /// Like [`query_video_json`], but a failure carries its reason: the error as the CLI prints it
 /// (without the `ERROR: ` prefix), so an embedding app can tell the user why nothing was found
-/// ("tik.porn is protected by Cloudflare's bot check ...") instead of showing an empty list.
+/// ("the site is protected by Cloudflare's bot check ...") instead of showing an empty list.
 ///
 /// # Errors
 /// The `Display` text of the [`Error`](crate::Error) that stopped the extraction.
@@ -139,7 +139,7 @@ pub fn unwrap_encoded_url(page_url: &str) -> String {
 /// use telluride::{api, http::UreqFetcher};
 ///
 /// let fetcher = UreqFetcher::new(false);
-/// let json = api::query_playlist_json(&fetcher, "https://www.youtube.com/@RickAstleyYT");
+/// let json = api::query_playlist_json(&fetcher, "https://video.example.com/channel/NAME");
 /// let v: serde_json::Value = serde_json::from_str(&json).unwrap();
 /// if v["type"] == "error" {
 ///     eprintln!("{}", v["message"]);
@@ -192,11 +192,11 @@ pub fn version() -> String {
     )
 }
 
-/// Makes the first YouTube query fast: finds the current player, and when its preprocessed form
+/// Makes the first query to a site that needs a player challenge fast: finds the current player, and when its preprocessed form
 /// is not in the cache yet, downloads it and solves one throwaway challenge, which stores it.
 /// That is the 2.3 s (on a laptop; several times that on a phone) a cold query pays once per
 /// player version. Call it from a background thread some seconds after start-up. Returns the
-/// player id, `None` when YouTube could not be reached or there is no solver in this build
+/// player id, `None` when the site could not be reached or there is no solver in this build
 /// (the `js` cargo feature is off).
 ///
 /// # Examples
@@ -207,7 +207,7 @@ pub fn version() -> String {
 /// std::thread::spawn(|| {
 ///     let fetcher = UreqFetcher::new(false);
 ///     if let Some(player) = api::warm_up(&fetcher) {
-///         println!("YouTube player {player} is cached");
+///         println!("player {player} is cached");
 ///     }
 /// });
 /// ```

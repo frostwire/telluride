@@ -1,4 +1,4 @@
-//! Facebook videos, reels, watch pages, posts, group and event videos, and share links.
+//! The social media website videos, reels, watch pages, posts, group and event videos, and share links.
 //!
 //! Ported from yt-dlp's `facebook.py` (`FacebookIE`, `FacebookReelIE`,
 //! `FacebookPluginsVideoIE`); see `docs/PORTED.tsv`.
@@ -36,12 +36,12 @@
 //! # Limits and failure modes
 //!
 //! Not ported: the pre-2023 page formats (`VideoConfig`, bigPipe, tahoe), watch parties,
-//! subtitles and the ads library. Facebook shows most posts only to logged-in browsers and
+//! subtitles and the ads library. The social media website shows most posts only to logged-in browsers and
 //! Telluride does not log in, so the common failures are explicit:
 //!
 //! * `This video is only available for registered users` (a login form was served);
 //! * `This video is age-restricted and requires authentication`;
-//! * `The video is not available, Facebook said: "..."` (Facebook's own interstitial text);
+//! * `The video is not available, Facebook said: "..."` (the social media website's own interstitial text);
 //! * `No video found. Check if this post is accessible in your browser without being
 //!   logged-in` (anything else).
 //!
@@ -83,7 +83,7 @@ use crate::url::Url;
 use crate::util::html_unescape;
 use serde_json::Value;
 
-/// The extractor for Facebook videos, reels, posts and share links.
+/// The extractor for the social media website videos, reels, posts and share links.
 pub struct Facebook;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -99,7 +99,7 @@ const MEDIA_USER_AGENT: &str = "facebookexternalhit/1.1";
 /// Files above ~500 MB answer 403 unless requested in chunks.
 const CHUNK_SIZE: u64 = 250 << 20;
 
-/// What a Facebook URL is, as returned by [`classify`].
+/// What a social media website URL is, as returned by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// A video or post with this id (`1234` or `pfbid...`).
@@ -114,7 +114,7 @@ pub enum Target {
 
 /// Classifies `url` with yt-dlp's `FacebookIE`, `FacebookReelIE` and `FacebookPluginsVideoIE`
 /// patterns, plus `fb.watch` and `/share/` links (which yt-dlp reaches through its generic
-/// redirect handling). `None` when `url` is not a Facebook video-ish URL (profiles, the home
+/// redirect handling). `None` when `url` is not a social media website video-ish URL (profiles, the home
 /// page, other hosts, non-http schemes).
 ///
 /// # Examples
@@ -160,7 +160,7 @@ pub fn classify(url: &Url) -> Option<Target> {
     crate::re!(r"^/share/(?:[vrp]/)?[\w-]+").is_match(&url.path).then_some(Target::Redirect)
 }
 
-/// Facebook's GraphQL sometimes gives one object where a list is expected: normalises both (and
+/// The social media website's GraphQL sometimes gives one object where a list is expected: normalises both (and
 /// `null`) to a vector.
 fn variadic(v: Option<&Value>) -> Vec<&Value> {
     match v {

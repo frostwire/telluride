@@ -1,6 +1,6 @@
-//! The embedded JavaScript engine (QuickJS) and the YouTube challenge solver.
+//! The embedded JavaScript engine (QuickJS) and the player challenge solver.
 //!
-//! YouTube protects stream URLs with two puzzles whose solutions live in the
+//! The site protects stream URLs with two puzzles whose solutions live in the
 //! obfuscated `base.js` player: the `signatureCipher` scrambling (`sig`) and
 //! the `n` throttling parameter. yt-dlp solves both by running a public-domain
 //! bundle, yt-dlp-ejs (`src/js/*.min.js`, see `src/js/NOTICE`), over the player
@@ -14,7 +14,7 @@
 //! player can neither blow the caller's stack nor outlive the deadline.
 //!
 //! This module exists only with the `js` cargo feature (on by default). Everything in it is
-//! deterministic and offline: the YouTube extractor ([`extractor::youtube`](crate::extractor))
+//! deterministic and offline: the video website extractor ([`extractor::youtube`](crate::extractor))
 //! downloads the player through [`Fetcher`](crate::http::Fetcher) and hands the text here. The
 //! pieces are:
 //!
@@ -31,7 +31,7 @@
 //!
 //! # Examples
 //!
-//! Solving needs a real YouTube player, so this example is not run; it shows the shape of a
+//! Solving needs a real video website player, so this example is not run; it shows the shape of a
 //! call:
 //!
 //! ```no_run
@@ -39,7 +39,7 @@
 //! use telluride::js::{ChallengeKind, ChallengeRequest, Solver};
 //!
 //! # fn main() -> telluride::Result<()> {
-//! let player_js = std::fs::read_to_string("base.js")?; // downloaded from youtube.com
+//! let player_js = std::fs::read_to_string("base.js")?; // downloaded from the video website
 //! let request = ChallengeRequest {
 //!     kind: ChallengeKind::N,
 //!     challenges: vec!["abcdefghijklmnop".to_string()],
@@ -118,7 +118,7 @@ const THREAD_STACK: usize = 64 * 1024 * 1024;
 /// QuickJS's own JS stack limit, below [`THREAD_STACK`].
 const JS_STACK: usize = 8 * 1024 * 1024;
 
-/// Which puzzle a request carries: YouTube hides stream URLs behind two.
+/// Which puzzle a request carries: The site hides stream URLs behind two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ChallengeKind {
     /// The `n` throttling parameter: left unsolved, the CDN throttles the download to a crawl.
@@ -466,7 +466,7 @@ pub fn default_cache_dir() -> Option<PathBuf> {
 /// unreadable or corrupt entries read as misses. With no directory it is a
 /// no-op, so a read-only home never breaks extraction.
 ///
-/// Entries live under `<dir>/youtube/<namespace>/<key>.json` with `namespace` and `key` sanitized
+/// Entries live in the cache directory, one JSON file per key, with `namespace` and `key` sanitized
 /// to `[A-Za-z0-9._-]`, so a hostile player id cannot escape the directory.
 ///
 /// # Examples

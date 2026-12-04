@@ -41,7 +41,7 @@ Dependencies are deliberately few (`serde`, `serde_json`, `regex`, `quick-xml`, 
                              extractor (registry, Extractor trait)
                               |   one module per site, generic last
                               v
-        scrape  html  kvs  formats(m3u8, mpd, sort, codecs)  js (YouTube solver)
+        scrape  html  kvs  formats(m3u8, mpd, sort, codecs)  js (challenge solver)
                               |
                               v
                   model (Info, Format, Playlist)   error   util   url
@@ -70,7 +70,7 @@ Dependencies are deliberately few (`serde`, `serde_json`, `regex`, `quick-xml`, 
 | `formats` | `sort` (yt-dlp order), `codecs`, `m3u8`, `mpd` | pure parsers; fuzz targets |
 | `extractor` | trait, `Context`, generated `REGISTRY`, `find`, `extract`, one module per site | see below |
 | `download` | format choice, HTTP/HLS/DASH transfer, ffmpeg merge, progress lines | speaks yt-dlp-shaped output |
-| `js` | QuickJS solver and on-disk cache (feature `js`) | YouTube `n`/`sig` challenges |
+| `js` | QuickJS solver and on-disk cache (feature `js`) | player `n`/`sig` challenges |
 
 ## Data flow
 
@@ -90,7 +90,7 @@ Extracted::Video(Info) | Extracted::Playlist
   |  (a playlist is resolved to its first entry for -m)
   v
 app::extract_video, after the extractor:
-  |  default_referer         each format gets the page URL as Referer (YouTube exempt)
+  |  default_referer         each format gets the page URL as Referer (one video website exempt)
   |  probe::check_info       drop dead links, unwrap playlists served as files
   |  expand_deferred         only if a plain file was found dead
   v
@@ -148,7 +148,7 @@ Test conventions (details in `skills/rust-engineering/SKILL.md`):
 
 ## The extractor registry (build.rs)
 
-`extractor::Extractor` has three methods: `key()` (yt-dlp's `extractor_key`, e.g. `Youtube`),
+`extractor::Extractor` has three methods: `key()` (yt-dlp's `extractor_key`, e.g. `Generic`),
 `suitable(&Url) -> bool` (offline, cheap, no I/O) and `extract(&Context, &Url)`.
 
 `build.rs` scans `src/extractor/`, declares every `<name>.rs` (or `<name>/mod.rs`) except
@@ -156,7 +156,7 @@ Test conventions (details in `skills/rust-engineering/SKILL.md`):
 `extractor/mod.rs`:
 
 ```rust
-pub static REGISTRY: &[&dyn Extractor] = &[ &bandcamp::EXTRACTOR, /* ...alphabetical... */ &generic::Generic ];
+pub static REGISTRY: &[&dyn Extractor] = &[ &aaa::EXTRACTOR, /* ...alphabetical... */ &generic::Generic ];
 ```
 
 So **adding a site is adding one file** that exports `pub static EXTRACTOR: <Type> = <Type>;`;
@@ -192,8 +192,8 @@ the page gives them and never validate them. After an extractor answers, `probe:
 5. keeps everything on a 2xx media answer, a 429, a 5xx, a timeout or a dropped connection;
 6. reports `Error::Download("Requested format is not available")` if nothing is left.
 
-`probe::EXEMPT` (YouTube) skips the check: YouTube validates its own links and has dozens of
-formats. A page that *is* the file (a direct link the user gave) is not probed. An extractor
+`probe::EXEMPT` (one video website) skips the check: that website validates its own links and
+has dozens of formats. A page that *is* the file (a direct link the user gave) is not probed. An extractor
 must not make its own HEAD/range requests to validate links and must not drop a link because a
 CDN refuses non-browser clients. The downloader sniffs too (it refuses a web page body and runs
 a playlist body as HLS), so a playlist is never saved as an `.mp4`.
@@ -204,11 +204,11 @@ Telluride keeps no cache of extraction results; each run starts cold. Two small,
 on-disk caches exist, both written atomically (temp file plus rename), tolerant of corruption
 (a bad entry is a miss) and silently disabled when no directory is available:
 
-- **YouTube challenge cache** (`js::ChallengeCache`): solved `n`/`sig` answers and the
-  preprocessed player, under `<dir>/youtube/<namespace>/<key>.json`. Keys include the player id
+- **Player challenge cache** (`js::ChallengeCache`): solved `n`/`sig` answers and the
+  preprocessed player, in the cache directory, one JSON file per key. Keys include the player id
   and `js::SOLVER_VERSION`, so a new solver bundle never reads old entries. A warm query skips
   the 2-3 MB player download and the ~2 s parse. `api::warm_up` fills it in the background.
-- **Site public keys** (SoundCloud's `client_id`): stored only when `Fetcher::persist_cache()`
+- **Site public keys** (an API client id scraped from a site's own script): stored only when `Fetcher::persist_cache()`
   is true, i.e. only for the real network. Test doubles answer `false`, so no test ever writes
   to the user's cache or reads what another test left.
 

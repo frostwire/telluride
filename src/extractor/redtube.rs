@@ -1,4 +1,4 @@
-//! RedTube videos: `redtube.com`, `redtube.com.br`, one-label regional
+//! The adult video website videos: `redtube.com`, `redtube.com.br`, one-label regional
 //! subdomains (`es.redtube.com`) and `embed.redtube.com/?id=ID`.
 //!
 //! Ported from yt-dlp's `redtube.py` (`RedTubeIE`; see `docs/PORTED.tsv`).
@@ -53,7 +53,7 @@ use crate::url::Url;
 use crate::util::{html_unescape, parse_duration, str_to_int};
 use serde_json::Value;
 
-/// The RedTube extractor. See the [module documentation](self).
+/// The adult video website extractor. See the [module documentation](self).
 pub struct RedTube;
 
 /// The instance `build.rs` registers into the extractor registry.

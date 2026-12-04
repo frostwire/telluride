@@ -1,4 +1,4 @@
-//! Spreaker episodes and shows on `spreaker.com` and `api.spreaker.com`.
+//! The podcast website episodes and shows on `spreaker.com` and `api.spreaker.com`.
 //!
 //! Ported from yt-dlp's `spreaker.py` (`SpreakerIE`, `SpreakerShowIE`; see
 //! `docs/PORTED.tsv`). User and search listings are not ported.
@@ -48,7 +48,7 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// The Spreaker extractor. See the [module documentation](self).
+/// The podcast website extractor. See the [module documentation](self).
 pub struct Spreaker;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -59,7 +59,7 @@ const KEY: &str = "Spreaker";
 /// A show's feed is cut after this many pages of 100 episodes.
 const MAX_PAGES: usize = 50;
 
-/// What a Spreaker URL names, as decided by [`classify`].
+/// What a podcast website URL names, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// An episode: its numeric id, plus the `key` query value of private episodes.

@@ -1,4 +1,4 @@
-//! TED talks: `ted.com/talks/...` and the `embed.ted.com` twin.
+//! The video website talks: `ted.com/talks/...` and the `embed.ted.com` twin.
 //!
 //! Ported from yt-dlp's `ted.py` (`TedTalkIE`, `TedEmbedIE`; see
 //! `docs/PORTED.tsv`). Series, speakers and playlists are not ported; RTMP
@@ -22,7 +22,7 @@
 //! rendition a progressive twin is derived by substituting its `NNNk` into a
 //! known MP4 URL, and kept when a HEAD request says it exists (yt-dlp does the
 //! same; this is URL discovery, not link validation). A talk with no formats
-//! of its own but an `external` player (YouTube code, or a URI) is handed to
+//! of its own but an `external` player (the video website code, or a URI) is handed to
 //! the registry through `scrape::delegate`.
 //!
 //! # What you get
@@ -36,7 +36,7 @@
 //! `Unable to extract next.js data`, `Unable to find the talk data in the
 //! page`, `Unable to extract the talk id`, `Unable to extract title`, and
 //! `No video formats found` when the talk has neither formats nor an external
-//! player. TED's page layout (`videoData`) is what to check when it breaks.
+//! player. The video website's page layout (`videoData`) is what to check when it breaks.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
@@ -50,7 +50,7 @@ use crate::url::Url;
 use crate::util::{parse_duration, unified_date};
 use serde_json::Value;
 
-/// The TED extractor. See the [module documentation](self).
+/// The video website extractor. See the [module documentation](self).
 pub struct Ted;
 
 /// The instance `build.rs` registers into the extractor registry.

@@ -1,4 +1,4 @@
-//! Bandcamp tracks and albums on artist subdomains (`artist.bandcamp.com`).
+//! The music website tracks and albums on artist subdomains (`artist.bandcamp.com`).
 //!
 //! Ported from yt-dlp's `bandcamp.py` (`BandcampIE`, `BandcampAlbumIE`; see
 //! `docs/PORTED.tsv`). Weekly shows (`bandcamp.com/?show=N`) and artist or
@@ -39,10 +39,10 @@
 //!
 //! # Failures
 //!
-//! `Unable to extract tralbum data` (page changed or not a Bandcamp item),
+//! `Unable to extract tralbum data` (page changed or not a music website item),
 //! `Unable to extract track title` / `track id`, `The page doesn't contain
 //! any tracks` for an album without tracks. A track with no `file` map (not
-//! streamable) and no free download ends with `No video formats found`.
+//! playable) and no free download ends with `No video formats found`.
 //! Failures of the free-download side requests are swallowed: only the
 //! lossless formats are lost. Check `data-tralbum` first when it breaks.
 
@@ -58,7 +58,7 @@ use crate::url::Url;
 use crate::util::{clean_text, html_unescape, unified_date};
 use serde_json::Value;
 
-/// The Bandcamp extractor. See the [module documentation](self).
+/// The music website extractor. See the [module documentation](self).
 pub struct Bandcamp;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -67,7 +67,7 @@ pub static EXTRACTOR: Bandcamp = Bandcamp;
 /// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Bandcamp";
 
-/// Which Bandcamp page this URL names.
+/// Which the music website page this URL names.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Kind {
     /// A single track: (artist subdomain, slug).
@@ -249,7 +249,7 @@ fn extract_track(ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
     finish_ordered(KEY, info)
 }
 
-/// A JSON id that Bandcamp sends as either a string or a number.
+/// A JSON id that the music website sends as either a string or a number.
 fn id_string(v: &Value, path: &[&str]) -> Option<String> {
     match json_get(v, path)? {
         Value::String(s) if !s.is_empty() => Some(s.clone()),
@@ -258,7 +258,7 @@ fn id_string(v: &Value, path: &[&str]) -> Option<String> {
     }
 }
 
-/// Converts Bandcamp's `29 Nov 2012 21:22:07 GMT` dates to `YYYYMMDD`;
+/// Converts the music website's `29 Nov 2012 21:22:07 GMT` dates to `YYYYMMDD`;
 /// `None` when no `D Mon YYYY` part is found.
 ///
 /// # Examples

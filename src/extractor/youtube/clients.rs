@@ -1,6 +1,6 @@
 //! InnerTube client identities.
 //!
-//! YouTube hands out different stream lists to different "clients" (the apps that talk to its
+//! The video website hands out different stream lists to different "clients" (the apps that talk to its
 //! private InnerTube API). Most now demand a Proof-of-Origin token (PO token) that only a
 //! real browser can mint; the two that still return plain downloadable URLs without a token
 //! or a login are the ones yt-dlp enables by default and the ones we use:
@@ -13,7 +13,7 @@
 //! `web_embedded` is kept as the age-gate fallback, `ios_producer` (with it) for "made for
 //! kids" videos, and `web` only for its page and listing continuations. Values (versions,
 //! user agents, device fields) are ported from yt-dlp's `INNERTUBE_CLIENTS`
-//! (`extractor/youtube/_base.py`); when YouTube retires one the symptom is a client whose
+//! (`extractor/youtube/_base.py`); when the video website retires one the symptom is a client whose
 //! answers are all `UNPLAYABLE` or 400, and the fix is a sync with yt-dlp.
 //!
 //! # Examples
@@ -109,7 +109,7 @@ pub const WEB_EMBEDDED: Client = Client {
     embedded: true,
 };
 
-/// The iOS YouTube Producer app: JS-free direct URLs (H.264 + AAC only). It is
+/// The iOS the video website Producer app: JS-free direct URLs (H.264 + AAC only). It is
 /// yt-dlp's fallback for "made for kids" videos, which `visionos` refuses.
 pub const IOS_PRODUCER: Client = Client {
     name: "ios_producer",
@@ -129,7 +129,7 @@ pub const IOS_PRODUCER: Client = Client {
     embedded: false,
 };
 
-/// The web client: used only for its page, never for streams (YouTube now
+/// The web client: used only for its page, never for streams (the video website now
 /// serves it SABR-only, which needs a PO token).
 pub const WEB: Client = Client {
     name: "web",
@@ -184,7 +184,7 @@ impl Client {
     }
 
     /// A POST to `youtubei/v1/<endpoint>` carrying this client's identity headers and, when known,
-/// the visitor id YouTube issued (which keeps requests out of bot checks).
+/// the visitor id the video website issued (which keeps requests out of bot checks).
     pub fn api_request(&self, endpoint: &str, body: &Value, visitor_data: Option<&str>) -> Request {
         let url = format!("https://{API_HOST}/youtubei/v1/{endpoint}?prettyPrint=false");
         let mut req = Request::post_json(url, &body.to_string())

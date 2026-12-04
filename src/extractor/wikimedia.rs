@@ -1,4 +1,4 @@
-//! Wikimedia Commons video and audio files:
+//! The media archive website video and audio files:
 //! `commons.wikimedia.org/wiki/File:NAME`.
 //!
 //! Ported from yt-dlp's `wikimedia.py` (`WikimediaIE`; see `docs/PORTED.tsv`).
@@ -20,7 +20,7 @@
 //! codecs are read from its `type` (`video/webm; codecs="vp9, opus"`).
 //! Formats without an id are numbered by position, as yt-dlp does.
 //!
-//! Wikimedia's robot policy asks for an identifying User-Agent and blocks
+//! The site's robot policy asks for an identifying User-Agent and blocks
 //! browser-looking ones, so the API request uses [`USER_AGENT`] and every
 //! returned format carries it in `http_headers`.
 //!
@@ -48,7 +48,7 @@ use crate::url::{form_decode, percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// The Wikimedia Commons extractor. See the [module documentation](self).
+/// The media archive website extractor. See the [module documentation](self).
 pub struct Wikimedia;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -56,7 +56,7 @@ pub static EXTRACTOR: Wikimedia = Wikimedia;
 
 /// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "wikimedia.org";
-/// The identifying User-Agent Wikimedia's robot policy asks for. It is sent
+/// The identifying User-Agent The site's robot policy asks for. It is sent
 /// with the API request and recorded in every format's `http_headers` so the
 /// downloader sends it to `upload.wikimedia.org` too.
 pub const USER_AGENT: &str = "Telluride/49 (https://www.frostwire.com; video downloader)";

@@ -1,4 +1,4 @@
-//! X (Twitter) posts that carry a video, and the API plumbing the other X extractor shares.
+//! Social media website posts that carry a video, and the API plumbing the other social media extractor shares.
 //!
 //! Ported from yt-dlp's `twitter.py` (`TwitterIE` and the API half of `TwitterBaseIE`); see
 //! `docs/PORTED.tsv`. [`twitter_broadcast`](super::twitter_broadcast) reuses
@@ -24,31 +24,31 @@
 //!    bearer token ([`guest_token`]);
 //! 2. the **`TweetResultByRestId` GraphQL query** ([`tweet_graphql_url`]), converted to the
 //!    shape of the legacy REST status so one code path serves all sources;
-//! 3. when X rate-limits that call (HTTP 429) the **syndication endpoint** that serves embedded
-//!    tweets is used instead, authenticated with a token derived from the tweet id
+//! 3. when the site rate-limits that call (HTTP 429) the **syndication endpoint** that serves embedded
+//!    posts is used instead, authenticated with a token derived from the post id
 //!    ([`syndication_token`]).
 //!
-//! Videos come from the tweet's media (HLS playlists and progressive MP4 variants), from
+//! Videos come from the post's media (HLS playlists and progressive MP4 variants), from
 //! `unified_card`s and from the older vmap cards. Broadcast cards are handed to the
 //! broadcast extractor and player/summary cards to whichever extractor claims their link.
 //!
-//! A tweet with several videos is a [`Playlist`] (one entry per video, each pointing at
+//! A post with several videos is a [`Playlist`] (one entry per video, each pointing at
 //! `.../status/ID/video/N`), unless the URL selects one with `/video/N`.
 //!
 //! # Not ported, and failure modes
 //!
 //! The legacy REST API selection, Spaces, Amplify, events, `t.co` shorteners and the logged-in
 //! code paths. Content that needs an account (sensitive media, protected or suspended
-//! accounts, deleted tweets) fails with yt-dlp's wording, for example `[Twitter] NSFW tweet
-//! requires authentication`, or a message saying the tweet is not available to logged-out
-//! viewers. A tweet with no video, quoted video or linkable card gives
-//! `No video could be found in this tweet`. Guest-token and query ids rotate: when X changes
+//! accounts, deleted posts) fails with yt-dlp's wording, for example `[Twitter] NSFW post
+//! requires authentication`, or a message saying the post is not available to logged-out
+//! viewers. A post with no video, quoted video or linkable card gives
+//! `No video could be found in this tweet`. Guest-token and query ids rotate: when the site changes
 //! them the symptom is an `Error(s) while querying API` or HTTP 400/404, and the fix is a sync
 //! with yt-dlp.
 //!
 //! # What `Info` contains
 //!
-//! `id` (the tweet id), a title `<uploader> - <text>` (truncated), `description` (the tweet
+//! `id` (the post id), a title `<uploader> - <text>` (truncated), `description` (the post
 //! text), `uploader` (the author's display name), `upload_date`,
 //! `view_count`, `duration`, `thumbnail`, and HLS and MP4 formats ordered by resolution,
 //! bitrate and size (HLS preferred last, like yt-dlp's `proto:m3u8`).
@@ -80,7 +80,7 @@ use crate::url::{percent_decode, percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::{Map, Value};
 
-/// The extractor for tweet URLs (and, to refuse them clearly, Spaces URLs).
+/// The extractor for post URLs (and, to refuse them clearly, Spaces URLs).
 pub struct Twitter;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -99,15 +99,15 @@ pub const GRAPHQL_BASE: &str = "https://x.com/i/api/graphql/";
 const AUTH: &str = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
 /// `TwitterIE._GRAPHQL_ENDPOINT`: query id and operation.
 const TWEET_ENDPOINT: &str = "2ICDjqPd81tulZcYrtpTuQ/TweetResultByRestId";
-/// The `features` flags the web client sends with the tweet query; X rejects the call without them.
+/// The `features` flags the web client sends with the post query; the site rejects the call without them.
 const TWEET_FEATURES: &str = r#"{"creator_subscriptions_tweet_preview_api_enabled":true,"tweetypie_unmention_optimization_enabled":true,"responsive_web_edit_tweet_api_enabled":true,"graphql_is_translatable_rweb_tweet_is_translatable_enabled":true,"view_counts_everywhere_api_enabled":true,"longform_notetweets_consumption_enabled":true,"responsive_web_twitter_article_tweet_consumption_enabled":false,"tweet_awards_web_tipping_enabled":false,"freedom_of_speech_not_reach_fetch_enabled":true,"standardized_nudges_misinfo":true,"tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled":true,"longform_notetweets_rich_text_read_enabled":true,"longform_notetweets_inline_media_enabled":true,"responsive_web_graphql_exclude_directive_enabled":true,"verified_phone_label_enabled":false,"responsive_web_media_download_video_enabled":false,"responsive_web_graphql_skip_user_profile_image_extensions_enabled":false,"responsive_web_graphql_timeline_navigation_enabled":true,"responsive_web_enhance_cards_enabled":false}"#;
-/// The `fieldToggles` the web client sends with the tweet query.
+/// The `fieldToggles` the web client sends with the post query.
 const TWEET_FIELD_TOGGLES: &str = r#"{"withArticleRichContentState":false}"#;
 
 /// The GraphQL statuses yt-dlp accepts as an answer (the body carries the reason).
 const GRAPHQL_STATUSES: &[u16] = &[400, 401, 403, 404];
 
-/// `(tweet id, selected media index)` of a tweet URL, or `None` for any other URL. The index is
+/// `(tweet id, selected media index)` of a post URL, or `None` for any other URL. The index is
 /// the N of a `/video/N` or `/photo/N` suffix (1-based, as in the URL).
 ///
 /// # Examples
@@ -259,7 +259,7 @@ pub fn call_graphql(
     Ok(result.get("data").cloned().unwrap_or(Value::Null))
 }
 
-/// The GraphQL URL that fetches one tweet by id (`TweetResultByRestId`).
+/// The GraphQL URL that fetches one post by id (`TweetResultByRestId`).
 ///
 /// # Examples
 ///
@@ -277,7 +277,7 @@ pub fn tweet_graphql_url(twid: &str) -> String {
     )
 }
 
-/// The compact-JSON `variables` of the tweet query.
+/// The compact-JSON `variables` of the post query.
 fn tweet_variables(twid: &str) -> String {
     format!(
         r#"{{"tweetId":"{twid}","withCommunity":false,"includePromotedContent":false,"withVoice":false}}"#
@@ -417,7 +417,7 @@ fn login_required(message: &str) -> Error {
     Error::extractor(KEY, message)
 }
 
-/// `TwitterIE._graphql_to_legacy`: reshapes a GraphQL tweet result into the legacy status
+/// `TwitterIE._graphql_to_legacy`: reshapes a GraphQL post result into the legacy status
 /// object the rest of the extractor reads, turning tombstones (deleted, suspended, protected,
 /// sensitive) into the matching error.
 fn graphql_to_legacy(data: &Value) -> Result<Map<String, Value>> {
@@ -544,7 +544,7 @@ fn extract_status(fetcher: &dyn Fetcher, twid: &str) -> Result<Value> {
 // ---------------------------------------------------------------------------
 // Media
 
-/// One extracted video (before it is merged into the tweet's metadata).
+/// One extracted video (before it is merged into the post's metadata).
 struct Video {
     id: Option<String>,
     formats: Vec<Format>,
@@ -681,7 +681,7 @@ fn binding_str(bindings: &Value, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// What the tweet's card yields, by card kind: player/summary/broadcast cards give a link,
+/// What the post's card yields, by card kind: player/summary/broadcast cards give a link,
 /// `unified_card`s give their embedded videos, audio-space cards flag a Space.
 fn card_results(fetcher: &dyn Fetcher, card: &Value) -> Vec<CardResult> {
     let name = str_at(card, &["name"]).unwrap_or_default();
@@ -775,9 +775,9 @@ fn tweet_title(status: &Value, text: &str) -> String {
     }
 }
 
-/// Every media object of the status, then of the tweet it quotes: the
+/// Every media object of the status, then of the post it quotes: the
 /// numbering `/video/N` URLs select from. (yt-dlp indexes the status first and
-/// the quoted tweet only as a fallback, which makes a quoted video unreachable
+/// the quoted post only as a fallback, which makes a quoted video unreachable
 /// by number; counting through both keeps every playlist entry resolvable.)
 fn all_media(status: &Value) -> Vec<&Value> {
     [Some(status), status.get("quoted_status")]
@@ -793,7 +793,7 @@ fn is_photo(media: &Value) -> bool {
     str_at(media, &["type"]).as_deref() == Some("photo")
 }
 
-/// An [`Info`] with the tweet-level metadata; the video's own fields are added by [`with_video`].
+/// An [`Info`] with the post-level metadata; the video's own fields are added by [`with_video`].
 fn base_info(status: &Value, twid: &str, title: &str, description: &str, url: &str) -> Info {
     let mut info = new_info(NAME, KEY, twid, title, url);
     info.description = Some(description.to_string()).filter(|d| !d.is_empty());
@@ -803,7 +803,7 @@ fn base_info(status: &Value, twid: &str, title: &str, description: &str, url: &s
     info
 }
 
-/// Merges one extracted video (id, formats, thumbnail, duration) into the tweet's `Info`.
+/// Merges one extracted video (id, formats, thumbnail, duration) into the post's `Info`.
 fn with_video(mut info: Info, video: Video) -> Info {
     if let Some(id) = video.id {
         info.id = id;

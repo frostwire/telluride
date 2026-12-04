@@ -1,12 +1,12 @@
-//! PeerTube videos, accounts, channels and playlists on the instances yt-dlp knows.
+//! The video website videos, accounts, channels and playlists on the instances yt-dlp knows.
 //!
 //! Ported from yt-dlp's `peertube.py` (`PeerTubeIE`, `PeerTubePlaylistIE`); see
 //! `docs/PORTED.tsv`.
 //!
-//! PeerTube is a federation of independent servers that all speak the same REST API, so one
+//! The video website is a federation of independent servers that all speak the same REST API, so one
 //! extractor serves them all, but only for hosts on the built-in list (see [`is_instance`] and
 //! the private `instances` module): `suitable` must be decided offline from the URL alone, and
-//! a PeerTube URL on an unlisted host is indistinguishable from any other web page. Such pages
+//! a video website URL on an unlisted host is indistinguishable from any other web page. Such pages
 //! fall through to the generic scraper.
 //!
 //! # URLs handled
@@ -77,7 +77,7 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// The extractor for PeerTube pages on the instances in the built-in list.
+/// The extractor for the video website pages on the instances in the built-in list.
 pub struct PeerTube;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -90,7 +90,7 @@ const PAGE_SIZE: usize = 30;
 /// Listings are cut after this many pages.
 const MAX_PAGES: usize = 50;
 
-/// Which PeerTube page a URL is, as returned by [`classify`].
+/// Which the video website page a URL is, as returned by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Kind {
     /// `https://HOST/w/ID`, `/videos/watch/ID`, `/videos/embed/ID`, `/api/vN/videos/ID`.
@@ -111,7 +111,7 @@ pub enum Kind {
     },
 }
 
-/// True when `host` is a PeerTube instance yt-dlp knows (case-insensitive; a binary search over
+/// True when `host` is a video website instance yt-dlp knows (case-insensitive; a binary search over
 /// the sorted list, so it is cheap enough for `suitable`).
 ///
 /// # Examples

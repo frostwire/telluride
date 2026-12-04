@@ -1,4 +1,4 @@
-//! Audioboom posts: `audioboom.com/posts/ID` and `audioboom.com/boos/ID`.
+//! The podcast website posts: `audioboom.com/posts/ID` and `audioboom.com/boos/ID`.
 //!
 //! Ported from yt-dlp's `audioboom.py` (`AudioBoomIE`; see `docs/PORTED.tsv`).
 //!
@@ -42,7 +42,7 @@ use crate::scrape::{clean_html, f64_at, finish, format_from_url, json_get, new_i
 use crate::url::Url;
 use crate::util::html_unescape;
 
-/// The Audioboom extractor. See the [module documentation](self).
+/// The podcast website extractor. See the [module documentation](self).
 pub struct Audioboom;
 
 /// The instance `build.rs` registers into the extractor registry.

@@ -19,10 +19,10 @@ Telluride started as a wrapper around [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 |---|---|---|
 | Binary (macOS arm64) | about 17 MB | about 4 MB |
 | Start-up | an interpreter unpacking itself | instant |
-| YouTube metadata, warm | 1.3 to 1.6 s | 0.4 to 1.0 s |
+| Video metadata, warm | 1.3 to 1.6 s | 0.4 to 1.0 s |
 | Runtime dependencies | Python, yt-dlp, PyInstaller bundle | none (a JavaScript engine, QuickJS, is built in) |
 
-Measured on macOS arm64. The first YouTube request for a new player version takes about 4 s while it solves the player; the answer is cached on disk.
+Measured on macOS arm64. The first request to a site that ships a new player version takes about 4 s while Telluride solves the player's challenge; the answer is cached on disk.
 
 ## Install
 
@@ -46,7 +46,7 @@ use telluride::{api, http::UreqFetcher};
 
 fn main() {
     let fetcher = UreqFetcher::new(false);
-    match api::query_video_json(&fetcher, "https://www.youtube.com/watch?v=aqz-KE-bpKQ") {
+    match api::query_video_json(&fetcher, "https://video.example.com/watch?v=ID") {
         Some(json) => println!("{json}"),
         None => eprintln!("nothing found"),
     }
@@ -67,10 +67,10 @@ The full manual is on [docs.rs/telluride-rs](https://docs.rs/telluride-rs); [`do
 
 ```bash
 cargo run --example custom_fetcher
-cargo run --example extract_info -- https://vimeo.com/76979871
+cargo run --example extract_info -- https://video.example.com/watch?v=ID
 ```
 
-Versions follow Telluride's build numbers (`49.0.0` is build 49): the command line output is a stable contract with FrostWire, the Rust API may change between builds. The minimum supported Rust version is 1.85. The `js` feature (on by default) embeds QuickJS to run YouTube's challenge solver; `--no-default-features` builds without it.
+Versions follow Telluride's build numbers (`49.0.0` is build 49): the command line output is a stable contract with FrostWire, the Rust API may change between builds. The minimum supported Rust version is 1.85. The `js` feature (on by default) embeds QuickJS to run the challenge solver some video websites need; `--no-default-features` builds without it.
 
 ## Usage
 
@@ -89,15 +89,15 @@ The output is a contract with FrostWire (`TellurideParser`, `TellurideJSONResult
 
 ## Supported sites
 
-YouTube (with the challenge solver built in), Facebook, Instagram, Threads, X (Twitter), TikTok, Reddit (`v.redd.it` only, see below), Vimeo, Twitch (clips and VODs), SoundCloud, Bandcamp, Mixcloud, Bluesky, Pinterest, Flickr, Imgur, Rumble, BitChute, Rutube, OK.ru, Streamable, Coub, TED, PeerTube, Internet Archive, Wikimedia Commons, Jamendo, Audius, BandLab, Audioboom, Spreaker, Simplecast, Vocaroo, Vidyard, Vidlii, Medal, XVideos, XNXX, xHamster, Pornhub, RedTube, YouPorn and Eporner. Any other page with a plain video or audio link, an `og:video` tag or a `<video>` element is handled by the generic extractor.
+Telluride has dedicated extractors for many video websites, for audio and music websites, and for social media websites that happen to contain media (posts, reels, clips and live broadcast recordings), including a few adult video websites. The challenge solver some video websites need is built in. Any other page with a plain video or audio link, an `og:video` tag or a `<video>` element is handled by the generic extractor.
 
 The target is the few hundred sites people actually paste into FrostWire, not all of yt-dlp's thousand. The ranked list and what is still to do is in [`docs/SITES.md`](docs/SITES.md).
 
 Honest limits:
 
 - **Login-gated content** (private posts, protected tweets, age or region locks) fails with yt-dlp's wording; Telluride does not log in.
-- **Reddit post pages** are refused to logged-out clients by Reddit itself; only `v.redd.it` links work.
-- **Dailymotion and Bilibili** are not supported: they work only with browser impersonation, which Telluride does not do.
+- **Some social media websites refuse logged-out clients** for their post pages; for those only the direct media links work.
+- **Websites that work only with browser impersonation** are not supported: Telluride does not do that.
 - **Dead links are dropped.** Some CDNs refuse plain MP4 links to anything but a browser; Telluride tests the direct links it finds and offers only the ones that answer.
 
 ## Building
@@ -108,7 +108,7 @@ Everything goes through the `Makefile`; run `make` to list the commands.
 
 ```bash
 make build         # target/release/telluride
-make build-nojs    # without the JavaScript engine: smaller, no YouTube
+make build-nojs    # without the JavaScript engine: smaller, without the challenge solver
 make install       # into ~/.cargo/bin
 make test          # all tests
 make clippy        # strict lint: nothing is committed unless this is clean
@@ -143,7 +143,7 @@ Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x
        public static native String queryPlaylist(String pageUrl);  // JSON, or an error object
        public static native String version();                      // "telluride-rs 49.0.0 (build 49)"
        public static native void init(String cacheDir, long jsMemoryLimitMb);
-       public static native String warmUp();                       // YouTube player id, or null
+       public static native String warmUp();                       // player id, or null
    }
    ```
 
@@ -151,9 +151,9 @@ Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x
 
    ```java
    TellurideNative.init(context.getCacheDir().getAbsolutePath(), 0);   // 0 = default 256 MB JavaScript heap
-   executor.execute(TellurideNative::warmUp);                           // optional: makes the first YouTube link fast
+   executor.execute(TellurideNative::warmUp);                           // optional: makes the first link fast
 
-   String json = TellurideNative.queryVideo("https://www.youtube.com/watch?v=...");
+   String json = TellurideNative.queryVideo("https://video.example.com/watch?v=...");
    // {"type":"error","message":"..."} when it failed, the reason in words; null only if the library itself failed
    ```
 
@@ -216,7 +216,7 @@ Sites change every week, and yt-dlp's maintainers fix their extractors within da
 - `tools/extractor_sync.py` reports what changed upstream since then, and the weekly workflow `rs-extractor-drift.yml` files it.
 - The skill [`skills/telluride-extractor-sync`](skills/telluride-extractor-sync/SKILL.md) is the procedure: triage each upstream commit, port the fix test-first against a freshly recorded page, advance the ledger. Its first section holds the version last synced.
 
-Telluride is not affiliated with the yt-dlp project. Its extractors are ports of yt-dlp's work, and its YouTube challenge solver is yt-dlp's public-domain [yt-dlp-ejs](https://github.com/yt-dlp/ejs). Thank you to everyone who maintains them.
+Telluride is not affiliated with the yt-dlp project. Its extractors are ports of yt-dlp's work, and its challenge solver for video websites is yt-dlp's public-domain [yt-dlp-ejs](https://github.com/yt-dlp/ejs). Thank you to everyone who maintains them.
 
 ## Legal
 

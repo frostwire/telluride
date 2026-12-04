@@ -1,4 +1,4 @@
-//! Twitch past broadcasts (VODs), highlights, uploads, and a channel's video list.
+//! The video website past broadcasts (VODs), highlights, uploads, and a channel's video list.
 //!
 //! Ported from yt-dlp's `twitch.py` (`TwitchVodIE`, `TwitchVideosIE`); see `docs/PORTED.tsv`.
 //! Clips are in [`twitch_clips`](super::twitch_clips), whose GraphQL client id and endpoint
@@ -35,14 +35,14 @@
 //! * `Channel "NAME" not found`;
 //! * `Unable to get the playback access token`.
 //!
-//! Twitch rotates the persisted-query hashes (`METADATA_OPS` and the videos hash); when it
+//! The video website rotates the persisted-query hashes (`METADATA_OPS` and the videos hash); when it
 //! does, extraction fails until the next yt-dlp sync.
 //!
 //! # What `Info` contains
 //!
 //! `id` (`v` + number, as yt-dlp), `title` (`Untitled Broadcast` when empty), `description`,
 //! `duration`, `uploader` (the channel's display name), `upload_date`, `view_count`, the
-//! thumbnail (Twitch's "processing" placeholder is dropped) and the HLS formats.
+//! thumbnail (the video website's "processing" placeholder is dropped) and the HLS formats.
 //!
 //! # Examples
 //!
@@ -78,7 +78,7 @@ use crate::url::{percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::{json, Value};
 
-/// The extractor for Twitch VOD and channel-video URLs.
+/// The extractor for the video website VOD and channel-video URLs.
 pub struct TwitchVod;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -91,7 +91,7 @@ const USHER: &str = "https://usher.ttvnw.net";
 /// Videos requested per channel-listing page.
 const PAGE_LIMIT: usize = 100;
 /// The persisted GraphQL queries yt-dlp batches for a VOD: (operation name, SHA-256 of the query,
-/// role). Twitch rotates the hashes occasionally.
+/// role). The video website rotates the hashes occasionally.
 const METADATA_OPS: [(&str, &str, &str); 3] = [
     ("VideoMetadata", "45111672eea2e507f8ba44d101a61862f9c56b11dee09a15634cb75cb9b9084d", "meta"),
     ("VideoPlayer_ChapterSelectButtonVideo", "71835d5ef425e154bf282453a926d99b328cdc5e32f36d3a209d0f4778b41203", "chapters"),

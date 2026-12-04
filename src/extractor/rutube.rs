@@ -1,4 +1,4 @@
-//! Rutube videos: `rutube.ru/video/ID`, `/live/video/ID`,
+//! The video website videos: `rutube.ru/video/ID`, `/live/video/ID`,
 //! `/play/embed/ID` and private-link videos.
 //!
 //! Ported from yt-dlp's `rutube.py` (`RutubeIE`, `RutubeEmbedIE`; see
@@ -37,7 +37,7 @@
 //!
 //! `Unable to resolve the embedded video id`, `Unable to extract title`,
 //! API HTTP errors (geo-blocked or removed videos answer 4xx with a JSON
-//! body; geo-blocking is common for Rutube from abroad), and `No video
+//! body; geo-blocking is common for the video website from abroad), and `No video
 //! formats found` when the balancer is empty.
 
 use super::{Context, Extractor};
@@ -49,7 +49,7 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// The Rutube extractor. See the [module documentation](self).
+/// The video website extractor. See the [module documentation](self).
 pub struct Rutube;
 
 /// The instance `build.rs` registers into the extractor registry.

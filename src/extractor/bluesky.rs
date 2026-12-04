@@ -1,4 +1,4 @@
-//! Bluesky video posts, through the public AppView API.
+//! The social media website video posts, through the public AppView API.
 //!
 //! Ported from yt-dlp's `bluesky.py` (`BlueskyIE`); see `docs/PORTED.tsv`.
 //!
@@ -62,7 +62,7 @@ use crate::url::{percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// The extractor for Bluesky post URLs (`bsky.app` links and `at://` URIs).
+/// The extractor for the social media website post URLs (`bsky.app` links and `at://` URIs).
 pub struct Bluesky;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.

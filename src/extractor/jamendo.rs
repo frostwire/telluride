@@ -1,4 +1,4 @@
-//! Jamendo tracks and albums (`jamendo.com`).
+//! The music website tracks and albums (`jamendo.com`).
 //!
 //! Ported from yt-dlp's `jamendo.py` (`JamendoIE`, `JamendoAlbumIE`; see
 //! `docs/PORTED.tsv`). Cover-image HEAD checks are skipped.
@@ -47,7 +47,7 @@ use crate::scrape::{finish_ordered, get_json, json_get, new_info, sha1_hex, str_
 use crate::url::Url;
 use serde_json::Value;
 
-/// The Jamendo extractor. See the [module documentation](self).
+/// The music website extractor. See the [module documentation](self).
 pub struct Jamendo;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -64,7 +64,7 @@ const FORMATS: [(&str, &str, &str); 4] = [
     ("flac", "flac", "flac"),
 ];
 
-/// What a Jamendo URL names, as decided by [`classify`].
+/// What a music website URL names, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// A track page; carries the numeric track id.

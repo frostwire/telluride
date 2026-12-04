@@ -1,4 +1,4 @@
-//! Eporner videos (`eporner.com`).
+//! The adult video website videos (`eporner.com`).
 //!
 //! Ported from yt-dlp's `eporner.py` (`EpornerIE`; see `docs/PORTED.tsv`).
 //!
@@ -59,7 +59,7 @@ use crate::url::Url;
 use crate::util::{parse_duration, str_to_int, unified_date};
 use serde_json::Value;
 
-/// The Eporner extractor. See the [module documentation](self).
+/// The adult video website extractor. See the [module documentation](self).
 pub struct Eporner;
 
 /// The instance `build.rs` registers into the extractor registry.

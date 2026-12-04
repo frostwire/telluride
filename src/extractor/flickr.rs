@@ -1,4 +1,4 @@
-//! Flickr videos, through Flickr's public REST API.
+//! The photo and video website videos, through the photo and video website's public REST API.
 //!
 //! Ported from yt-dlp's `flickr.py`; see `docs/PORTED.tsv`.
 //!
@@ -50,7 +50,7 @@ use crate::scrape::{finish_ordered, format_from_url, get_json, json_get, new_inf
 use crate::url::{percent_encode, Url};
 use serde_json::Value;
 
-/// The extractor for Flickr photo-page URLs.
+/// The extractor for the photo and video website photo-page URLs.
 pub struct Flickr;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -80,7 +80,7 @@ pub fn photo_id(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
-/// One Flickr REST call (`flickr.<method>`). A `stat` other than `ok` becomes an
+/// One the photo and video website REST call (`flickr.<method>`). A `stat` other than `ok` becomes an
 /// [`Error::Extractor`] carrying the API's own message.
 fn call_api(ctx: &Context<'_>, method: &str, photo: &str, key: &str, secret: Option<&str>) -> Result<Value> {
     let mut url = format!(

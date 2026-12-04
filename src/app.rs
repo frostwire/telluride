@@ -240,7 +240,7 @@ fn emit_json<W: Write, T: serde::Serialize>(out: &mut W, value: &T) -> Result<()
 ///
 /// let fetcher = UreqFetcher::new(false);
 /// let ctx = Context { fetcher: &fetcher, max_entries: MAX_PLAYLIST_ENTRIES };
-/// let info = app::extract_video(&ctx, "https://vimeo.com/76979871")?;
+/// let info = app::extract_video(&ctx, "https://video.example.com/watch?v=ID")?;
 /// println!("{}: {} formats", info.title, info.formats.len());
 /// # Ok::<(), telluride::Error>(())
 /// ```
@@ -301,8 +301,8 @@ pub fn expand_deferred(
 /// Gives each format that names no `Referer` the page's URL.
 ///
 /// A browser sends the page it is on as the `Referer` of every media request, and many CDNs refuse
-/// (410, 403) what comes without a Referer from their own site (RedTube's HLS segments, xHamster).
-/// A format that names no Referer gets the page's URL, as in the browser. YouTube's CDN is exempt:
+/// (410, 403) what comes without a Referer from their own site (the HLS segments of some adult video websites).
+/// A format that names no Referer gets the page's URL, as in the browser. The CDN of one large video website is exempt:
 /// its clients are matched on their own headers. A `Referer` set on the video's own
 /// `http_headers` also wins (case-insensitively), and nothing is added when the
 /// page URL is empty.
@@ -362,7 +362,7 @@ fn extract_unchecked(ctx: &Context<'_>, page_url: &str) -> Result<Info> {
 
 /// `-p`: flat playlist or channel listing, at most `ctx.max_entries` entries (50 for the CLI).
 ///
-/// A bare YouTube channel URL is first pointed at its Videos tab
+/// A bare channel URL of a video website is first pointed at its Videos tab
 /// ([`normalize_youtube_channel_url`]). If the URL turns out to be a single
 /// video the result is a one-entry playlist, so FrostWire's playlist view works for any URL.
 /// Channel-tab pseudo entries and empty entries are dropped ([`clean_entries`]).
@@ -377,7 +377,7 @@ fn extract_unchecked(ctx: &Context<'_>, page_url: &str) -> Result<Info> {
 ///
 /// let fetcher = UreqFetcher::new(false);
 /// let ctx = Context { fetcher: &fetcher, max_entries: MAX_PLAYLIST_ENTRIES };
-/// let list = app::extract_playlist(&ctx, "https://www.youtube.com/@RickAstleyYT")?;
+/// let list = app::extract_playlist(&ctx, "https://video.example.com/channel/NAME")?;
 /// for entry in &list.entries {
 ///     println!("{} -> {}", entry.title, entry.url);
 /// }

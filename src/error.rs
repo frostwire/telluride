@@ -72,7 +72,7 @@ pub enum Error {
     /// An extractor knows why it failed (geo block, removed video, a site's
     /// bot check, ...). Displays as `[Key] message`, like yt-dlp.
     Extractor {
-        /// The extractor key, e.g. `Youtube`.
+        /// The extractor key, e.g. `Generic`.
         extractor: &'static str,
         /// Human readable reason, safe to show to the user.
         message: String,
@@ -101,8 +101,8 @@ impl Error {
     /// ```
     /// use telluride::Error;
     ///
-    /// let e = Error::extractor("Youtube", "This video is private");
-    /// assert_eq!(e.to_string(), "[Youtube] This video is private");
+    /// let e = Error::extractor("Example", "This video is private");
+    /// assert_eq!(e.to_string(), "[Example] This video is private");
     /// ```
     pub fn extractor(extractor: &'static str, message: impl Into<String>) -> Self {
         Error::Extractor {

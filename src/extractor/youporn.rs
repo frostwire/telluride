@@ -1,7 +1,7 @@
-//! YouPorn videos and listings (`youporn.com`).
+//! The adult video website videos and listings (`youporn.com`).
 //!
 //! Ported from yt-dlp's `youporn.py` (`YouPornIE` and the category, channel,
-//! collection, tag and pornstar list extractors; see `docs/PORTED.tsv`). The
+//! collection, tag and performer list extractors; see `docs/PORTED.tsv`). The
 //! site-wide listings (`YouPornVideosIE`: `/browse/...`, `/recommended`, the
 //! home page) are not ported.
 //!
@@ -71,7 +71,7 @@ use crate::util::{html_unescape, parse_duration, str_to_int};
 use serde_json::Value;
 use std::collections::HashSet;
 
-/// The YouPorn extractor. See the [module documentation](self).
+/// The adult video website extractor. See the [module documentation](self).
 pub struct YouPorn;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -80,12 +80,12 @@ pub static EXTRACTOR: YouPorn = YouPorn;
 /// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "YouPorn";
 
-/// What a YouPorn URL asks for, as decided by [`classify`].
+/// What an adult video website URL asks for, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Kind {
     /// One video; carries the numeric id.
     Video(String),
-    /// A paginated listing (category, channel, collection, tag or pornstar).
+    /// A paginated listing (category, channel, collection, tag or performer).
     List {
         /// yt-dlp's `type` group: `category`, `channel`, `collection`, `tag`, `pornstar`.
         page_type: &'static str,

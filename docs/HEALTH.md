@@ -16,12 +16,12 @@ checks that
 make build
 make health                                        # builds, then every row, 6 in parallel
 python3 tools/health_check.py                      # the same without building
-python3 tools/health_check.py --only Youporn,Eporner --json report.json --md report.md
+python3 tools/health_check.py --only Site1,Site2 --json report.json --md report.md
 make tools-test                                    # the script's own tests, no network
 ```
 
 Verdicts: `PASS`, `FAIL` (exit status 1), `EXPECTED(login|blocked|geo)` for a row whose honest
-answer is a failure (Instagram, Threads and Reddit posts today), `UNEXPECTED_PASS` when such a
+answer is a failure (some social media posts today), `UNEXPECTED_PASS` when such a
 row starts working (change its `expect` to `ok`). `expect=blocked-ci` marks a row that works from
 a home connection but is blocked from CI's datacenter IPs; `ci=skip` keeps a row out of CI.
 

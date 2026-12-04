@@ -1,6 +1,6 @@
 //! Tolerant readers for InnerTube JSON.
 //!
-//! YouTube changes its renderer layout all the time, so every accessor returns `Option` and
+//! The video website changes its renderer layout all the time, so every accessor returns `Option` and
 //! never panics, whatever shape the value has. Paths are JSON pointers (`/a/b/0/c`).
 //!
 //! # Examples
@@ -22,7 +22,7 @@ pub fn str_at<'a>(v: &'a Value, ptr: &str) -> Option<&'a str> {
     v.pointer(ptr)?.as_str()
 }
 
-/// A count stored as a JSON number or a numeric string (`"449771505"`): YouTube uses both.
+/// A count stored as a JSON number or a numeric string (`"449771505"`): The video website uses both.
 pub fn u64_at(v: &Value, ptr: &str) -> Option<u64> {
     as_u64(v.pointer(ptr)?)
 }
@@ -63,7 +63,7 @@ pub fn as_f64(v: &Value) -> Option<f64> {
     .filter(|f| f.is_finite())
 }
 
-/// YouTube's text objects: `{"simpleText": ".."}` or `{"runs": [{"text": ".."}]}`
+/// The video website's text objects: `{"simpleText": ".."}` or `{"runs": [{"text": ".."}]}`
 /// (a plain string is accepted too). Empty `runs` give `None`.
 ///
 /// # Examples
@@ -96,7 +96,7 @@ pub fn text_at(v: &Value, ptr: &str) -> Option<String> {
     text(v.pointer(ptr)?)
 }
 
-/// Parses view counts as YouTube prints them: `449,771,505 views`, `1.2M views`,
+/// Parses view counts as the video website prints them: `449,771,505 views`, `1.2M views`,
 /// `12K`, `No views`, `1 view`. Abbreviated counts round down like yt-dlp's
 /// `parse_count`. `None` when no number can be read.
 ///

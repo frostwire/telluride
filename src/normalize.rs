@@ -1,6 +1,6 @@
 //! URL normalization applied before extraction, ported from `telluride.py`.
 //!
-//! yt-dlp lists a bare YouTube channel URL (`/@name`) as a set of *tabs*
+//! yt-dlp lists a bare video website channel URL (`/@name`) as a set of *tabs*
 //! (Videos, Shorts, Live, ...), which is not what a user who pastes a channel
 //! wants: they want the uploads. [`normalize_youtube_channel_url`] points such
 //! a URL at the Videos tab before [`app::extract_playlist`](crate::app::extract_playlist)
@@ -12,9 +12,9 @@ use crate::url::Url;
 /// Path segments that already name content: a URL containing one is left alone.
 const CONTENT_SEGMENTS: &[&str] = &["videos", "streams", "shorts", "playlist", "watch", "live"];
 
-/// Points a bare YouTube channel URL (`/@name`, `/channel/ID`) at its Videos
+/// Points a bare video website channel URL (`/@name`, `/channel/ID`) at its Videos
 /// tab, keeping query and fragment. Every other URL is returned unchanged:
-/// non-YouTube hosts, unparsable input, and YouTube URLs that already contain a
+/// other hosts, unparsable input, and video website URLs that already contain a
 /// content segment (`videos`, `streams`, `shorts`, `playlist`, `watch`, `live`).
 ///
 /// Never fails and never panics: when in doubt the input comes back as given.
@@ -52,7 +52,7 @@ pub fn normalize_youtube_channel_url(page_url: &str) -> String {
     url.to_string()
 }
 
-/// Ids of YouTube channel tabs, which yt-dlp lists as pseudo-entries of a
+/// Ids of the channel tabs, which yt-dlp lists as pseudo-entries of a
 /// channel playlist. [`app::clean_entries`](crate::app::clean_entries) drops
 /// entries whose id is one of these, so a channel listing shows videos only.
 ///

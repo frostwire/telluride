@@ -19,7 +19,7 @@
 //! cargo run --example extract_info -- https://vimeo.com/76979871
 //! ```
 //!
-//! With no argument it uses a small public Vimeo video. The exit status is 1 and the reason is
+//! With no argument it uses a small public video. The exit status is 1 and the reason is
 //! printed to stderr when extraction fails.
 
 use std::process::ExitCode;

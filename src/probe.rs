@@ -3,7 +3,7 @@
 //! Extractors do not probe, the core does: after an extractor has produced a
 //! video, [`check_info`] asks every direct media link for its first bytes and drops
 //! the ones the server refuses, so no extractor can offer a link that answers
-//! 403 or 410 to a non-browser client (xHamster's and YouPorn's plain MP4s do).
+//! 403 or 410 to a non-browser client (the plain MP4s of some adult video websites do).
 //! It runs in [`crate::app::extract_video`], which the CLI and the JNI entry
 //! points both use.
 //!
@@ -61,8 +61,8 @@ pub const MAX_PROBED: usize = 12;
 /// this is also the longest the whole check waits.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// Extractors whose links are never probed. YouTube validates its own links
-/// (the TV-client probe in `extractor::youtube`) and has dozens of formats per
+/// Extractors whose links are never probed. One large video website validates its own links
+/// (a TV-client probe in its extractor) and has dozens of formats per
 /// video, so a second pass would only add latency.
 pub const EXEMPT: &[&str] = &["Youtube"];
 

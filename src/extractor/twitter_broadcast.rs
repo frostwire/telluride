@@ -1,4 +1,4 @@
-//! X (Twitter) broadcasts: live streams and their replays.
+//! Social media website broadcasts: live streams and their replays.
 //!
 //! Ported from yt-dlp's `twitter.py` (`TwitterBroadcastIE`); see `docs/PORTED.tsv`. It reuses
 //! the GraphQL and REST helpers of [`twitter`](super::twitter).
@@ -6,7 +6,7 @@
 //! # URLs handled
 //!
 //! `https://x.com/i/broadcasts/ID` and the same on `twitter.com`, `www.`, `m.` and `mobile.`
-//! hosts. Tweets (including the ones that carry a broadcast card) belong to
+//! hosts. Posts (including the ones that carry a broadcast card) belong to
 //! [`twitter`](super::twitter).
 //!
 //! # How it extracts
@@ -56,7 +56,7 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// The extractor for X broadcast URLs (`/i/broadcasts/ID`).
+/// The extractor for broadcast URLs (`/i/broadcasts/ID`).
 pub struct TwitterBroadcast;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -69,7 +69,7 @@ const NAME: &str = "twitter:broadcast";
 /// GraphQL operation path (`<persisted-query id>/<operation name>`) of the broadcast query.
 const ENDPOINT: &str = "0THBwNgta8LrS-cno61adw/BroadcastQuery";
 
-/// The broadcast id of a broadcast URL; `None` for any other URL (tweets included).
+/// The broadcast id of a broadcast URL; `None` for any other URL (posts included).
 ///
 /// # Examples
 ///

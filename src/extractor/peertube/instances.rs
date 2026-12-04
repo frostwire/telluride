@@ -1,8 +1,8 @@
-//! The PeerTube instances the extractor recognises.
+//! The video website instances the extractor recognises.
 //!
-//! PeerTube has no central host, so [`INSTANCES`] is what lets
-//! [`PeerTube::suitable`](super::PeerTube) answer offline. The list is yt-dlp's (from
-//! `peertube.py`, which took it from the instances.joinpeertube.org directory), about 1300
+//! The video website has no central host, so [`INSTANCES`] is what lets
+//! [`PeerTube::suitable`](super::the video website) answer offline. The list is yt-dlp's (from
+//! `peertube.py`, which took it from the project's public instance directory), about 1300
 //! hosts. It is data, not logic: each row is one server's host name.
 //!
 //! # Invariants
@@ -20,7 +20,7 @@
 //! pages fall through to the generic scraper, so a user who needs one urgently can be told to
 //! wait for the next sync.
 
-/// Hosts of known PeerTube instances, lower case, sorted in byte order (required by the binary
+/// Hosts of known the video website instances, lower case, sorted in byte order (required by the binary
 /// search in [`is_instance`](super::is_instance)).
 pub const INSTANCES: &[&str] = &[
     "0ch.in",

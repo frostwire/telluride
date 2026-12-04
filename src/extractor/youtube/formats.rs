@@ -303,7 +303,7 @@ pub fn final_url(stream: &Value, solved: &Solved) -> Option<String> {
 }
 
 /// `video/mp4` -> `mp4`, `audio/mp4` -> `m4a`, ... (yt-dlp's `mimetype2ext`); `None` for types
-/// outside the handful YouTube serves.
+/// outside the handful the video website serves.
 ///
 /// # Examples
 ///

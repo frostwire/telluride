@@ -1,4 +1,4 @@
-//! BandLab tracks, posts, revisions and embeds on `bandlab.com`.
+//! The music website tracks, posts, revisions and embeds on `bandlab.com`.
 //!
 //! Ported from yt-dlp's `bandlab.py` (`BandlabIE`; see `docs/PORTED.tsv`).
 //! `BandlabPlaylistIE` (albums and playlists) is not ported.
@@ -48,7 +48,7 @@ use crate::url::{percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// The BandLab extractor. See the [module documentation](self).
+/// The music website extractor. See the [module documentation](self).
 pub struct BandLab;
 
 /// The instance `build.rs` registers into the extractor registry.

@@ -508,7 +508,7 @@ pub fn text_date(s: &str) -> Option<String> {
 }
 
 /// SHA-1 of `data` as lowercase hex. Some site APIs sign requests with it
-/// (Jamendo's `X-Jam-Call`); it is not used for anything security relevant. A hand-rolled SHA-1
+/// (an `X-Jam-Call` header); it is not used for anything security relevant. A hand-rolled SHA-1
 /// avoids a dependency; **do not use it to protect anything**.
 ///
 /// # Examples
@@ -640,7 +640,7 @@ pub fn json_with_status(fetcher: &dyn Fetcher, req: &Request) -> Result<(u16, Op
 
 /// GETs `req` and returns the JSON array it answers, or an empty list when the
 /// request fails, answers a non-2xx status or is not an array: the media-list
-/// endpoints of PornHub, RedTube and YouPorn are best-effort (yt-dlp's
+/// endpoints of several adult video websites are best-effort (yt-dlp's
 /// `fatal=False`).
 pub fn json_array(fetcher: &dyn Fetcher, req: &Request) -> Vec<Value> {
     let Ok(resp) = get_ok(fetcher, req) else {
@@ -709,7 +709,7 @@ pub fn hls_formats(fetcher: &dyn Fetcher, url: &str, id: &str, live: bool) -> Ve
     hls_formats_with(fetcher, url, Some(id), live)
 }
 
-/// [`hls_formats`] with an optional `m3u8_id` (sites such as PeerTube pass
+/// [`hls_formats`] with an optional `m3u8_id` (sites that give no rendition names pass
 /// none, which makes yt-dlp number the renditions).
 pub fn hls_formats_with(
     fetcher: &dyn Fetcher,
@@ -769,7 +769,7 @@ pub fn hls_formats_headers(
 }
 
 /// The first quoted argument of the player-script call `name(...)` (either
-/// quote style), as in `html5player.setVideoTitle('...')`. XVideos and XNXX
+/// quote style), as in `html5player.setVideoTitle('...')`. Two adult video websites
 /// share this player. `None` when the call is absent or its argument is empty or unquoted.
 ///
 /// # Examples
@@ -876,9 +876,9 @@ pub fn dash_formats(fetcher: &dyn Fetcher, url: &str, id: &str) -> Vec<Format> {
 /// # Examples
 ///
 /// ```
-/// let info = telluride::scrape::new_info("vimeo", "Vimeo", "76979871", "  A\n title ", "https://vimeo.com/76979871");
+/// let info = telluride::scrape::new_info("example", "Example", "ID", "  A\n title ", "https://video.example.com/watch?v=ID");
 /// assert_eq!(info.title, "A title");
-/// assert_eq!(info.extractor_key, "Vimeo");
+/// assert_eq!(info.extractor_key, "Example");
 /// assert!(info.formats.is_empty());
 /// ```
 pub fn new_info(extractor: &str, key: &str, id: &str, title: &str, webpage_url: &str) -> Info {

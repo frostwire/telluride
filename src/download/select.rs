@@ -47,7 +47,7 @@ pub enum Protocol {
     Hls,
     /// DASH segment list, downloaded fragment by fragment.
     Dash,
-    /// MHTML storyboards (YouTube's thumbnail strips): never downloaded.
+    /// MHTML storyboards (a video website's thumbnail strips): never downloaded.
     Mhtml,
     /// Anything else (rtmp, f4m, websocket fragments, ...): listed by the
     /// extractor but not downloadable here.

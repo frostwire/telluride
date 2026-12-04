@@ -1,7 +1,7 @@
-//! The classic itag table: what a YouTube format id means when the stream description is
+//! The classic itag table: what a video website format id means when the stream description is
 //! missing its `mimeType` or sizes.
 //!
-//! An *itag* is YouTube's numeric format id (18 is muxed 360p MP4, 22 is muxed 720p MP4, 137
+//! An *itag* is the video website's numeric format id (18 is muxed 360p MP4, 22 is muxed 720p MP4, 137
 //! is 1080p H.264 video only, ...). Ported from the `_formats` table that yt-dlp shipped for
 //! years (it now trusts `mimeType`); it is kept here as a fallback in
 //! [`formats`](super::formats) and as documentation. Codec strings are generic family names,

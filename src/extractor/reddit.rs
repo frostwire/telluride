@@ -1,4 +1,4 @@
-//! Reddit posts, `v.redd.it` videos and `redd.it` short links.
+//! The social media website posts, `v.redd.it` videos and `redd.it` short links.
 //!
 //! Ported from yt-dlp's `reddit.py` (`RedditIE`); see `docs/PORTED.tsv`.
 //!
@@ -10,16 +10,16 @@
 //! * `https://v.redd.it/ID`: not a yt-dlp URL form, added here because the video manifests need
 //!   no login. See [`classify`] and [`Target`].
 //!
-//! Subreddit and user listings are not handled.
+//! Community and user listings are not handled.
 //!
 //! # How it extracts
 //!
 //! A post is read from its public JSON (`https://www.reddit.com/<slug>/.json`). Before that one
 //! request goes to `old.reddit.com` to pick up the anonymous `loid` session cookie (without it
-//! the API answers 403; failing to get it is not fatal), and the over-18 / gated-subreddit
+//! the API answers 403; failing to get it is not fatal), and the over-18 / gated-community
 //! opt-in cookies yt-dlp sends are added. Then, by what the post is:
 //!
-//! * **Reddit-hosted video** (`reddit_video`, possibly from a crosspost parent): the `fallback`
+//! * **Site-hosted video** (`reddit_video`, possibly from a crosspost parent): the `fallback`
 //!   MP4 (video only, no audio track) plus the HLS and DASH renditions from `v.redd.it`, which
 //!   carry the audio. The `f=hd,subsAll` HLS query is applied as yt-dlp does.
 //! * **A text post with embedded videos** (`media_metadata` items of kind `RedditVideo`): a
@@ -30,9 +30,9 @@
 //!
 //! # Limits and failure modes
 //!
-//! Reddit refuses logged-out clients on many networks ("blocked by network security"). As in
+//! The social media website refuses logged-out clients on many networks ("blocked by network security"). As in
 //! yt-dlp the answer is `[Reddit] Account authentication is required`; quarantined and private
-//! subreddits have their own messages. A video still being transcoded gives `This video is
+//! communities have their own messages. A video still being transcoded gives `This video is
 //! processing`. Telluride never logs in.
 //!
 //! # What `Info` contains
@@ -71,7 +71,7 @@ use crate::url::{percent_encode, Url};
 use crate::util::html_unescape;
 use serde_json::Value;
 
-/// The extractor for Reddit posts, `v.redd.it` videos and `redd.it` links.
+/// The extractor for the social media website posts, `v.redd.it` videos and `redd.it` links.
 pub struct Reddit;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -80,10 +80,10 @@ pub static EXTRACTOR: Reddit = Reddit;
 /// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "Reddit";
 
-/// Opt in to age-restricted and "gated" subreddits, as yt-dlp does.
+/// Opt in to age-restricted and "gated" communities, as yt-dlp does.
 const OPT_IN_COOKIES: &str = "over18=1; _options=%7B%22pref_gated_sr_optin%22%3A%20true%7D";
 
-/// What a Reddit URL points at, as returned by [`classify`].
+/// What a social media website URL points at, as returned by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// A post: yt-dlp's `slug` (`r/videos/comments/6rrwyj`) and `id`.
@@ -164,7 +164,7 @@ fn with_query_f(url: &str, f: &str) -> String {
     format!("{base}?{}", query.join("&"))
 }
 
-/// A non-empty string field with HTML entities decoded (Reddit escapes `&` in URLs as `&amp;`).
+/// A non-empty string field with HTML entities decoded (the social media website escapes `&` in URLs as `&amp;`).
 fn unescaped(v: &Value, path: &[&str]) -> Option<String> {
     str_at(v, path)
         .filter(|s| !s.is_empty())
@@ -313,7 +313,7 @@ fn thumbnail(data: &Value) -> Option<String> {
     unescaped(image, &["source", "url"])
 }
 
-/// A post URL: embedded videos, Reddit-hosted video, or a link delegated to another extractor.
+/// A post URL: embedded videos, site-hosted video, or a link delegated to another extractor.
 fn extract_post(ctx: &Context<'_>, url: &Url, slug: &str, id: &str) -> Result<Extracted> {
     let data = post_data(ctx, slug)?;
     let post_title = str_at(&data, &["title"]).unwrap_or_default();

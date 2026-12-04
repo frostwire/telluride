@@ -1,4 +1,4 @@
-//! TikTok videos, slideshows' audio, and short links, read from the post page's embedded JSON.
+//! The social media website videos, slideshows' audio, and short links, read from the post page's embedded JSON.
 //!
 //! Ported from yt-dlp's `tiktok.py` (`TikTokIE`, `TikTokVMIE`); see `docs/PORTED.tsv`.
 //!
@@ -25,7 +25,7 @@
 //! * the `playAddr` and `downloadAddr` files (`play`, `download`);
 //! * the music track as an audio-only format (`audio`), which is what slideshows have.
 //!
-//! TikTok's media servers refuse requests without the cookies the page set, so those cookies
+//! The social media website's media servers refuse requests without the cookies the page set, so those cookies
 //! and a `Referer` travel with every format in `Info::http_headers`.
 //!
 //! # Limits and failure modes
@@ -76,7 +76,7 @@ use crate::scrape::{
 use crate::url::Url;
 use serde_json::Value;
 
-/// The extractor for TikTok post and short-link URLs.
+/// The extractor for the social media website post and short-link URLs.
 pub struct TikTok;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -85,7 +85,7 @@ pub static EXTRACTOR: TikTok = TikTok;
 /// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "TikTok";
 
-/// What a TikTok URL is, as returned by [`classify`].
+/// What a social media website URL is, as returned by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// A post, with the user name when the URL has one.
@@ -143,10 +143,10 @@ fn page_url(user: Option<&str>, id: &str) -> String {
     )
 }
 
-/// The resolutions TikTok names, worst to best (yt-dlp's `QUALITIES`).
+/// The resolutions the social media website names, worst to best (yt-dlp's `QUALITIES`).
 const QUALITIES: [&str; 4] = ["360p", "540p", "720p", "1080p"];
 
-/// TikTok sometimes gives `//host/path` URLs; makes them https.
+/// The social media website sometimes gives `//host/path` URLs; makes them https.
 fn proto_relative(url: &str) -> String {
     match url.strip_prefix("//") {
         Some(rest) => format!("https://{rest}"),
@@ -338,7 +338,7 @@ fn fetch_post(ctx: &Context<'_>, page: &str) -> Result<(Value, Option<String>)> 
     Ok((universal, cookies))
 }
 
-/// Reads the post and maps TikTok's `statusCode` to the matching error message.
+/// Reads the post and maps the social media website's `statusCode` to the matching error message.
 fn extract_video(ctx: &Context<'_>, user: Option<&str>, id: &str) -> Result<Extracted> {
     let page = page_url(user, id);
     let (universal, cookies) = fetch_post(ctx, &page)?;

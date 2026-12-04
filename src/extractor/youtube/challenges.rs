@@ -1,4 +1,4 @@
-//! Solving the `n` and `sig` challenges of YouTube stream URLs.
+//! Solving the `n` and `sig` challenges of the video website stream URLs.
 //!
 //! # What is being solved
 //!

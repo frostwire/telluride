@@ -1,4 +1,4 @@
-//! URL shapes and ids: which YouTube page is this, and what is its id.
+//! URL shapes and ids: which the video website page is this, and what is its id.
 //!
 //! Ported from the `_VALID_URL` patterns of yt-dlp's `YoutubeIE`, `YoutubeTabIE`,
 //! `YoutubePlaylistIE` and `YoutubeSearchURLIE`, written as plain path logic instead of one
@@ -26,7 +26,7 @@
 
 use crate::url::Url;
 
-/// What a YouTube URL points at, as returned by [`classify`].
+/// What a video website URL points at, as returned by [`classify`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     /// One video (watch, shorts, embed, youtu.be, music, live).
@@ -40,7 +40,7 @@ pub enum Target {
     Search(String),
 }
 
-/// First path segments that are YouTube site features, never channel names
+/// First path segments that are the video website site features, never channel names
 /// (yt-dlp's `_RESERVED_NAMES`).
 const RESERVED: &[&str] = &[
     "channel",
@@ -102,7 +102,7 @@ pub fn is_youtube_host(url: &Url) -> bool {
         || url.host == "youtube.googleapis.com"
 }
 
-/// The first 11 characters of `s` when they form a YouTube video id
+/// The first 11 characters of `s` when they form a video website video id
 /// (`[0-9A-Za-z_-]`), like yt-dlp's `(?P<id>[0-9A-Za-z_-]{11})`. Trailing text (as in a
 /// pasted `...ID&t=5`) is ignored.
 ///
@@ -150,7 +150,7 @@ pub fn is_playlist_id(s: &str) -> bool {
     })
 }
 
-/// Classifies a URL, or `None` when it is not a YouTube page we handle.
+/// Classifies a URL, or `None` when it is not a video website page we handle.
 ///
 /// A `watch?v=ID&list=PL..` URL is a **video**: `-m` wants the video, and
 /// that is what `telluride.py` did (`noplaylist`). Use `playlist?list=` for

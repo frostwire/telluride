@@ -247,16 +247,16 @@ pub struct Info {
     /// Playlists to expand only if a plain file is found dead. Never serialized.
     #[serde(skip)]
     pub deferred_playlists: Vec<DeferredPlaylist>,
-    /// Site-specific id (YouTube's 11 characters, ...).
+    /// Site-specific id (for example a video id of 11 characters).
     pub id: String,
     /// Title.
     pub title: String,
     /// Default container extension of the best format (never `m3u8`/`mpd`).
     pub ext: String,
-    /// Extractor name as shown to the user (`youtube`, `generic`, ...).
+    /// Extractor name as shown to the user (`generic`, ...).
     pub extractor: String,
-    /// Same, as yt-dlp's `extractor_key` (`Youtube`, `Generic`, ...), which the core checks
-    /// to exempt YouTube from [`probe`](crate::probe).
+    /// Same, as yt-dlp's `extractor_key` (`Generic`, ...), which the core checks
+    /// to exempt one video website from [`probe`](crate::probe).
     pub extractor_key: String,
     /// Canonical page URL.
     pub webpage_url: String,

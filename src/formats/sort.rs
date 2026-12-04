@@ -14,7 +14,7 @@
 //! vcodec, channels, acodec, size, br, asr, proto, ext, hasaud, source, id
 //! ```
 //!
-//! Extractors may put their own fields in front (YouTube sends
+//! Extractors may put their own fields in front (one video website sends
 //! `quality, res, fps, hdr:12, source, vcodec, channels, acodec, lang, proto`);
 //! [`SortSpec::parse`] understands yt-dlp's `[+]field[:limit|~limit]` syntax
 //! for them. Only what [`Format`] (and the optional [`FormatExtra`]) can

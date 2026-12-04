@@ -1,7 +1,7 @@
-//! Scraping YouTube's HTML pages: the embedded `ytcfg`, the initial player response and the
+//! Scraping the video website's HTML pages: the embedded `ytcfg`, the initial player response and the
 //! initial data blob that every watch or channel page carries.
 //!
-//! YouTube embeds JSON in script tags as `ytcfg.set({...});`, `var ytInitialPlayerResponse =
+//! The video website embeds JSON in script tags as `ytcfg.set({...});`, `var ytInitialPlayerResponse =
 //! {...};` and `var ytInitialData = {...};`, each followed by arbitrary script. The values are
 //! read with a streaming deserializer that stops at the end of the first JSON value
 //! ([`json_at`]), so no brace counting is needed and malformed pages simply yield `None`.
@@ -33,7 +33,7 @@ use std::sync::OnceLock;
 /// `PREF` pins English and UTC so the text we parse is stable (as yt-dlp does).
 pub const COOKIES: &str = "SOCS=CAI; PREF=f6=40000000&hl=en&tz=UTC";
 
-/// A GET for a YouTube web page with the headers that keep it parseable (browser User-Agent,
+/// A GET for a video website web page with the headers that keep it parseable (browser User-Agent,
 /// English, and the [`COOKIES`]).
 ///
 /// # Examples
@@ -100,7 +100,7 @@ pub struct WatchPage {
     pub player_url: Option<String>,
     /// `VISITOR_DATA`, sent as `X-Goog-Visitor-Id`.
     pub visitor_data: Option<String>,
-    /// The player's signature timestamp (`STS`), at most 5 digits (YouTube
+    /// The player's signature timestamp (`STS`), at most 5 digits (the video website
     /// rejects longer ones with "the page needs to be reloaded").
     pub sts: Option<u64>,
     /// The page mentions "made for kids", which `visionos` cannot play.
@@ -111,8 +111,8 @@ pub struct WatchPage {
 /// pulls out the player URL, visitor data and signature timestamp. Missing pieces stay `None`;
 /// this never fails.
 ///
-/// The `sts` is cut to five digits because YouTube rejects longer ones with "the page needs to
-/// be reloaded". The player URL is accepted only if it is a YouTube URL
+/// The `sts` is cut to five digits because the video website rejects longer ones with "the page needs to
+/// be reloaded". The player URL is accepted only if it is a video website URL
 /// ([`absolute_youtube_url`]).
 pub fn parse_watch_page(html: &str) -> WatchPage {
     static CFG: OnceLock<Regex> = OnceLock::new();
@@ -167,8 +167,8 @@ fn merge_ytcfg(html: &str, marker: &Regex) -> Value {
     Value::Object(merged)
 }
 
-/// `/s/player/..` -> `https://www.youtube.com/s/player/..`; absolute YouTube
-/// URLs pass; anything else is refused (the player must come from YouTube, as its text is later
+/// `/s/player/..` -> `https://www.youtube.com/s/player/..`; absolute the video website
+/// URLs pass; anything else is refused (the player must come from the video website, as its text is later
 /// run in the solver).
 ///
 /// # Examples

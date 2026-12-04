@@ -1,4 +1,4 @@
-//! Vimeo videos, through the public player configuration.
+//! The video website videos, through the public player configuration.
 //!
 //! Ported from yt-dlp's `vimeo.py` (`_parse_config` and the player-config path of `VimeoIE`);
 //! see `docs/PORTED.tsv`.
@@ -68,7 +68,7 @@ use crate::scrape::{
 use crate::url::Url;
 use serde_json::Value;
 
-/// The extractor for Vimeo video and player URLs.
+/// The extractor for the video website video and player URLs.
 pub struct Vimeo;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -77,7 +77,7 @@ pub static EXTRACTOR: Vimeo = Vimeo;
 /// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "Vimeo";
 
-/// Returns `(video id, unlisted hash)` for a Vimeo video URL, per yt-dlp's `_VALID_URL` (the
+/// Returns `(video id, unlisted hash)` for a video website video URL, per yt-dlp's `_VALID_URL` (the
 /// `user...` and `moogaloop` branches excepted), or `None` for any other URL, including events,
 /// on-demand pages, review links and channel/album/showcase listings.
 ///

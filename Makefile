@@ -28,7 +28,7 @@ FUZZ_HOST = $(shell rustc +nightly -vV | sed -n 's/host: //p')
 build: ## Release binary: target/release/telluride (TARGET=<rust target> to cross-build)
 	$(CARGO) build --release $(if $(TARGET),--target $(TARGET)) $(CARGO_FLAGS)
 
-build-nojs: ## Release binary without the JavaScript engine (smaller, no YouTube)
+build-nojs: ## Release binary without the JavaScript engine (smaller, no challenge solver)
 	$(CARGO) build --release --no-default-features $(CARGO_FLAGS)
 
 check: ## Type-check without building

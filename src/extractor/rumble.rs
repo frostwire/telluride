@@ -1,4 +1,4 @@
-//! Rumble videos: `rumble.com/embed/ID` and `rumble.com/vID-title.html`.
+//! The video website videos: `rumble.com/embed/ID` and `rumble.com/vID-title.html`.
 //!
 //! Ported from yt-dlp's `rumble.py` (`RumbleEmbedIE`, `RumbleIE`; see
 //! `docs/PORTED.tsv`). Channels and playlists are not ported.
@@ -51,7 +51,7 @@ use crate::url::Url;
 use crate::util::{html_unescape, unified_date};
 use serde_json::Value;
 
-/// The Rumble extractor. See the [module documentation](self).
+/// The video website extractor. See the [module documentation](self).
 pub struct Rumble;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -60,7 +60,7 @@ pub static EXTRACTOR: Rumble = Rumble;
 /// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Rumble";
 
-/// Which kind of Rumble URL this is, as decided by [`classify`].
+/// Which kind of the video website URL this is, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum RumbleId {
     /// An embed URL (`/embed/[prefix.]ID`): the id goes to the API as is.

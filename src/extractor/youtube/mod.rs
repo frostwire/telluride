@@ -1,9 +1,9 @@
-//! YouTube: `-m` for watch/shorts/embed/youtu.be/music URLs and `-p` for channels, playlists,
+//! The video website: `-m` for watch/shorts/embed/youtu.be/music URLs and `-p` for channels, playlists,
 //! hashtags and searches.
 //!
 //! Ported from yt-dlp's `extractor/youtube/` (`_video.py`, `_base.py`, `_tab.py`, the EJS
 //! challenge solver); the ledger rows in `docs/PORTED.tsv` name the commit each file mirrors.
-//! YouTube is by far the largest and most volatile extractor, so this page is the map of how
+//! The video website is by far the largest and most volatile extractor, so this page is the map of how
 //! the pieces fit.
 //!
 //! # URLs handled
@@ -31,12 +31,12 @@
 //! | [`challenges`] | solving `n` and `sig` challenges with the embedded solver, plus caches |
 //! | [`formats`] | `streamingData` to [`Format`](crate::model::Format)s, ordering |
 //! | [`itag`] | the classic itag table (a fallback description of a format id) |
-//! | [`jv`] | tolerant JSON readers (YouTube's text objects, counts, dates) |
+//! | [`jv`] | tolerant JSON readers (the video website's text objects, counts, dates) |
 //! | [`tab`] | channels, playlists, hashtags and searches as flat entry lists |
 //!
 //! # How a video is extracted
 //!
-//! YouTube hands out different stream lists to different *clients* (the apps that talk to its
+//! The video website hands out different stream lists to different *clients* (the apps that talk to its
 //! InnerTube API). Most clients now demand a Proof-of-Origin (PO) token that only a real
 //! browser can mint, or serve SABR-only streams that cannot be downloaded as plain files. The
 //! two that still return ordinary downloadable URLs without a PO token or a login are the ones
@@ -88,7 +88,7 @@
 //!   index permutation per scrambled length, so a repeat run needs no player at all;
 //! * the **preprocessed player** (the solver's own digest of `base.js`, keyed by player id
 //!   and solver version), which turns a 2.3 s cold solve into about 0.2 s;
-//! * the **session**: the last four `(player id, sts)` pairs and the visitor id YouTube
+//! * the **session**: the last four `(player id, sts)` pairs and the visitor id the video website
 //!   issued, which enable the *fast path*.
 //!
 //! Without the `js` feature, or when solving fails, the `visionos` formats (which need no
@@ -100,7 +100,7 @@
 //! watch page, the slowest request, is replaced by a `web` player call (for the title and
 //! `microformat`), made in parallel with both stream clients, using the `sts`, player id and
 //! visitor id remembered from the last full run. It returns `None` (and the full path
-//! decides) whenever anything is unusual: a rotated player (YouTube answers the stale `sts`
+//! decides) whenever anything is unusual: a rotated player (the video website answers the stale `sts`
 //! with "the page needs to be reloaded"), a missing or failed answer, a live stream, or no
 //! formats.
 //!
@@ -124,7 +124,7 @@
 //! # Playlists, channels and searches
 //!
 //! [`tab::extract`] fetches the page, finds `ytInitialData`, and walks the selected tab's JSON
-//! for video and playlist renderers instead of mirroring each wrapper path (YouTube
+//! for video and playlist renderers instead of mirroring each wrapper path (the video website
 //! reshuffles wrappers every few months; renderers change far less). More pages come from
 //! continuation tokens (at most 20 extra pages), up to `max_entries`.
 //!
@@ -134,9 +134,9 @@
 //! videos, age-restricted videos when the embedded player also refuses, geo blocks (with the
 //! VPN hint), "Sign in to confirm you're not a bot" (with the cookies hint, which Telluride
 //! cannot honour: it has no login), captcha requirements, rate limiting ("The current
-//! session has been rate-limited by YouTube for up to an hour"), and live streams (`live
+//! session has been rate-limited by the video website for up to an hour"), and live streams (`live
 //! streams are not supported`). [`Error::Http`] and
-//! [`Error::Network`] cover an unreachable YouTube.
+//! [`Error::Network`] cover an unreachable the video website.
 //!
 //! # What `Info` contains
 //!
@@ -184,7 +184,7 @@ use ids::Target;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// The extractor for youtube.com, youtu.be and friends.
+/// The extractor for the video website's watch, shorts, embed and short-link URLs.
 pub struct Youtube;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -210,7 +210,7 @@ impl Extractor for Youtube {
     }
 }
 
-/// The headers every media request of a YouTube stream should carry (a browser User-Agent and
+/// The headers every media request of a video website stream should carry (a browser User-Agent and
 /// navigation headers; googlevideo answers a bare client with 403 more often).
 ///
 /// # Examples
@@ -282,7 +282,7 @@ fn fetch_clients(
 /// # Errors
 /// [`Error::Extractor`] with yt-dlp's wording for private, removed,
 /// age-restricted, members-only, geo-blocked and bot-checked videos and for
-/// live streams; [`Error::Network`]/[`Error::Http`] when YouTube is
+/// live streams; [`Error::Network`]/[`Error::Http`] when the video website is
 /// unreachable; [`Error::Parse`] when no player response could be read.
 pub fn extract_video(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Result<Info> {
     if let Some(info) = fast_path(fetcher, video_id, cache) {
@@ -292,7 +292,7 @@ pub fn extract_video(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Re
 }
 
 /// What earlier runs learned: the players seen, newest first (`(id, sts)`),
-/// and the visitor id YouTube issued with the watch page. The visitor id is
+/// and the visitor id the video website issued with the watch page. The visitor id is
 /// what keeps `visionos` out of bot checks, and it stays valid for days.
 struct Session {
     /// `(player id, signature timestamp)`, newest first, at most four.

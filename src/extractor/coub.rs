@@ -1,4 +1,4 @@
-//! Coub (`coub.com`) looped clips.
+//! The clip website (`coub.com`) looped clips.
 //!
 //! Ported from yt-dlp's `coub.py` (`CoubIE`; see `docs/PORTED.tsv`). The
 //! `coub:` URL scheme is not supported.
@@ -13,7 +13,7 @@
 //! # How extraction works
 //!
 //! One request to the public API, `https://coub.com/api/v2/coubs/ID.json`.
-//! A Coub is a muted looping video plus a separate audio track, so the
+//! A clip website is a muted looping video plus a separate audio track, so the
 //! formats are not merged: `file_versions.html5.video.{low,med,high,higher}`
 //! become video-only formats (`html5-video-QUALITY`),
 //! `file_versions.html5.audio.*` audio-only ones (`html5-audio-QUALITY`),
@@ -28,7 +28,7 @@
 //! # Failures
 //!
 //! A non-JSON answer is [`Error::Http`] with the status (404 for removed
-//! coubs); a JSON `error` field becomes `coub said: ...`; a record without a
+//! clips); a JSON `error` field becomes `coub said: ...`; a record without a
 //! title is `Unable to extract title`.
 
 use super::{Context, Extractor};
@@ -42,7 +42,7 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// The Coub extractor. See the [module documentation](self).
+/// The clip website extractor. See the [module documentation](self).
 pub struct Coub;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -53,7 +53,7 @@ const KEY: &str = "Coub";
 /// The html5 quality ladder the API offers, worst to best.
 const QUALITIES: [&str; 4] = ["low", "med", "high", "higher"];
 
-/// The coub id, as yt-dlp's `_VALID_URL` captures it; `None` for other URLs.
+/// The clip id, as yt-dlp's `_VALID_URL` captures it; `None` for other URLs.
 ///
 /// # Examples
 ///

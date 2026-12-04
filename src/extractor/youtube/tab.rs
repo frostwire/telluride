@@ -3,7 +3,7 @@
 //! Ported from yt-dlp's `_tab.py` / `_search.py`, but instead of mirroring every renderer path,
 //! entries are found by walking the selected tab's JSON for the renderers that describe a
 //! video or playlist (`videoRenderer`, `playlistVideoRenderer`, `lockupViewModel`,
-//! `shortsLockupViewModel`, ...). YouTube reshuffles the wrappers around them every few
+//! `shortsLockupViewModel`, ...). The video website reshuffles the wrappers around them every few
 //! months; the renderers themselves change far less.
 //!
 //! # Flow
@@ -117,7 +117,7 @@ pub fn requested_tab(url: &str) -> Option<String> {
 /// Flat listing for a non-video target.
 ///
 /// # Errors
-/// [`Error::Extractor`] for pages YouTube reports as missing/private,
+/// [`Error::Extractor`] for pages the video website reports as missing/private,
 /// [`Error::Parse`] when the page carries no recognizable data.
 pub fn extract(fetcher: &dyn Fetcher, target: &Target, max: usize) -> Result<Playlist> {
     match target {
@@ -160,7 +160,7 @@ fn extract_page(fetcher: &dyn Fetcher, url: &str, max: usize, extractor: &str) -
 /// playlist. Public so tests can feed recorded pages.
 ///
 /// # Errors
-/// [`Error::Extractor`] when YouTube shows an error alert; [`Error::Parse`] when
+/// [`Error::Extractor`] when the video website shows an error alert; [`Error::Parse`] when
 /// there are no entries and no recognizable structure.
 pub fn parse_listing(
     fetcher: &dyn Fetcher,
@@ -235,7 +235,7 @@ pub fn error_alert(data: &Value) -> Option<String> {
     })
 }
 
-/// The tab YouTube marks `selected` (the one whose content the page carries).
+/// The tab the video website marks `selected` (the one whose content the page carries).
 fn selected_tab(data: &Value) -> Option<Value> {
     data.pointer("/contents/twoColumnBrowseResultsRenderer/tabs")?
         .as_array()?
@@ -590,7 +590,7 @@ fn fetch_continuation(
     continuation_items(&data)
 }
 
-/// The items of a continuation response, wherever YouTube put them.
+/// The items of a continuation response, wherever the video website put them.
 fn continuation_items(data: &Value) -> Option<Value> {
     let mut items = Vec::new();
     for key in ["onResponseReceivedActions", "onResponseReceivedCommands"] {

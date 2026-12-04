@@ -1,4 +1,4 @@
-//! Medal.tv clips (`medal.tv/games/GAME/clips/ID`).
+//! Gaming clip website clips (`medal.tv/games/GAME/clips/ID`).
 //!
 //! Ported from yt-dlp's `medaltv.py` (`MedalTVIE`; see `docs/PORTED.tsv`).
 //!
@@ -43,7 +43,7 @@ use crate::scrape::{
 use crate::url::Url;
 use serde_json::Value;
 
-/// The Medal.tv extractor. See the [module documentation](self).
+/// The clip website extractor. See the [module documentation](self).
 pub struct Medal;
 
 /// The instance `build.rs` registers into the extractor registry.

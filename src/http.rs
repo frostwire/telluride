@@ -150,7 +150,7 @@ impl Request {
     }
 
     /// A `GET` of a web page with yt-dlp's standard headers ([`std_headers`]), as yt-dlp sends on
-    /// every request. Some sites (Threads, Instagram) only put a post's data in
+    /// every request. Some social media websites only put a post's data in
     /// the page for a request that carries them.
     ///
     /// # Examples

@@ -10,7 +10,7 @@
 //! What it shows:
 //!
 //! 1. [`telluride::app::extract_playlist`], the function behind `telluride -p URL`;
-//! 2. that a bare YouTube channel URL is pointed at its Videos tab for you
+//! 2. that a bare channel URL of a video website is pointed at its Videos tab for you
 //!    ([`telluride::normalize::normalize_youtube_channel_url`]);
 //! 3. the *wire form* of the answer: `--json` prints the same JSON `telluride -p` prints.
 //!

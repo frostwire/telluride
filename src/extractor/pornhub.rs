@@ -1,4 +1,4 @@
-//! PornHub videos, listings and playlists: `pornhub.com`, `.net`, `.org`,
+//! Adult video website videos, listings and playlists: `pornhub.com`, `.net`, `.org`,
 //! the `pornhubpremium` twins, the onion mirror and Thumbzilla.
 //!
 //! Ported from yt-dlp's `pornhub.py` (`PornHubIE`, `PornHubUserIE`,
@@ -19,7 +19,7 @@
 //!   and `.../videos/upload` are kept) and any other path (categories,
 //!   `/video?o=mv`, ...): [`Kind::Listing`].
 //!
-//! Anything on a PornHub host that is not a video, embed or playlist is thus a
+//! Anything on an adult video website host that is not a video, embed or playlist is thus a
 //! listing: `suitable` is deliberately broad on those hosts.
 //!
 //! # How extraction works
@@ -56,7 +56,7 @@
 //! `viewkey` and a `title` inside the main `container` (the drop-down menu
 //! before it is skipped) until a page is empty, the page has no
 //! `page_next`/`rel=next`/`moreDataBtn`, an explicit `?page=` was given, or
-//! `Context::max_entries` is reached. A 404 on a pornstar's `/videos` falls back to
+//! `Context::max_entries` is reached. A 404 on a performer's `/videos` falls back to
 //! the main page. **Playlist.** The page's `playlistId`, `itemsCount` and
 //! `token` drive `/playlist/viewChunked` (36 videos on the first page, 40 per
 //! chunk).
@@ -92,7 +92,7 @@ use crate::util::{cookie_header, html_unescape, unified_date};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
-/// The PornHub extractor. See the [module documentation](self).
+/// The adult video website extractor. See the [module documentation](self).
 pub struct Pornhub;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -108,7 +108,7 @@ fn base_cookies(platform: &str) -> String {
     )
 }
 
-/// What a PornHub URL asks for, as decided by [`classify`].
+/// What an adult video website URL asks for, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Kind {
     /// One video: the mirror host (`pornhub.com`, ...) and the view key.
@@ -164,8 +164,8 @@ fn is_view_key(s: &str) -> bool {
 }
 
 /// Applies yt-dlp's five `_VALID_URL`s, most specific first. `None` only for
-/// hosts that are not PornHub (or Thumbzilla), malformed view keys and the
-/// empty path; every other path on a PornHub host is a listing.
+/// hosts that are not that website (or its sibling), malformed view keys and the
+/// empty path; every other path on an adult video website host is a listing.
 ///
 /// # Examples
 ///

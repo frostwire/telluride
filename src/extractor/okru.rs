@@ -1,4 +1,4 @@
-//! OK.ru (Odnoklassniki) videos: `ok.ru/video/ID`, `ok.ru/videoembed/ID`,
+//! Social media website videos: `ok.ru/video/ID`, `ok.ru/videoembed/ID`,
 //! `ok.ru/live/ID` and the `odnoklassniki.ru` twin.
 //!
 //! Ported from yt-dlp's `odnoklassniki.py` (`OdnoklassnikiIE`; see
@@ -19,7 +19,7 @@
 //! 2. The player is configured by a `data-options` JSON attribute
 //!    ([`player_options`]; HTML-unescaped). An external player (`isExternalPlayer`)
 //!    or a `USER_YOUTUBE` provider is handed back to the registry through
-//!    `scrape::delegate`, which is how YouTube-backed posts resolve.
+//!    `scrape::delegate`, which is how posts that embed another video website's player resolve.
 //! 3. The metadata is `flashvars.metadata`, or POSTed from
 //!    `flashvars.metadataUrl` with the page location.
 //! 4. Formats: the DASH/WebM/HLS manifests the metadata names are expanded in
@@ -57,7 +57,7 @@ use crate::url::{percent_decode, Url};
 use crate::util::{html_unescape, unified_date};
 use serde_json::Value;
 
-/// The OK.ru extractor. See the [module documentation](self).
+/// The social media website extractor. See the [module documentation](self).
 pub struct OkRu;
 
 /// The instance `build.rs` registers into the extractor registry.

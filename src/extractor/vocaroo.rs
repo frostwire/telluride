@@ -1,4 +1,4 @@
-//! Vocaroo voice recordings: `vocaroo.com/ID`, `voca.ro/ID` and
+//! The audio website voice recordings: `vocaroo.com/ID`, `voca.ro/ID` and
 //! `vocaroo.com/embed/ID`.
 //!
 //! Ported from yt-dlp's `vocaroo.py` (`VocarooIE`; see `docs/PORTED.tsv`).
@@ -38,7 +38,7 @@ use crate::model::{Extracted, NO_CODEC};
 use crate::scrape::{date_from_timestamp, finish, format_from_url, new_info};
 use crate::url::Url;
 
-/// The Vocaroo extractor. See the [module documentation](self).
+/// The audio website extractor. See the [module documentation](self).
 pub struct Vocaroo;
 
 /// The instance `build.rs` registers into the extractor registry.

@@ -137,8 +137,8 @@ impl Url {
     /// # Examples
     ///
     /// ```
-    /// let u = telluride::url::Url::parse("https://www.vimeo.com/1").unwrap();
-    /// assert_eq!(u.bare_host(), "vimeo.com");
+    /// let u = telluride::url::Url::parse("https://www.example.com/1").unwrap();
+    /// assert_eq!(u.bare_host(), "example.com");
     /// ```
     pub fn bare_host(&self) -> &str {
         self.host.strip_prefix("www.").unwrap_or(&self.host)
@@ -154,9 +154,9 @@ impl Url {
     /// ```
     /// use telluride::url::Url;
     ///
-    /// let m = Url::parse("https://m.youtube.com/watch?v=1").unwrap();
-    /// assert!(m.host_is("youtube.com"));
-    /// assert!(!Url::parse("https://notyoutube.com/").unwrap().host_is("youtube.com"));
+    /// let m = Url::parse("https://m.example.com/watch?v=1").unwrap();
+    /// assert!(m.host_is("example.com"));
+    /// assert!(!Url::parse("https://notexample.com/").unwrap().host_is("example.com"));
     /// ```
     pub fn host_is(&self, domain: &str) -> bool {
         self.host == domain

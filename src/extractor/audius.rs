@@ -1,4 +1,4 @@
-//! Audius tracks, playlists/albums and artist profiles on `audius.co`.
+//! The music website tracks, playlists/albums and artist profiles on `audius.co`.
 //!
 //! Ported from yt-dlp's `audius.py` (`AudiusIE`, `AudiusPlaylistIE`,
 //! `AudiusProfileIE`; see `docs/PORTED.tsv`). The `audius:ID` pseudo-URL is
@@ -19,7 +19,7 @@
 //!
 //! # How extraction works
 //!
-//! Audius is decentralised, so every request starts with
+//! The music website is decentralised, so every request starts with
 //! `GET https://api.audius.co/`, which lists API hosts. yt-dlp picks one at
 //! random; we try the first three in order, moving on only when a host itself is down
 //! (no connection or a 5xx). Then, against that host's `/v1`:
@@ -58,7 +58,7 @@ use crate::scrape::{finish, format_from_url, get_json, json_get, new_info, str_a
 use crate::url::{percent_decode, percent_encode, Url};
 use serde_json::Value;
 
-/// The Audius extractor. See the [module documentation](self).
+/// The music website extractor. See the [module documentation](self).
 pub struct Audius;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -67,7 +67,7 @@ pub static EXTRACTOR: Audius = Audius;
 /// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Audius";
 
-/// What an Audius URL names, as decided by [`classify`].
+/// What a music website URL names, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// A track page, `audius.co/USER/TRACK`; carries the full page URL.
@@ -114,7 +114,7 @@ pub fn classify(url: &Url) -> Option<Target> {
     crate::re!(r"^[^/]+/?$").is_match(path).then(|| Target::Profile(path.trim_end_matches('/').to_string()))
 }
 
-/// yt-dlp's `_prepare_url`: Chrome turns Audius' backslashes into slashes,
+/// yt-dlp's `_prepare_url`: Chrome turns the music website's backslashes into slashes,
 /// which the API cannot resolve, so slashes inside the title (the part of the
 /// URL after the user, or after `album/`/`playlist/`) become `%5C`. Both
 /// arguments are percent-decoded first; a title without a slash returns the
@@ -155,7 +155,7 @@ fn title_of(url: &str) -> String {
 
 /// The API hosts from the network directory, in the order it lists them (at most
 /// [`MAX_HOSTS`]). yt-dlp picks one at random; we try them in order so one dead host does not
-/// break every Audius link.
+/// break every the music website link.
 fn api_bases(fetcher: &dyn Fetcher) -> Result<Vec<String>> {
     let hosts = get_json(fetcher, &Request::get("https://api.audius.co/"))?;
     let bases: Vec<String> = json_get(&hosts, &["data"])

@@ -1,4 +1,4 @@
-//! Streamable videos: `streamable.com/ID`, `/e/ID` and `/s/ID/...`.
+//! The video website videos: `streamable.com/ID`, `/e/ID` and `/s/ID/...`.
 //!
 //! Ported from yt-dlp's `streamable.py` (`StreamableIE`; see
 //! `docs/PORTED.tsv`).
@@ -19,7 +19,7 @@
 //!
 //! # What you get
 //!
-//! Title (the Reddit title when the clip came from Reddit), description,
+//! Title (the video website title when the clip came from the video website), description,
 //! thumbnail, `uploader`, `upload_date` (from `date_added`), `duration`,
 //! `view_count`, and `webpage_url` `https://streamable.com/ID`.
 //!
@@ -39,7 +39,7 @@ use crate::scrape::{
 };
 use crate::url::Url;
 
-/// The Streamable extractor. See the [module documentation](self).
+/// The video website extractor. See the [module documentation](self).
 pub struct Streamable;
 
 /// The instance `build.rs` registers into the extractor registry.

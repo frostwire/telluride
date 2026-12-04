@@ -16,8 +16,8 @@
 //!
 //! # Feature tour
 //!
-//! - **About sixty sites**: YouTube, SoundCloud, Instagram, X, Facebook, Reddit, Vimeo, Twitch,
-//!   Bandcamp, Mixcloud, Bluesky, PeerTube and many more, each one an [`extractor`] module
+//! - **About sixty sites**: video websites, music and audio websites, social media websites that
+//!   happen to contain media, and adult video websites, each one an [`extractor`] module
 //!   ported from yt-dlp. `docs/SITES.md` lists them.
 //! - **A generic fallback**: any page with `og:video`, `<video>`/`<source>`, JSON-LD
 //!   `contentUrl` or a KVS player ([`kvs`]) yields formats, and a direct media link is
@@ -32,7 +32,7 @@
 //!   HLS and DASH included), merges with ffmpeg when present and prints yt-dlp-shaped
 //!   progress lines.
 //! - **An embedded JavaScript engine** (the `js` feature, module `js`): QuickJS runs yt-dlp's
-//!   YouTube challenge solver, sandboxed, with a memory limit and a deadline.
+//!   player challenge solver, sandboxed, with a memory limit and a deadline.
 //! - **Fully offline testing**: every byte of network traffic goes through one trait,
 //!   [`http::Fetcher`], so extractors are exercised against recorded fixtures.
 //! - **No panics on input**: network bytes are untrusted, so every failure is an [`Error`].
@@ -46,7 +46,7 @@
 //! use telluride::{api, http::UreqFetcher};
 //!
 //! let fetcher = UreqFetcher::new(false);
-//! match api::query_video_json(&fetcher, "https://www.youtube.com/watch?v=aqz-KE-bpKQ") {
+//! match api::query_video_json(&fetcher, "https://video.example.com/watch?v=ID") {
 //!     Some(json) => println!("{json}"),
 //!     None => eprintln!("nothing found"),
 //! }
@@ -61,7 +61,7 @@
 //! # fn main() -> telluride::Result<()> {
 //! let fetcher = UreqFetcher::new(false);
 //! let ctx = Context { fetcher: &fetcher, max_entries: MAX_PLAYLIST_ENTRIES };
-//! let info = app::extract_video(&ctx, "https://vimeo.com/76979871")?;
+//! let info = app::extract_video(&ctx, "https://video.example.com/watch?v=ID")?;
 //! println!("{} has {} formats", info.title, info.formats.len());
 //! # Ok(())
 //! # }
@@ -169,7 +169,7 @@
 //! | [`formats`] | Format sorting, codec strings, HLS (`m3u8`) and DASH (`mpd`) manifest parsers |
 //! | [`html`] | Tolerant HTML scraping: meta tags, media tags, JSON-LD |
 //! | [`http`] | The [`http::Fetcher`] abstraction, request/response types and the `ureq` implementation |
-//! | `js` | QuickJS solver for YouTube's challenges (needs the `js` feature) |
+//! | `js` | QuickJS solver for video website player challenges (needs the `js` feature) |
 //! | [`kvs`] | The "Kernel Video Sharing" player that many tube sites run |
 //! | [`model`] | [`model::Info`], [`model::Format`], [`model::Playlist`]: the data FrostWire reads as JSON |
 //! | [`normalize`] | URL normalisation applied before extraction |
@@ -182,7 +182,7 @@
 //!
 //! | Feature | Default | Effect |
 //! |---------|---------|--------|
-//! | `js` | yes | Compiles the `js` module and its QuickJS dependency (`rquickjs`). It runs yt-dlp's YouTube challenge solver. Without it the library still builds and works for every other site; YouTube formats that need a solved challenge are unavailable and [`api::warm_up`] returns `None`. |
+//! | `js` | yes | Compiles the `js` module and its QuickJS dependency (`rquickjs`). It runs yt-dlp's player challenge solver. Without it the library still builds and works for every other site; the formats that need a solved challenge are unavailable and [`api::warm_up`] returns `None`. |
 //!
 //! ```toml
 //! # Everything except the JavaScript engine (smaller, no C compiler needed for QuickJS):

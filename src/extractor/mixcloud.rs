@@ -1,4 +1,4 @@
-//! Mixcloud cloudcasts (`mixcloud.com/USER/SLUG`).
+//! The music website cloudcasts (`mixcloud.com/USER/SLUG`).
 //!
 //! Ported from yt-dlp's `mixcloud.py` (`MixcloudIE` only; see
 //! `docs/PORTED.tsv`). Playlists, user pages, stream pages and comments are
@@ -51,7 +51,7 @@ use crate::url::{percent_decode, percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// The Mixcloud extractor. See the [module documentation](self).
+/// The music website extractor. See the [module documentation](self).
 pub struct Mixcloud;
 
 /// The instance `build.rs` registers into the extractor registry.

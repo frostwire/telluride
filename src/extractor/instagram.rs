@@ -1,8 +1,8 @@
-//! Instagram posts and reels, read from the post page's embedded JSON.
+//! The social media website posts and reels, read from the post page's embedded JSON.
 //!
 //! Ported from yt-dlp's `instagram.py` (`InstagramIE`); see `docs/PORTED.tsv`. The media-object
 //! helpers ([`media_formats`], [`media_thumbnail`], [`page_blobs`], [`find_video_media`]) are
-//! shared with [`threads`](super::threads), which is Meta's sibling site with the same page shape.
+//! shared with [`threads`](super::threads), which is a sibling site from the same company with the same page shape.
 //!
 //! # URLs handled
 //!
@@ -20,7 +20,7 @@
 //!
 //! 1. GET `https://www.instagram.com/p/CODE` with the standard browser headers
 //!    ([`Request::page`](crate::http::Request::page)); a bare `Accept: */*` request gets
-//!    Instagram's empty app shell.
+//!    the social media website's empty app shell.
 //! 2. [`product_from_page`] finds the `xig_polaris_media.if_not_gated_logged_out` object in the
 //!    page's `data-sjs` blobs.
 //! 3. [`extract_product`] turns it into an [`Info`](crate::model::Info): [`media_formats`] lists
@@ -31,7 +31,7 @@
 //!
 //! # Limits and failure modes
 //!
-//! It works for public posts and reels, for as long as Instagram serves the data to
+//! It works for public posts and reels, for as long as the social media website serves the data to
 //! anonymous browsers. Otherwise:
 //!
 //! * redirected to the login page: `The webpage request was redirected to the login page. You
@@ -44,7 +44,7 @@
 //!
 //! # What `Info` contains
 //!
-//! `id` (the shortcode derived from the numeric media id), `title` (Instagram's title, else
+//! `id` (the shortcode derived from the numeric media id), `title` (the social media website's title, else
 //! `Video by USER`), `description` (caption), `uploader` (full name), `duration`, `view_count`,
 //! `upload_date`, `thumbnail`, formats, and a `Referer` of `https://www.instagram.com/` the CDN
 //! expects. The page walk is capped at two million JSON nodes (`MAX_SEARCH_NODES`).
@@ -83,7 +83,7 @@ use crate::url::Url;
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// The extractor for Instagram post and reel URLs.
+/// The extractor for the social media website post and reel URLs.
 pub struct Instagram;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -93,7 +93,7 @@ pub static EXTRACTOR: Instagram = Instagram;
 const KEY: &str = "Instagram";
 /// The `extractor` name reported in the output.
 const NAME: &str = "instagram";
-/// Instagram's shortcode alphabet (URL-safe base 64), digit values 0 to 63.
+/// The social media website's shortcode alphabet (URL-safe base 64), digit values 0 to 63.
 const ENCODING_CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 /// The most JSON nodes visited while looking for the media object.
 const MAX_SEARCH_NODES: usize = 2_000_000;
@@ -141,7 +141,7 @@ pub fn shortcode(url: &Url) -> Option<String> {
     None
 }
 
-/// yt-dlp's `_pk_to_id`: the numeric media id as an Instagram shortcode (base 64 over
+/// yt-dlp's `_pk_to_id`: the numeric media id as a social media website shortcode (base 64 over
 /// `ENCODING_CHARS`). The extractor reports this as the video `id`, so it matches what
 /// the URL's code spells.
 ///
@@ -177,7 +177,7 @@ fn pk_of(media: &Value) -> Option<u64> {
     }
 }
 
-/// Instagram's own "log in" redirect (`/accounts/login...`, or the home page).
+/// The social media website's own "log in" redirect (`/accounts/login...`, or the home page).
 fn is_login_redirect(final_url: &str) -> bool {
     let Ok(u) = Url::parse(final_url) else {
         return false;
@@ -193,7 +193,7 @@ fn is_login_redirect(final_url: &str) -> bool {
 
 /// The first `if_not_gated_logged_out` object under an `xig_polaris_media` key
 /// anywhere in `root` (yt-dlp walks a fixed `__bbox` path; searching is the
-/// same lookup without hard-coding Instagram's nesting). Iterative and bounded by
+/// same lookup without hard-coding the social media website's nesting). Iterative and bounded by
 /// [`MAX_SEARCH_NODES`] so a hostile page cannot exhaust the stack or the clock.
 fn find_product(root: &Value) -> Option<&Value> {
     let mut stack = vec![root];
@@ -240,7 +240,7 @@ pub fn product_from_page(page: &str) -> Option<Value> {
 }
 
 /// The first object (document order) holding a non-empty `video_versions`
-/// list, anywhere in `root`: Instagram's post objects and Threads' ones share
+/// list, anywhere in `root`: the social media website's post objects and the social media website's ones share
 /// this shape, so the lookup does not depend on where each page nests them.
 pub fn find_video_media(root: &Value) -> Option<&Value> {
     let mut stack = vec![root];

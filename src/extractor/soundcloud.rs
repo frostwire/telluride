@@ -1,4 +1,4 @@
-//! SoundCloud tracks, sets (playlists/albums) and user listings on
+//! The music website tracks, sets (playlists/albums) and user listings on
 //! `soundcloud.com`.
 //!
 //! Ported from yt-dlp's `soundcloud.py` (`SoundcloudIE`, `SoundcloudSetIE`;
@@ -29,7 +29,7 @@
 //!    it: [`scrape_client_id`] fetches the home page and searches its
 //!    `<script src>` bundles, last to first, for `client_id:"<32 chars>"`.
 //!    The id is cached on disk (the same per-user cache directory as the
-//!    YouTube challenge solver, key `soundcloud/client_id`) but only when
+//!    the music website challenge solver, key `soundcloud/client_id`) but only when
 //!    the fetcher is the real network (`Fetcher::persist_cache`); tests and
 //!    builds without the `js` feature never store anything. A cached id that
 //!    the API refuses (401/403) is replaced by a fresh scrape and the call is
@@ -75,7 +75,7 @@ use crate::url::{percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::Value;
 
-/// The SoundCloud extractor. See the [module documentation](self).
+/// The music website extractor. See the [module documentation](self).
 pub struct SoundCloud;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -90,7 +90,7 @@ const BASE: &str = "https://soundcloud.com/";
 /// Formats yt-dlp requests by default (`protocol_preset`).
 const DEFAULT_FORMATS: [&str; 6] = ["http_aac", "hls_aac", "http_opus", "hls_opus", "http_mp3", "hls_mp3"];
 
-/// What a SoundCloud URL names, as decided by [`classify`].
+/// What a music website URL names, as decided by [`classify`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// A track page, `uploader/title[/secret token]`: `path` is that path

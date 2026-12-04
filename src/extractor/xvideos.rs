@@ -1,4 +1,4 @@
-//! XVideos videos (`xvideos.com`, `xvideos2.com`, `xvideos.es`), embed frames
+//! The adult video website videos (`xvideos.com`, `xvideos2.com`, `xvideos.es`), embed frames
 //! and `#quickies` links.
 //!
 //! Ported from yt-dlp's `xvideos.py` (`XVideosIE`, `XVideosQuickiesIE`; see
@@ -55,7 +55,7 @@ use crate::scrape::{
 use crate::url::{percent_decode, Url};
 use crate::util::{html_unescape, parse_duration};
 
-/// The XVideos extractor. See the [module documentation](self).
+/// The adult video website extractor. See the [module documentation](self).
 ///
 /// # Examples
 ///
@@ -80,7 +80,7 @@ pub static EXTRACTOR: XVideos = XVideos;
 /// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "XVideos";
 
-/// What an XVideos URL names.
+/// What an adult video website URL names.
 enum Target {
     /// A video page (or embed): the video id.
     Video(String),

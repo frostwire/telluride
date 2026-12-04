@@ -1,9 +1,9 @@
-//! Tube8 videos (`tube8.com`).
+//! Adult video website videos (`tube8.com`).
 //!
 //! This is not a port: yt-dlp marks its `tube8.py` as broken
 //! (`_WORKING = False`) because it still reads the site's old flashvars (see
 //! `docs/PORTED.tsv`). The site itself works: a video page is built on the
-//! same engine as YouPorn's, so this extractor is written against a fresh
+//! same engine as its sibling adult video website's, so this extractor is written against a fresh
 //! page and mirrors [`youporn`](super::youporn).
 //!
 //! # URLs handled
@@ -49,7 +49,7 @@ use crate::scrape::{
 use crate::url::Url;
 use serde_json::Value;
 
-/// The Tube8 extractor. See the [module documentation](self).
+/// The adult video website extractor. See the [module documentation](self).
 pub struct Tube8;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -58,7 +58,7 @@ pub static EXTRACTOR: Tube8 = Tube8;
 /// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "Tube8";
 
-/// The numeric video id of a Tube8 watch URL (`/CATEGORY/SLUG/ID/` or
+/// The numeric video id of an adult video website watch URL (`/CATEGORY/SLUG/ID/` or
 /// `/porn-video/ID/`); `None` for other hosts, single-segment paths and
 /// non-numeric last segments.
 ///

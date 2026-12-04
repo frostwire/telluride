@@ -1,4 +1,4 @@
-//! Simplecast podcast episodes: `api.simplecast.com/episodes/UUID` and
+//! The podcast website podcast episodes: `api.simplecast.com/episodes/UUID` and
 //! `player.simplecast.com/UUID`.
 //!
 //! Ported from yt-dlp's `simplecast.py` (`SimplecastIE`; see
@@ -41,7 +41,7 @@ use crate::scrape::{clean_podcast_url, finish, format_from_url, get_json, new_in
 use crate::url::Url;
 use crate::util::unified_date;
 
-/// The Simplecast extractor. See the [module documentation](self).
+/// The podcast website extractor. See the [module documentation](self).
 pub struct Simplecast;
 
 /// The instance `build.rs` registers into the extractor registry.

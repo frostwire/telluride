@@ -1,4 +1,4 @@
-//! xHamster videos (`xhamster.com` and its mirrors) and `xembed.php` embeds.
+//! The adult video website videos (`xhamster.com` and its mirrors) and `xembed.php` embeds.
 //!
 //! Ported from yt-dlp's `xhamster.py` (`XHamsterIE`, `XHamsterEmbedIE`; see
 //! `docs/PORTED.tsv`). Not ported: the pre-`initials` page layout (no mirror
@@ -59,7 +59,7 @@ use crate::scrape::{
 };
 use crate::url::Url;
 
-/// The xHamster extractor. See the [module documentation](self).
+/// The adult video website extractor. See the [module documentation](self).
 pub struct XHamster;
 
 /// The instance `build.rs` registers into the extractor registry.
@@ -70,13 +70,13 @@ const KEY: &str = "XHamster";
 /// A ciphertext: twelve or more hex digits.
 const HEX: &str = r"[0-9a-fA-F]{12,}";
 
-/// What an xHamster URL names.
+/// What an adult video website URL names.
 enum Target {
     Video(String),
     Embed(String),
 }
 
-/// Whether `host` is xHamster or one of its known mirrors.
+/// Whether `host` is the adult video website or one of its known mirrors.
 fn host_ok(host: &str) -> bool {
     crate::re!(
         r"^(?:[^/?#]+\.)?(?:xhamster\.(?:com|one|desi)|xhms\.pro|xhamster\d+\.(?:com|desi)|xhday\.com|xhvid\.com)$"

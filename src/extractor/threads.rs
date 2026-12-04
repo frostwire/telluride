@@ -1,10 +1,10 @@
-//! Threads posts that carry a video.
+//! The social media website posts that carry a video.
 //!
-//! yt-dlp has no Threads extractor (checked at its commit `da452a5`), so this one is ours. It is
-//! built on the same footing as [`instagram`](super::instagram): Threads is Meta's, serves the
+//! yt-dlp has no the social media website extractor (checked at its commit `da452a5`), so this one is ours. It is
+//! built on the same footing as [`instagram`](super::instagram): the site is from the same company, serves the
 //! same kind of page, and its post objects carry the same `video_versions` list, so the
 //! format and thumbnail helpers are shared. The ledger row in `docs/PORTED.tsv` records the
-//! Instagram commit the shared logic follows.
+//! The social media website commit the shared logic follows.
 //!
 //! # URLs handled
 //!
@@ -13,7 +13,7 @@
 //!
 //! # How it extracts
 //!
-//! **No GraphQL call is needed.** Threads puts the post's data in the page itself (`data-sjs`
+//! **No GraphQL call is needed.** the social media website puts the post's data in the page itself (`data-sjs`
 //! JSON blobs) when the request carries yt-dlp's standard browser headers (`Accept:
 //! text/html...`, `Accept-Language`, `Sec-Fetch-Mode`, see
 //! [`Request::page`](crate::http::Request::page)); a bare `Accept: */*` request gets the same
@@ -64,7 +64,7 @@ use crate::scrape::{date_from_timestamp, finish, new_info, str_at, truncate_stri
 use crate::url::Url;
 use serde_json::Value;
 
-/// The extractor for Threads post URLs (`/@USER/post/CODE` and `/t/CODE`).
+/// The extractor for the social media website post URLs (`/@USER/post/CODE` and `/t/CODE`).
 pub struct Threads;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -75,7 +75,7 @@ const KEY: &str = "Threads";
 /// The `extractor` name reported in the output.
 const NAME: &str = "threads";
 
-/// The post code of a Threads post URL; `None` for any other URL.
+/// The post code of a social media website post URL; `None` for any other URL.
 ///
 /// # Examples
 ///
@@ -169,7 +169,7 @@ fn own_video(post: &Value) -> Option<Value> {
     Some(merged)
 }
 
-/// Threads' logged-out answer: the login page.
+/// The social media website's logged-out answer: the login page.
 fn is_login_shell(page: &str) -> bool {
     page.contains("og:title\" content=\"Threads &#x2022; Log in")
         || page.contains("og:title\" content=\"Threads • Log in")

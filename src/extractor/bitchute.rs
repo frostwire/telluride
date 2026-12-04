@@ -1,4 +1,4 @@
-//! BitChute videos (`bitchute.com`).
+//! The video website videos (`bitchute.com`).
 //!
 //! Ported from yt-dlp's `bitchute.py` (single videos only; channel and
 //! playlist pages are not ported; see `docs/PORTED.tsv`).
@@ -11,7 +11,7 @@
 //!
 //! # How extraction works
 //!
-//! BitChute's beta JSON API (`https://api.bitchute.com/api/beta/`, POST with
+//! The video website's beta JSON API (`https://api.bitchute.com/api/beta/`, POST with
 //! `{"video_id": ID}`):
 //!
 //! 1. `video/media` returns `media_url`. A `.m3u8` URL (live) is expanded as
@@ -49,7 +49,7 @@ use crate::url::Url;
 use crate::util::{parse_duration, unified_date};
 use serde_json::{json, Value};
 
-/// The BitChute extractor. See the [module documentation](self).
+/// The video website extractor. See the [module documentation](self).
 pub struct BitChute;
 
 /// The instance `build.rs` registers into the extractor registry.

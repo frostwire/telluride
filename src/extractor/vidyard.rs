@@ -1,4 +1,4 @@
-//! Vidyard players: `play.vidyard.com/ID`, `share.vidyard.com/watch/ID`,
+//! The video website players: `play.vidyard.com/ID`, `share.vidyard.com/watch/ID`,
 //! `embed.vidyard.com/share/ID` and `*.hubs.vidyard.com/watch/ID`.
 //!
 //! Ported from yt-dlp's `vidyard.py` (`VidyardIE`; see `docs/PORTED.tsv`).
@@ -47,7 +47,7 @@ use crate::scrape::{
 use crate::url::Url;
 use serde_json::Value;
 
-/// The Vidyard extractor. See the [module documentation](self).
+/// The video website extractor. See the [module documentation](self).
 pub struct Vidyard;
 
 /// The instance `build.rs` registers into the extractor registry.

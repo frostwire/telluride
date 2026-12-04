@@ -1,4 +1,4 @@
-//! Twitch clips, through Twitch's GraphQL endpoint.
+//! The video website clips, through the video website's GraphQL endpoint.
 //!
 //! Ported from yt-dlp's `twitch.py` (`TwitchClipsIE`); see `docs/PORTED.tsv`. VODs live in
 //! [`twitch_vod`](super::twitch_vod), which shares this module's [`CLIENT_ID`] and [`GQL`].
@@ -14,7 +14,7 @@
 //! # How it extracts
 //!
 //! One POST to `https://gql.twitch.tv/gql` of the persisted query `ShareClipRenderStatus`
-//! (identified by its SHA-256, not sent as text) with Twitch's public web client id. The answer
+//! (identified by its SHA-256, not sent as text) with the video website's public web client id. The answer
 //! lists the clip's renditions (`videoQualities`) and a playback access token. Each rendition
 //! URL gets the token's `sig` and `token` appended as query parameters; without them the CDN
 //! answers 403. Portrait renditions (`portrait-<quality>`) rank below the normal ones, as in
@@ -23,7 +23,7 @@
 //! # Failure modes
 //!
 //! A deleted or unpublished clip returns no clip object: `[TwitchClips] This clip is no longer
-//! available`. If Twitch rotates the persisted-query hash the answer lacks the clip as well;
+//! available`. If the video website rotates the persisted-query hash the answer lacks the clip as well;
 //! that needs a sync with yt-dlp.
 //!
 //! # What `Info` contains
@@ -57,7 +57,7 @@ use crate::url::{percent_encode, Url};
 use crate::util::unified_date;
 use serde_json::{json, Value};
 
-/// The extractor for Twitch clip URLs.
+/// The extractor for the video website clip URLs.
 pub struct TwitchClips;
 
 /// Registered automatically by `build.rs`; see the [`extractor`](super) module docs.
@@ -65,12 +65,12 @@ pub static EXTRACTOR: TwitchClips = TwitchClips;
 
 /// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "TwitchClips";
-/// Twitch's public web client id, sent as `Client-ID` on every GraphQL call (shared with
+/// The video website's public web client id, sent as `Client-ID` on every GraphQL call (shared with
 /// [`twitch_vod`](super::twitch_vod)).
 pub const CLIENT_ID: &str = "ue6666qo983tsx6so1t0vnawi233wa";
-/// SHA-256 of the persisted `ShareClipRenderStatus` query; Twitch rotates it occasionally.
+/// SHA-256 of the persisted `ShareClipRenderStatus` query; the video website rotates it occasionally.
 const SHARE_CLIP_HASH: &str = "2db6a3b20eabf510bd3cf465ae2408834b59eb6b8af89ca73ab1486cacecfb63";
-/// Twitch's GraphQL endpoint (shared with [`twitch_vod`](super::twitch_vod)).
+/// The video website's GraphQL endpoint (shared with [`twitch_vod`](super::twitch_vod)).
 pub const GQL: &str = "https://gql.twitch.tv/gql";
 
 /// The clip slug of a clip URL, per yt-dlp's `_VALID_URL`; `None` for any other URL.

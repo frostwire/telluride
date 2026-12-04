@@ -1,4 +1,4 @@
-//! VidLii videos: `vidlii.com/watch?v=ID` and `vidlii.com/embed?v=ID`.
+//! Video website videos: `vidlii.com/watch?v=ID` and `vidlii.com/embed?v=ID`.
 //!
 //! Ported from yt-dlp's `vidlii.py` (`VidLiiIE`; see `docs/PORTED.tsv`).
 //!
@@ -39,7 +39,7 @@ use crate::scrape::{finish, format_from_url, new_info, text_date, url_or_none};
 use crate::url::Url;
 use crate::util::{clean_text, html_unescape, str_to_int};
 
-/// The VidLii extractor. See the [module documentation](self).
+/// The video website extractor. See the [module documentation](self).
 pub struct VidLii;
 
 /// The instance `build.rs` registers into the extractor registry.

@@ -1,18 +1,18 @@
-//! Imgur videos and animated images.
+//! The image and video website videos and animated images.
 //!
 //! Ported from yt-dlp's `imgur.py` (single posts only); see `docs/PORTED.tsv`.
 //!
 //! # URLs handled
 //!
 //! `https://imgur.com/ID`, `https://imgur.com/some-title-ID`, `https://i.imgur.com/ID.gifv` (and
-//! `.mp4`, `.gif`). Galleries, albums, tags, topics and subreddit views
+//! `.mp4`, `.gif`). Galleries, albums, tags, topics and community views
 //! (`/a/`, `/gallery/`, `/t/`, `/topic/`, `/r/`) are not handled.
 //!
 //! # How it extracts
 //!
 //! Formats come from three places, as in yt-dlp:
 //!
-//! 1. the post API (`api.imgur.com/post/v1/media/ID`, with Imgur's public web client id): the
+//! 1. the post API (`api.imgur.com/post/v1/media/ID`, with the image and video website's public web client id): the
 //!    media entry's file, plus the title, description, uploader, dates and view count;
 //! 2. the `.gifv` player page (`i.imgur.com/ID.gifv`): its `<source>` list, and the original
 //!    GIF from the `videoItem` script (listed as a `gif` format with `vcodec` `gif`); when the
@@ -30,7 +30,7 @@
 //!
 //! # What `Info` contains
 //!
-//! `id`, `title`, `description` (Imgur's boilerplate description is dropped), `duration`,
+//! `id`, `title`, `description` (the image and video website's boilerplate description is dropped), `duration`,
 //! `upload_date`, `uploader`, `thumbnail`, `view_count`, and an `Accept: */*` header the media
 //! host wants.
 //!
@@ -71,12 +71,12 @@ pub static EXTRACTOR: Imgur = Imgur;
 
 /// yt-dlp extractor key, also used in error messages.
 const KEY: &str = "Imgur";
-/// The public client id Imgur's own web app sends to its post API (the same one yt-dlp uses).
+/// The public client id the image and video website's own web app sends to its post API (the same one yt-dlp uses).
 const CLIENT_ID: &str = "546c25a59c58ad7";
-/// Imgur's boilerplate `og:description`, which says nothing about the post and is dropped.
+/// The image and video website's boilerplate `og:description`, which says nothing about the post and is dropped.
 const DEFAULT_DESCRIPTION: &str = "Discover the magic of the internet at Imgur";
 
-/// The post id of an Imgur URL, as yt-dlp's `_VALID_URL` captures it (the negative lookahead for
+/// The post id of an image and video website URL, as yt-dlp's `_VALID_URL` captures it (the negative lookahead for
 /// `a/`, `gallery/`, `t/`, `topic/`, `r/` is spelled out); `None` for other URLs.
 ///
 /// # Examples

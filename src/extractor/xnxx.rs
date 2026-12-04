@@ -1,4 +1,4 @@
-//! XNXX videos (`xnxx.com`, `xnxx3.com`).
+//! The adult video website videos (`xnxx.com`, `xnxx3.com`).
 //!
 //! Ported from yt-dlp's `xnxx.py` (`XNXXIE`; see `docs/PORTED.tsv`). The site
 //! runs the same player as [`xvideos`](super::xvideos), so the page is parsed
@@ -42,7 +42,7 @@ use crate::scrape::{
 use crate::url::Url;
 use crate::util::str_to_int;
 
-/// The XNXX extractor. See the [module documentation](self).
+/// The adult video website extractor. See the [module documentation](self).
 ///
 /// # Examples
 ///

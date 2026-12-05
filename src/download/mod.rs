@@ -1,10 +1,11 @@
 //! Downloading: `telluride <URL>` and `telluride -a <URL>`.
 //!
 //! The default mode mirrors yt-dlp's `bestvideo*+bestaudio/best` (video and
-//! audio streams merged by the system ffmpeg, else the best muxed file); `-a`
-//! mirrors `bestaudio/best` plus `FFmpegExtractAudio` to mp3/192. Everything
-//! printed follows yt-dlp's wording because FrostWire's `TellurideParser`
-//! reads it (see [`progress`]).
+//! audio streams merged by [`crate::container`], pure Rust, else the best muxed
+//! file); `-a` mirrors `bestaudio/best` plus `FFmpegExtractAudio` to mp3/192,
+//! which needs the system ffmpeg (it is a real encode). Everything printed
+//! follows yt-dlp's wording because FrostWire's `TellurideParser` reads it
+//! (see [`progress`]).
 //!
 //! # Pipeline
 //!
@@ -21,8 +22,9 @@
 //!                          AES-128 decrypt, skip 404/410 fragments)
 //!     │
 //!     ▼
-//!   Merge : ffmpeg::merge (video + audio -> <name>.<ext>, halves deleted)
-//!   Audio : ffmpeg::extract_mp3     Hls : FixupM3u8 (MPEG-TS -> MP4 remux)
+//!   Merge : container::merge (video + audio -> <name>.<ext>, halves deleted;
+//!           ffmpeg::merge only for pairs the pure-Rust code refuses)
+//!   Audio : ffmpeg::extract_mp3 (needs ffmpeg)     Hls : FixupM3u8 (MPEG-TS -> MP4 remux)
 //! ```
 //!
 //! Output file names come from [`filename`]; every line printed while this
@@ -34,7 +36,9 @@
 //! - [`transfer`]: one HTTP file, resumable, with retries and throttling.
 //! - [`hls`] and [`dash`]: turn a manifest format into fragment jobs.
 //! - [`fragments`]: download fragment jobs into one file.
-//! - [`ffmpeg`]: locate and drive the system ffmpeg.
+//! - [`ffmpeg`]: locate and drive the system ffmpeg (mp3 extraction, and the
+//!   fallback for the rare merge the pure-Rust code refuses).
+//! - [`crate::container`]: MP4 and WebM/Matroska in pure Rust.
 //! - [`filename`]: yt-dlp-compatible output names.
 //! - [`progress`]: the `[download]` lines FrostWire parses.
 
@@ -47,6 +51,7 @@ pub mod progress;
 pub mod select;
 pub mod transfer;
 
+use crate::container;
 use crate::error::{Error, Result};
 use crate::extractor::Context;
 use crate::formats::m3u8::{parse_master, M3u8Options};
@@ -72,7 +77,9 @@ use transfer::{Job, TransferConfig};
 pub struct Config {
     /// Output directory; FrostWire sets the process cwd, so `.`.
     pub dir: PathBuf,
-    /// The ffmpeg binary, if one was found.
+    /// The ffmpeg binary, if one was found. Needed for `-a` (mp3), for HLS
+    /// fix-ups and as the fallback for merges the pure-Rust container code
+    /// refuses; ordinary merges never touch it.
     pub ffmpeg: Option<PathBuf>,
     /// HTTP transfer knobs.
     pub transfer: TransferConfig,
@@ -108,9 +115,9 @@ impl Config {
 /// `[download] Destination:` and progress lines to `out`.
 ///
 /// `audio_only` selects `-a` behaviour: best audio, converted to mp3 at 192
-/// kbit/s. Otherwise the best video and best audio are fetched separately and
-/// merged by ffmpeg (or the best muxed file is saved when there is no
-/// ffmpeg or no separate streams). The saved file is named
+/// kbit/s (needs ffmpeg). Otherwise the best video and best audio are fetched
+/// separately and merged in pure Rust (or the best muxed file is saved when
+/// there are no separate streams, or nothing can join them). The saved file is named
 /// `<title>-[<id>].<ext>` (see [`filename::output_filename`]); an existing
 /// complete file is not downloaded again.
 ///
@@ -156,29 +163,36 @@ fn no_format() -> Error {
     Error::Download("Requested format is not available".to_string())
 }
 
-/// The default mode: warn when ffmpeg is missing, then either download one
-/// muxed file or a video and an audio stream and merge them.
+/// The default mode: either download one muxed file, or a video and an audio
+/// stream and merge them. A pair the pure-Rust merge refuses is merged by
+/// ffmpeg when there is one; without it the best muxed file is taken, with
+/// yt-dlp's warning.
 fn download_video(
     fetcher: &dyn Fetcher,
     info: &Info,
     cfg: &Config,
     rep: &mut Reporter<'_>,
 ) -> Result<()> {
-    if cfg.ffmpeg.is_none() {
+    let has_ffmpeg = cfg.ffmpeg.is_some();
+    let joinable =
+        |v: &Format, a: &Format, ext: &str| has_ffmpeg || select::native_merge_supported(v, a, ext);
+    let plan = select::choose_with(info, &joinable).ok_or_else(no_format)?;
+    if matches!(plan, Plan::Single(_))
+        && matches!(select::choose(info, true), Some(Plan::Merge { .. }))
+    {
         rep.line(
             "WARNING: ffmpeg not found. The downloaded format may not be the best available. \
              Installing ffmpeg is strongly recommended: https://github.com/yt-dlp/yt-dlp#dependencies",
         );
     }
-    match select::choose(info, cfg.ffmpeg.is_some()).ok_or_else(no_format)? {
+    match plan {
         Plan::Single(fmt) => {
             let name = filename::output_filename(&info.title, &info.id, saved_ext(&fmt));
             fetch_format(fetcher, info, &fmt, &cfg.path(&name), cfg, rep)?;
             Ok(())
         }
         Plan::Merge { video, audio, ext } => {
-            let ffmpeg = cfg.ffmpeg.as_deref().ok_or_else(ffmpeg::missing)?;
-            merge_formats(fetcher, info, (&*video, &*audio, &ext), ffmpeg, cfg, rep)
+            merge_formats(fetcher, info, (&*video, &*audio, &ext), cfg, rep)
         }
     }
 }
@@ -189,7 +203,6 @@ fn merge_formats(
     fetcher: &dyn Fetcher,
     info: &Info,
     (video, audio, ext): (&Format, &Format, &str),
-    ffmpeg: &Path,
     cfg: &Config,
     rep: &mut Reporter<'_>,
 ) -> Result<()> {
@@ -210,7 +223,7 @@ fn merge_formats(
         &final_name,
         &format!("temp.{ext}"),
     ));
-    let merged = ffmpeg::merge(ffmpeg, &parts[0], &parts[1], &temp);
+    let merged = join(&parts[0], &parts[1], &temp, ext, cfg.ffmpeg.as_deref());
     if let Err(e) = merged {
         let _ = std::fs::remove_file(&temp);
         return Err(e);
@@ -221,6 +234,29 @@ fn merge_formats(
         let _ = std::fs::remove_file(part);
     }
     Ok(())
+}
+
+/// Joins a video file and an audio file into `out` (a `ext` container) in pure
+/// Rust; when [`container::merge_files`] refuses the pair or fails, ffmpeg gets
+/// one try if it is installed. Without ffmpeg a refused pair reports
+/// [`ffmpeg::missing`] (installing ffmpeg would fix it) and any other failure
+/// reports its own text.
+fn join(video: &Path, audio: &Path, out: &Path, ext: &str, ffmpeg: Option<&Path>) -> Result<()> {
+    let native = match container::Target::from_ext(ext) {
+        Some(target) => container::merge_files(video, audio, out, target),
+        None => Err(container::MuxError::Unsupported(format!(
+            "the {ext} container"
+        ))),
+    };
+    let Err(e) = native else {
+        return Ok(());
+    };
+    let _ = std::fs::remove_file(out);
+    match (ffmpeg, e) {
+        (Some(ff), _) => ffmpeg::merge(ff, video, audio, out),
+        (None, container::MuxError::Unsupported(_)) => Err(ffmpeg::missing()),
+        (None, other) => Err(other.into()),
+    }
 }
 
 /// `-a` mode: best audio stream, then ffmpeg to mp3. The ffmpeg check comes

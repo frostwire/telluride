@@ -127,3 +127,15 @@ name = "youtube_player_json"
 path = "fuzz_targets/youtube_player_json.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "mkv_read"
+path = "fuzz_targets/mkv_read.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "mp4_read"
+path = "fuzz_targets/mp4_read.rs"
+test = false
+doc = false

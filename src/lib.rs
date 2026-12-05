@@ -223,6 +223,7 @@
 pub mod api;
 pub mod app;
 pub mod cli;
+pub mod container;
 pub mod download;
 pub mod error;
 pub mod extractor;

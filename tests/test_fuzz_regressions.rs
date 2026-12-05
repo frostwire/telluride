@@ -339,3 +339,116 @@ fn test_a_size_just_below_a_unit_boundary_stays_in_the_smaller_unit() {
         assert!(at.starts_with("1.00"), "{k}: {at}");
     }
 }
+
+/// Replays for the container layer (`src/container`): the same assertions as
+/// `fuzz/fuzz_targets/{mp4_read,mkv_read}.rs`.
+mod container_replay {
+    use super::inputs;
+    use std::io::Cursor;
+    use telluride::container::mkv_read;
+    use telluride::container::mkv_write::{codec_id, MkvWriter};
+    use telluride::container::mp4_read::read_tracks;
+    use telluride::container::mp4_write::{Mp4Writer, SampleMeta};
+    use telluride::container::{MAX_SAMPLE_SIZE, MAX_TIME};
+
+    /// Same assertions as `fuzz/fuzz_targets/mp4_read.rs`.
+    fn replay_mp4_read(data: &[u8]) {
+        let Ok(tracks) = read_tracks(&mut Cursor::new(data)) else {
+            return;
+        };
+        let mut total = 0u64;
+        for t in &tracks {
+            assert!(t.meta.timescale > 0 && !t.samples.is_empty());
+            for s in &t.samples {
+                assert!(s.size <= MAX_SAMPLE_SIZE);
+                assert!(s.offset + u64::from(s.size) <= data.len() as u64);
+                total += u64::from(s.size);
+            }
+        }
+        let count: usize = tracks.iter().map(|t| t.samples.len()).sum();
+        if total > 1 << 20 || count > 20_000 || tracks.is_empty() {
+            return;
+        }
+        let mut w = Mp4Writer::new(Cursor::new(Vec::new())).unwrap();
+        for t in &tracks {
+            let id = w.add_track(t.meta.clone()).unwrap();
+            for s in &t.samples {
+                let bytes = &data[s.offset as usize..s.offset as usize + s.size as usize];
+                let m = SampleMeta {
+                    dts: s.dts,
+                    cto: s.cto,
+                    dur: s.dur,
+                    sync: s.sync,
+                };
+                w.write_sample(id, m, bytes).unwrap();
+            }
+        }
+        let mut out = w.finish().unwrap();
+        let back = read_tracks(&mut out).unwrap();
+        assert_eq!(back.len(), tracks.len());
+        for (a, b) in tracks.iter().zip(&back) {
+            assert_eq!(a.samples.len(), b.samples.len());
+            for (x, y) in a.samples.iter().zip(&b.samples) {
+                assert_eq!((x.size, x.sync, x.dur), (y.size, y.sync, y.dur));
+            }
+        }
+    }
+
+    /// Same assertions as `fuzz/fuzz_targets/mkv_read.rs`.
+    fn replay_mkv_read(data: &[u8]) {
+        let Ok(tracks) = mkv_read::read_tracks(&mut Cursor::new(data)) else {
+            return;
+        };
+        let mut total = 0u64;
+        for t in &tracks {
+            assert!(t.meta.timescale > 0);
+            for s in &t.samples {
+                assert!(s.size <= MAX_SAMPLE_SIZE);
+                assert!(s.offset + u64::from(s.size) <= data.len() as u64);
+                assert!(s.dts.abs() <= 2 * MAX_TIME);
+                total += u64::from(s.size);
+            }
+        }
+        let count: usize = tracks.iter().map(|t| t.samples.len()).sum();
+        let metas: Vec<_> = tracks.iter().map(|t| t.meta.clone()).collect();
+        if total > 1 << 20 || count > 20_000 || tracks.is_empty() {
+            return;
+        }
+        if metas.iter().any(|m| codec_id(m).is_err()) {
+            return;
+        }
+        let Ok(mut w) = MkvWriter::new(Cursor::new(Vec::new()), false, &metas) else {
+            return;
+        };
+        for (i, t) in tracks.iter().enumerate() {
+            for s in &t.samples {
+                let ms = s.dts * 1000 / i64::from(t.meta.timescale);
+                if ms >= 0 {
+                    let bytes = &data[s.offset as usize..s.offset as usize + s.size as usize];
+                    w.write_block(i, ms, 0, s.sync, bytes).unwrap();
+                }
+            }
+        }
+        let mut out = w.finish().unwrap();
+        mkv_read::read_tracks(&mut out).unwrap();
+    }
+
+    fn replay_all(target: &str, replay: fn(&[u8])) {
+        let all = inputs(target);
+        assert!(!all.is_empty(), "{target} has no inputs");
+        for (name, data) in all {
+            replay(&data);
+            eprintln!("replayed {target}/{name}");
+        }
+    }
+
+    #[test]
+    fn test_mp4_read_regressions() {
+        replay_all("mp4_read", replay_mp4_read);
+    }
+
+    #[test]
+    fn test_mkv_read_regressions() {
+        replay_all("mkv_read", replay_mkv_read);
+    }
+}

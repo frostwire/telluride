@@ -3,9 +3,10 @@
 //! are skipped (not failed) when none is installed.
 
 mod common;
-use common::MockFetcher;
+use common::{fixture_bytes, MockFetcher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use telluride::container::{demux, Family, TrackKind};
 use telluride::download::ffmpeg::{find_ffmpeg, find_in, MISSING_MESSAGE};
 use telluride::download::transfer::TransferConfig;
 use telluride::download::{download_with, Config};
@@ -149,7 +150,8 @@ fn test_muxed_file_is_saved_under_the_yt_dlp_name() {
         b"MP4DATA"
     );
     assert_eq!(names(&dir), ["My_-_Movie-[vid42].mp4"]);
-    assert!(log.contains("WARNING: ffmpeg not found"));
+    // nothing here needs ffmpeg, so nothing warns about it
+    assert!(!log.contains("WARNING"), "{log}");
     assert!(log.contains("[download] Destination: "));
     assert!(!log.contains("ERROR:"));
 }
@@ -455,4 +457,179 @@ fn test_a_playlist_served_as_a_file_is_downloaded_as_hls() {
         .find(|e| e.file_name().to_string_lossy().ends_with(".mp4"))
         .expect("an .mp4 was written");
     assert_eq!(std::fs::read(file.path()).unwrap(), b"AAAABBBB");
+}
+
+// ---- merging without ffmpeg (pure Rust) --------------------------------------
+
+/// Tracks of a downloaded file as `(family, kinds)`.
+fn tracks_of(path: &Path) -> (Family, Vec<TrackKind>) {
+    let mut f = std::fs::File::open(path).unwrap();
+    let (family, tracks) = demux(&mut f).unwrap();
+    (family, tracks.iter().map(|t| t.meta.kind).collect())
+}
+
+fn merge_site(video: (&str, &str), audio: (&str, &str)) -> MockFetcher {
+    MockFetcher::new()
+        .route(
+            &format!("https://cdn.example.com/{}", video.0),
+            200,
+            "video/mp4",
+            fixture_bytes(&format!("container/{}", video.1)),
+        )
+        .route(
+            &format!("https://cdn.example.com/{}", audio.0),
+            200,
+            "audio/mp4",
+            fixture_bytes(&format!("container/{}", audio.1)),
+        )
+}
+
+/// Video and audio join into one mp4 with no ffmpeg anywhere: the halves are
+/// deleted, the log is yt-dlp's, and the result has both tracks.
+#[test]
+fn test_mp4_pair_is_merged_without_ffmpeg() {
+    let dir = scratch("pure-mp4");
+    let i = info(vec![
+        fmt("137", "mp4", "avc1.64001f", "none"),
+        fmt("140", "m4a", "none", "mp4a.40.2"),
+    ]);
+    let f = merge_site(("137.mp4", "v_h264.mp4"), ("140.m4a", "a_aac.m4a"));
+    let (r, log) = run(&f, &i, false, &config(&dir, None));
+    r.unwrap();
+    assert_eq!(names(&dir), ["My_-_Movie-[vid42].mp4"], "{log}");
+    assert!(log.contains("[Merger] Merging formats into \"My_-_Movie-[vid42].mp4\""));
+    assert!(!log.contains("WARNING") && !log.contains("ERROR"), "{log}");
+    let (family, kinds) = tracks_of(&dir.join("My_-_Movie-[vid42].mp4"));
+    assert_eq!(family, Family::Mp4);
+    assert_eq!(kinds, [TrackKind::Video, TrackKind::Audio]);
+}
+
+/// A WebM pair (what a big video website serves) joins into a .webm.
+#[test]
+fn test_webm_pair_is_merged_into_webm_without_ffmpeg() {
+    let dir = scratch("pure-webm");
+    let i = info(vec![
+        fmt("247", "webm", "vp9", "none"),
+        fmt("251", "webm", "none", "opus"),
+    ]);
+    let f = merge_site(("247.webm", "v_vp9.webm"), ("251.webm", "a_opus.webm"));
+    let (r, log) = run(&f, &i, false, &config(&dir, None));
+    r.unwrap();
+    assert_eq!(names(&dir), ["My_-_Movie-[vid42].webm"], "{log}");
+    let (family, kinds) = tracks_of(&dir.join("My_-_Movie-[vid42].webm"));
+    assert_eq!(family, Family::Matroska);
+    assert_eq!(kinds, [TrackKind::Video, TrackKind::Audio]);
+}
+
+/// AV1 in an mp4 plus Opus in a webm only fit WebM together, so that is what
+/// is written: a mixed-container merge.
+#[test]
+fn test_av1_mp4_and_opus_webm_merge_into_webm() {
+    let dir = scratch("pure-av1");
+    let i = info(vec![
+        fmt("399", "mp4", "av01.0.08M.08", "none"),
+        fmt("251", "webm", "none", "opus"),
+    ]);
+    let f = merge_site(("399.mp4", "v_av1.mp4"), ("251.webm", "a_opus.webm"));
+    let (r, _) = run(&f, &i, false, &config(&dir, None));
+    r.unwrap();
+    assert_eq!(names(&dir), ["My_-_Movie-[vid42].webm"]);
+}
+
+/// Formats that name a WebM video for an MP4 audio target are not joined in
+/// pure Rust; with no ffmpeg the best single file is saved and yt-dlp's
+/// warning says why.
+#[test]
+fn test_unjoinable_pair_without_ffmpeg_falls_back_to_the_best_single_file() {
+    let dir = scratch("pure-fallback");
+    let i = info(vec![
+        fmt("137", "webm", "avc1.64001f", "none"),
+        fmt("140", "m4a", "none", "mp4a.40.2"),
+        fmt("18", "mp4", "avc1", "mp4a"),
+    ]);
+    let f = MockFetcher::new().route(
+        "https://cdn.example.com/18.mp4",
+        200,
+        "video/mp4",
+        b"MUXED".to_vec(),
+    );
+    let (r, log) = run(&f, &i, false, &config(&dir, None));
+    r.unwrap();
+    assert_eq!(names(&dir), ["My_-_Movie-[vid42].mp4"]);
+    assert!(log.contains("WARNING: ffmpeg not found"), "{log}");
+}
+
+/// Corrupt halves are a postprocessing error with the real reason, the halves
+/// stay on disk and no temp file is left (no ffmpeg to fall back to).
+#[test]
+fn test_corrupt_halves_report_the_container_error() {
+    let dir = scratch("pure-corrupt");
+    let i = info(vec![
+        fmt("137", "mp4", "avc1", "none"),
+        fmt("140", "m4a", "none", "mp4a"),
+    ]);
+    let f = MockFetcher::new()
+        .route(
+            "https://cdn.example.com/137.mp4",
+            200,
+            "video/mp4",
+            b"not a video file".to_vec(),
+        )
+        .route(
+            "https://cdn.example.com/140.m4a",
+            200,
+            "audio/mp4",
+            b"not audio at all".to_vec(),
+        );
+    let (r, _) = run(&f, &i, false, &config(&dir, None));
+    let e = r.unwrap_err();
+    assert!(
+        matches!(&e, Error::Postprocessing(m) if m.contains("malformed media")),
+        "{e}"
+    );
+    assert_eq!(
+        names(&dir),
+        ["My_-_Movie-[vid42].f137.mp4", "My_-_Movie-[vid42].f140.m4a"]
+    );
+}
+
+/// The formats say mp4 but the video bytes are WebM: the sniffing merge
+/// refuses (Matroska cannot become MP4) and, with no ffmpeg, the user gets
+/// the standard "install ffmpeg" error that FrostWire recognises.
+#[test]
+fn test_refused_merge_without_ffmpeg_asks_for_ffmpeg() {
+    let dir = scratch("pure-refused");
+    let i = info(vec![
+        fmt("137", "mp4", "avc1", "none"),
+        fmt("140", "m4a", "none", "mp4a"),
+    ]);
+    let f = merge_site(("137.mp4", "v_vp9.webm"), ("140.m4a", "a_aac.m4a"));
+    let (r, _) = run(&f, &i, false, &config(&dir, None));
+    assert_eq!(
+        r.unwrap_err().to_string(),
+        format!("Postprocessing: {MISSING_MESSAGE}")
+    );
+    assert_eq!(
+        names(&dir),
+        ["My_-_Movie-[vid42].f137.mp4", "My_-_Movie-[vid42].f140.m4a"]
+    );
+}
+
+/// The same refused pair is merged by ffmpeg when one is installed.
+#[test]
+fn test_refused_merge_falls_back_to_ffmpeg_when_present() {
+    let ffmpeg = need_ffmpeg!();
+    let dir = scratch("pure-ffmpeg-fallback");
+    let i = info(vec![
+        fmt("137", "mp4", "avc1", "none"),
+        fmt("140", "m4a", "none", "mp4a"),
+    ]);
+    let f = merge_site(("137.mp4", "v_vp9.webm"), ("140.m4a", "a_aac.m4a"));
+    let (r, _) = run(&f, &i, false, &config(&dir, Some(ffmpeg.clone())));
+    r.unwrap();
+    let text = probe(&ffmpeg, &dir.join("My_-_Movie-[vid42].mp4"));
+    assert!(
+        text.contains("Video: vp9") && text.contains("Audio: aac"),
+        "{text}"
+    );
 }

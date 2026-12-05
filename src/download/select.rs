@@ -8,8 +8,8 @@
 //! ```text
 //!   Info.formats ─filter (protocol supported, URL present)─▶ sort worst..best
 //!        │
-//!        ├─ ffmpeg available and both exist: Plan::Merge{best video-only,
-//!        │                                              best audio-only}
+//!        ├─ both exist and the pair can be joined (pure Rust, or ffmpeg as a
+//!        │  fallback): Plan::Merge{best video-only, best audio-only}
 //!        └─ otherwise: Plan::Single(best muxed, else simply the best)
 //! ```
 //!
@@ -28,9 +28,9 @@
 //! audio.acodec = "mp4a.40.2".into();
 //! let info = Info { formats: vec![video, audio], ..Info::default() };
 //!
-//! // With ffmpeg the two halves are merged into an mp4...
+//! // The two halves are merged into an mp4...
 //! assert!(matches!(choose(&info, true), Some(Plan::Merge { ref ext, .. }) if ext == "mp4"));
-//! // ...without it the best single file is taken.
+//! // ...unless nothing can join them, then the best single file is taken.
 //! assert!(matches!(choose(&info, false), Some(Plan::Single(_))));
 //! ```
 
@@ -102,7 +102,7 @@ pub fn protocol_of(f: &Format) -> Protocol {
 pub enum Plan {
     /// One file (muxed, or the only stream there is).
     Single(Box<Format>),
-    /// A video-only and an audio-only stream, joined by ffmpeg.
+    /// A video-only and an audio-only stream, joined by [`crate::container`].
     Merge {
         /// The video stream.
         video: Box<Format>,
@@ -138,8 +138,8 @@ fn best_single(fs: &[Format]) -> Option<&Format> {
     last_where(fs, |f| f.has_video() && f.has_audio()).or_else(|| fs.last())
 }
 
-/// `bestvideo*+bestaudio/best`. `can_merge` is false when ffmpeg is missing,
-/// in which case yt-dlp too falls back to `best`.
+/// `bestvideo*+bestaudio/best`. `can_merge` is false when no tool can join
+/// the two streams, in which case yt-dlp too falls back to `best`.
 ///
 /// Returns `None` when no format has a supported protocol and a URL, which the
 /// caller reports as "Requested format is not available".
@@ -152,19 +152,87 @@ fn best_single(fs: &[Format]) -> Option<&Format> {
 /// assert!(choose(&Info::default(), true).is_none());
 /// ```
 pub fn choose(info: &Info, can_merge: bool) -> Option<Plan> {
+    choose_with(info, &|_, _, _| can_merge)
+}
+
+/// [`choose`] with a per-pair decision: `can_merge(video, audio, ext)` says
+/// whether this particular video-only and audio-only stream can be joined
+/// into a file of container `ext` (the downloader answers yes for every pair
+/// [`native_merge_supported`] accepts, and for every pair when ffmpeg is
+/// there to take over).
+///
+/// ```
+/// use telluride::download::select::{choose_with, Plan};
+/// use telluride::model::{Format, Info};
+/// let mut v = Format::new("v", "https://e.example/v.webm", "webm");
+/// v.vcodec = "vp9".into();
+/// v.acodec = "none".into();
+/// let mut a = Format::new("a", "https://e.example/a.webm", "webm");
+/// a.vcodec = "none".into();
+/// a.acodec = "opus".into();
+/// let info = Info { formats: vec![v, a], ..Info::default() };
+/// assert!(matches!(choose_with(&info, &|_, _, ext| ext == "webm"), Some(Plan::Merge { .. })));
+/// assert!(matches!(choose_with(&info, &|_, _, _| false), Some(Plan::Single(_))));
+/// ```
+pub fn choose_with(
+    info: &Info,
+    can_merge: &dyn Fn(&Format, &Format, &str) -> bool,
+) -> Option<Plan> {
     let fs = candidates(info);
-    if can_merge {
-        let video = last_where(&fs, |f| f.has_video() && !f.has_audio());
-        let audio = last_where(&fs, |f| f.has_audio() && !f.has_video());
-        if let (Some(v), Some(a)) = (video, audio) {
+    let video = last_where(&fs, |f| f.has_video() && !f.has_audio());
+    let audio = last_where(&fs, |f| f.has_audio() && !f.has_video());
+    if let (Some(v), Some(a)) = (video, audio) {
+        let ext = merge_ext(v, a);
+        if can_merge(v, a, &ext) {
             return Some(Plan::Merge {
-                ext: merge_ext(v, a),
+                ext,
                 video: Box::new(v.clone()),
                 audio: Box::new(a.clone()),
             });
         }
     }
     best_single(&fs).map(|f| Plan::Single(Box::new(f.clone())))
+}
+
+/// Codec families the pure-Rust merge can put in a WebM or Matroska file
+/// (the video ones, then the audio ones), by [`family`] of the codec string.
+const MKV_VIDEO: [&str; 7] = ["avc1", "h264", "hevc", "hvc1", "hev1", "av1", "vp9"];
+const MKV_AUDIO: [&str; 4] = ["mp4a", "aacl", "opus", "mp3"];
+
+/// True when [`crate::container::merge()`] can join `video` and `audio` into a
+/// `ext` file without ffmpeg, judged from the formats' extensions and codec
+/// strings (the files themselves are sniffed again when merging).
+///
+/// MP4 output takes MP4-family inputs; WebM and Matroska output takes
+/// MP4-family or WebM/Matroska inputs whose codecs map to Matroska. See
+/// [`crate::container::join`] for the reasons behind each refusal.
+///
+/// ```
+/// use telluride::download::select::native_merge_supported;
+/// use telluride::model::Format;
+/// let mut v = Format::new("v", "https://e.example/v.mp4", "mp4");
+/// v.vcodec = "avc1.64001f".into();
+/// let mut a = Format::new("a", "https://e.example/a.m4a", "m4a");
+/// a.acodec = "mp4a.40.2".into();
+/// assert!(native_merge_supported(&v, &a, "mp4"));
+/// a.ext = "webm".into();
+/// assert!(!native_merge_supported(&v, &a, "mp4")); // WebM into MP4 needs ffmpeg
+/// ```
+pub fn native_merge_supported(video: &Format, audio: &Format, ext: &str) -> bool {
+    let (v, a) = (video.ext.as_str(), audio.ext.as_str());
+    match ext {
+        "mp4" | "m4a" | "m4v" | "mov" => {
+            MP4_EXTS.contains(&v) && MP4_EXTS.contains(&a) && v != "mp3" && a != "mp3"
+        }
+        "webm" | "mkv" => {
+            let known = |e: &str| MP4_EXTS.contains(&e) || WEBM_EXTS.contains(&e) || e == "mkv";
+            known(v)
+                && known(a)
+                && MKV_VIDEO.contains(&family(&video.vcodec).as_str())
+                && MKV_AUDIO.contains(&family(&audio.acodec).as_str())
+        }
+        _ => false,
+    }
 }
 
 /// `bestaudio/best`: the best audio-only stream, else the best muxed format

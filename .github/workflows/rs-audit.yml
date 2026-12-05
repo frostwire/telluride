@@ -1,0 +1,36 @@
+name: telluride-rs audit
+
+# Dependency policy: RustSec advisories, licenses, banned and duplicate crates
+# and allowed sources, all from deny.toml. It also runs daily because an
+# advisory can land against a dependency that has not changed. Reproduce
+# locally with `make deny`.
+on:
+  push:
+    branches: [master]
+    paths: ['Cargo.toml', 'Cargo.lock', 'deny.toml', 'jni/Cargo.*', '.github/workflows/rs-audit.yml']
+  pull_request:
+    paths: ['Cargo.toml', 'Cargo.lock', 'deny.toml', 'jni/Cargo.*', '.github/workflows/rs-audit.yml']
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.20.2,cargo-audit
+      - run: make deny
+      # cargo-audit reads the whole lockfile, including entries cargo never
+      # builds, so it can report more than cargo-deny; it is a report here.
+      - name: cargo audit (report)
+        continue-on-error: true
+        run: cargo audit

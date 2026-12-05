@@ -1,0 +1,45 @@
+# cargo-deny policy for telluride-rs. Run locally with `make deny`; CI runs the
+# same command in .github/workflows/rs-audit.yml.
+
+[graph]
+# Check every platform and every feature: a dependency that only builds on
+# one target, or only behind `js`, still ships.
+all-features = true
+
+[advisories]
+# RustSec database, fetched at run time. A new advisory against a locked
+# dependency fails the job, which is the point of the daily schedule.
+version = 2
+yanked = "deny"
+unmaintained = "all"
+# Each ignore carries the advisory ID and the reason it cannot hurt us.
+ignore = []
+
+[licenses]
+version = 2
+# Adding a license is a decision for a human: copyleft needs a look at what
+# linking it implies.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+# Two versions of one crate bloat the binary and double the audit surface, but
+# most are forced by upstream pins: warn, so a new duplicate is visible.
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -3,7 +3,7 @@
 # Every build, test, release and CI job goes through these targets, so nobody (people, agents,
 # GitHub Actions) has to remember the long cargo lines. Nothing is committed unless `make clippy`
 # is clean, and `make gates` is what CI runs.
-.PHONY: help tasks build build-nojs check fmt fmt-check clippy lint test test-nojs tools-test coverage lcov \
+.PHONY: deny help tasks build build-nojs check fmt fmt-check clippy lint test test-nojs tools-test coverage lcov \
 	gates live doc install clean update outdated jni jni-test jni-android fuzz-build fuzz-list fuzz health \
 	drift release release-status release-preflight release-bump release-crates bench
 
@@ -73,6 +73,9 @@ coverage: ## Test coverage; fails under COVERAGE_FLOOR percent of lines (needs c
 
 lcov: ## Coverage as lcov.info
 	$(CARGO) llvm-cov --ignore-filename-regex '$(COVERAGE_IGNORE)' --lcov --output-path lcov.info
+
+deny: ## Check dependencies against deny.toml (advisories, licenses, bans, sources)
+	$(CARGO) deny --locked check
 
 gates: fmt-check lint test coverage ## Everything a commit must pass (what CI runs): fmt, clippy, tests, coverage floor
 

@@ -61,8 +61,8 @@ software fallback of `aes` is larger than the hardware path.
 
 ## src/container (no new crate)
 
-Merging a video file and an audio file and rewrapping HLS (MPEG-TS) as MP4 replaced two ffmpeg
-invocations with `src/container/`: an MP4 reader and writer, a WebM/Matroska reader and writer
+Merging a video file and an audio file, rewrapping HLS (MPEG-TS) as MP4 and copying audio out of a
+muxed file replaced the ffmpeg invocations (merge, remux and mp3 extraction) with `src/container/`: an MP4 reader and writer, a WebM/Matroska reader and writer
 and an MPEG-TS demuxer, written against `std` only. No crate was added, no `Cargo.lock` line
 changed and no native or C code was introduced (the Android library builds as before). The
 crates considered and rejected are listed under "Deliberately not used" above.

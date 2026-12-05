@@ -8,8 +8,8 @@
 //! ```text
 //!   Info.formats ─filter (protocol supported, URL present)─▶ sort worst..best
 //!        │
-//!        ├─ both exist and the pair can be joined (pure Rust, or ffmpeg as a
-//!        │  fallback): Plan::Merge{best video-only, best audio-only}
+//!        ├─ both exist and the pair can be joined in pure Rust:
+//!        │  Plan::Merge{best video-only, best audio-only}
 //!        └─ otherwise: Plan::Single(best muxed, else simply the best)
 //! ```
 //!
@@ -158,8 +158,7 @@ pub fn choose(info: &Info, can_merge: bool) -> Option<Plan> {
 /// [`choose`] with a per-pair decision: `can_merge(video, audio, ext)` says
 /// whether this particular video-only and audio-only stream can be joined
 /// into a file of container `ext` (the downloader answers yes for every pair
-/// [`native_merge_supported`] accepts, and for every pair when ffmpeg is
-/// there to take over).
+/// [`native_merge_supported`] accepts).
 ///
 /// ```
 /// use telluride::download::select::{choose_with, Plan};

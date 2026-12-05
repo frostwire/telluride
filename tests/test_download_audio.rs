@@ -23,7 +23,6 @@ fn scratch(name: &str) -> PathBuf {
 fn config(dir: &Path) -> Config {
     Config {
         dir: dir.to_path_buf(),
-        ffmpeg: None,
         transfer: TransferConfig {
             retries: 1,
             backoff: std::time::Duration::ZERO,
@@ -219,46 +218,6 @@ fn test_a_muxed_file_that_cannot_be_split_is_a_postprocessing_error() {
     let (r, _) = run(&f, &i, &config(&dir));
     assert!(matches!(r, Err(Error::Postprocessing(_))));
     assert_eq!(names(&dir), ["My_-_Song-[vid42].f18.mp4"]);
-}
-
-/// A fake ffmpeg that records every call: audio-only mode never starts it, even when it is
-/// offered and works.
-#[test]
-#[cfg(unix)]
-fn test_no_ffmpeg_is_started_even_when_one_is_available() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = scratch("fake-ffmpeg");
-    let marker = dir.join("ffmpeg-was-run");
-    let fake = dir.join("ffmpeg");
-    std::fs::write(
-        &fake,
-        format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let out = scratch("fake-ffmpeg-out");
-    let mut cfg = config(&out);
-    cfg.ffmpeg = Some(fake);
-    for (i, bytes) in [
-        (
-            info(vec![fmt("a", "mp3", "none", "mp3")]),
-            b"mp3 bytes".to_vec(),
-        ),
-        (
-            info(vec![fmt("18", "mp4", "avc1", "mp4a")]),
-            muxed("v_h264.mp4", "a_aac.m4a", Target::Mp4),
-        ),
-    ] {
-        let url = i.formats[0].url.clone();
-        let f = MockFetcher::new().route(&url, 200, "application/octet-stream", bytes);
-        let (r, log) = run(&f, &i, &cfg);
-        r.unwrap();
-        assert!(!log.contains("ERROR"), "{log}");
-        for n in names(&out) {
-            std::fs::remove_file(out.join(n)).unwrap();
-        }
-    }
-    assert!(!marker.exists(), "ffmpeg was started");
 }
 
 /// The extension names the content, so it is not always .mp3.

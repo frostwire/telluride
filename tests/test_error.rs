@@ -40,8 +40,8 @@ fn test_display_of_every_variant() {
             "unable to download video data: HTTP Error 403: Forbidden",
         ),
         (
-            Error::Postprocessing("ffmpeg failed".into()),
-            "Postprocessing: ffmpeg failed",
+            Error::Postprocessing("merge failed".into()),
+            "Postprocessing: merge failed",
         ),
         (
             Error::Js("out of memory".into()),

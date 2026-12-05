@@ -82,7 +82,8 @@ pub enum Error {
     /// A media transfer failed (HTTP refusal, retries exhausted, no usable
     /// format); the text is the whole message, as yt-dlp words it.
     Download(String),
-    /// ffmpeg is missing or failed while merging or converting.
+    /// Merging, rewrapping or copying audio out of a media file failed (the container code refused
+    /// the streams or the file is corrupt).
     Postprocessing(String),
     /// The embedded JavaScript engine failed (it only exists with the `js`
     /// feature, but the variant is always present so matches are portable).

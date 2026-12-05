@@ -11,6 +11,15 @@ use std::sync::Mutex;
 use telluride::error::{Error, Result};
 use telluride::http::{Fetcher, Method, Request, Response, Stream};
 
+/// The `ffmpeg` on `PATH`, if any. Only tests use it, to make real media (Telluride itself never
+/// looks for or starts ffmpeg).
+pub fn find_ffmpeg() -> Option<PathBuf> {
+    let name = format!("ffmpeg{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|d| d.join(&name))
+        .find(|p| p.is_file())
+}
+
 /// Reads `tests/fixtures/<rel>` as text.
 pub fn fixture(rel: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

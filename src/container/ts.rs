@@ -23,7 +23,7 @@
 //! Anything else in the stream makes [`remux`] return
 //! [`MuxError::Unsupported`] (HEVC, MPEG-2 video, MP3, AC-3, E-AC-3, LATM
 //! AAC, an AAC stream with an in-band channel layout), and the downloader then
-//! uses ffmpeg if it is installed. A PES packet is taken to hold one video
+//! keeps the file as downloaded, with a warning. A PES packet is taken to hold one video
 //! access unit, which is how every HLS packager writes them; audio gaps
 //! (an ad splice) are not stretched, the frames simply follow each other.
 //!

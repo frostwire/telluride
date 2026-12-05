@@ -40,7 +40,6 @@ fn info(url: &str) -> Info {
 fn run(info: &Info, dir: &Path) -> (Result<(), telluride::Error>, String) {
     let cfg = Config {
         dir: dir.to_path_buf(),
-        ffmpeg: None,
         transfer: TransferConfig {
             retries: 2,
             backoff: Duration::ZERO,

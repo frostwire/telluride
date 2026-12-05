@@ -2,12 +2,11 @@
 //! server, manifest errors, and a real ffmpeg-made DASH stream merged to mp4.
 
 mod common;
-use common::fixture;
 use common::loopback::{pattern, serve_dir, Reply, Server};
+use common::{find_ffmpeg, fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use telluride::download::ffmpeg::find_ffmpeg;
 use telluride::download::transfer::TransferConfig;
 use telluride::download::{download_with, Config};
 use telluride::extractor::Context;
@@ -23,10 +22,9 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn config(dir: &Path, ffmpeg: Option<PathBuf>) -> Config {
+fn config(dir: &Path) -> Config {
     Config {
         dir: dir.to_path_buf(),
-        ffmpeg,
         transfer: TransferConfig {
             retries: 1,
             backoff: Duration::ZERO,
@@ -103,7 +101,7 @@ fn test_template_mpd_representation_is_downloaded_in_fragment_order() {
         .flat_map(|f| seg_body(f.url.strip_prefix(&srv.base).unwrap()))
         .collect();
     let dir = scratch("template");
-    let (r, log) = run(&info_of(vec![video.format.clone()]), &config(&dir, None));
+    let (r, log) = run(&info_of(vec![video.format.clone()]), &config(&dir));
     r.unwrap();
     let out = dir.join("DASH_Test-[dash1].mp4");
     assert_eq!(std::fs::read(&out).unwrap(), expected);
@@ -132,7 +130,7 @@ fn test_format_id_prefix_may_differ_from_ours() {
         .clone();
     video.format_id = video.format_id.replace("dash-", "custom-");
     let dir = scratch("prefix");
-    run(&info_of(vec![video]), &config(&dir, None)).0.unwrap();
+    run(&info_of(vec![video]), &config(&dir)).0.unwrap();
     assert!(dir.join("DASH_Test-[dash1].mp4").exists());
 }
 
@@ -143,7 +141,7 @@ fn test_unknown_representation_live_and_missing_manifest_are_errors() {
     let mut ghost = parsed.formats[0].format.clone();
     ghost.format_id = "dash-nope".into();
     let dir = scratch("errors");
-    let msg = run(&info_of(vec![ghost]), &config(&dir, None))
+    let msg = run(&info_of(vec![ghost]), &config(&dir))
         .0
         .unwrap_err()
         .to_string();
@@ -153,7 +151,7 @@ fn test_unknown_representation_live_and_missing_manifest_are_errors() {
     let live_srv = Server::start(Box::new(move |_| Reply::ok(live.clone().into_bytes())));
     let mut f = parsed.formats[0].format.clone();
     f.url = live_srv.url("/live/manifest.mpd");
-    let msg = run(&info_of(vec![f.clone()]), &config(&dir, None))
+    let msg = run(&info_of(vec![f.clone()]), &config(&dir))
         .0
         .unwrap_err()
         .to_string();
@@ -161,7 +159,7 @@ fn test_unknown_representation_live_and_missing_manifest_are_errors() {
 
     let gone = Server::start(Box::new(|_| Reply::not_found()));
     f.url = gone.url("/x.mpd");
-    let msg = run(&info_of(vec![f]), &config(&dir, None))
+    let msg = run(&info_of(vec![f]), &config(&dir))
         .0
         .unwrap_err()
         .to_string();
@@ -187,13 +185,10 @@ fn test_drm_protected_manifest_is_refused() {
         return;
     };
     let dir = scratch("drm");
-    let msg = run(
-        &info_of(vec![protected.format.clone()]),
-        &config(&dir, None),
-    )
-    .0
-    .unwrap_err()
-    .to_string();
+    let msg = run(&info_of(vec![protected.format.clone()]), &config(&dir))
+        .0
+        .unwrap_err()
+        .to_string();
     assert!(msg.contains("DRM"), "{msg}");
 }
 
@@ -263,7 +258,7 @@ fn test_real_ffmpeg_dash_is_expanded_downloaded_and_merged() {
         ..Format::new("direct", srv.url("/manifest.mpd"), "mpd")
     }]);
     let dir = scratch("real-out");
-    let (r, log) = run(&info, &config(&dir, Some(ffmpeg.clone())));
+    let (r, log) = run(&info, &config(&dir));
     r.unwrap();
     assert!(log.contains("[Merger] Merging formats into"), "{log}");
     let out = dir.join("DASH_Test-[dash1].mp4");
@@ -312,7 +307,7 @@ fn test_garbage_manifests_and_fragmentless_representations_are_errors() {
         protocol: Some("http_dash_segments".into()),
         ..Format::new("dash-v", junk.url("/m.mpd"), "mp4")
     };
-    let msg = run(&info_of(vec![f]), &config(&dir, None))
+    let msg = run(&info_of(vec![f]), &config(&dir))
         .0
         .unwrap_err()
         .to_string();
@@ -333,7 +328,7 @@ fn test_garbage_manifests_and_fragmentless_representations_are_errors() {
     let mut fmt = parsed.formats[0].format.clone();
     fmt.url = srv.url("/s/m.mpd");
     fmt.protocol = Some("http_dash_segments".into());
-    let msg = run(&info_of(vec![fmt]), &config(&dir, None))
+    let msg = run(&info_of(vec![fmt]), &config(&dir))
         .0
         .unwrap_err()
         .to_string();

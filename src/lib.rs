@@ -29,7 +29,7 @@
 //! - **A central dead-link check**: [`probe`] asks each direct link for its first bytes, drops
 //!   the dead ones and unwraps links that really serve a playlist. No extractor has to do it.
 //! - **A downloader**: [`download`] picks the best video and audio, fetches them (chunked,
-//!   HLS and DASH included), merges them in pure Rust ([`container`], no ffmpeg; only mp3 extraction needs it) and prints yt-dlp-shaped
+//!   HLS and DASH included), merges them in pure Rust ([`container`]; Telluride needs no ffmpeg at all, audio is saved as it is) and prints yt-dlp-shaped
 //!   progress lines.
 //! - **An embedded JavaScript engine** (the `js` feature, module `js`): QuickJS runs yt-dlp's
 //!   player challenge solver, sandboxed, with a memory limit and a deadline.
@@ -163,7 +163,7 @@
 //! | [`api`] | In-process entry points for embedders (JNI): JSON in, JSON out, never panics |
 //! | [`app`] | The program: banner, mode dispatch, `extract_video`, `extract_playlist`, JSON and `ERROR:` output |
 //! | [`cli`] | Command line parsing (`-a`, `-m`, `-p`, `--help`) |
-//! | [`container`] | Pure-Rust MP4, WebM/Matroska and MPEG-TS: merge video + audio, remux HLS, no ffmpeg |
+//! | [`container`] | Pure-Rust MP4, WebM/Matroska and MPEG-TS: merge video + audio, remux HLS, copy audio out, no ffmpeg |
 //! | [`download`] | The downloader: format selection, HTTP/HLS/DASH transfer, video+audio merge, progress lines |
 //! | [`error`] | The one [`Error`] enum and the [`Result`] alias |
 //! | [`extractor`] | The [`extractor::Extractor`] trait, the registry and one module per site |

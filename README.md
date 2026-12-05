@@ -77,16 +77,20 @@ Versions follow Telluride's build numbers (`49.0.0` is build 49): the command li
 
 ```
 telluride URL            download the best video and audio into the current directory
-telluride -a URL         keep only an .mp3 (needs ffmpeg, the only thing that does)
+telluride -a URL         keep only the audio, saved as it is (.mp3, .m4a, .webm; never re-encoded)
 telluride -m URL         print metadata and the format list as JSON, download nothing
 telluride -p URL         print up to 50 playlist or channel entries as JSON
 ```
 
 Other flags: `-h`, and `--no-check-certificate` (insecure, only for use behind a TLS-inspecting proxy; certificates are verified by default).
 
-**ffmpeg is needed only for `-a` (mp3 extraction)**, which is a real audio encode. Telluride looks for [ffmpeg](https://ffmpeg.org/) next to its own binary and then on the `PATH` (FrostWire does not ship one); without it `-a` says so and stops, and nothing else is affected.
+**Telluride needs no ffmpeg at all.** It never looks for one and never starts another program. Everything is done in pure Rust, with no native media library (module `container`, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)):
 
-Everything else is done in pure Rust, with no ffmpeg and no native media library (module `container`, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)): merging a separate video file and audio file into one (MP4, M4A, WebM or Matroska inputs, written as MP4, WebM or Matroska, depending on the codecs: H.264, H.265, AV1, VP9, AAC, Opus), and turning an HLS download (MPEG-TS with H.264 and AAC) into a playable MP4. Samples are copied, never re-encoded. The rare pairs this code refuses are listed in the `container` module documentation (for example a WebM pair that would have to become MP4, or HLS with HEVC, MP3 or AC-3 audio); if ffmpeg happens to be installed it is used for those, and without it Telluride keeps the best single file or the downloaded stream and says why.
+- merging a separate video file and audio file into one (MP4, M4A, WebM or Matroska inputs, written as MP4, WebM or Matroska, depending on the codecs: H.264, H.265, AV1, VP9, AAC, Opus);
+- turning an HLS download (MPEG-TS with H.264 and AAC) into a playable MP4;
+- `-a` (audio only): the best audio stream is **saved as it is, never re-encoded**, so the extension names what the file holds and is *not always `.mp3`*: an mp3 is copied through untouched (`.mp3`), AAC in an MP4 container is `.m4a`, Opus or Vorbis in WebM is `.webm`, and `.ogg`, `.opus`, `.flac`, `.wav` and `.aac` keep their own. A site that only offers muxed video files gives up its audio track in pure Rust (an `.m4a` from an MP4, a `.webm` from a WebM). The last name printed (`[download] Destination:`, or `[ExtractAudio] Destination:` for a track copied out of a muxed file) is the final file.
+
+Samples are copied, never re-encoded. The rare inputs this code refuses are listed in the `container` module documentation (for example a WebM pair that would have to become MP4, or HLS with HEVC, MP3 or AC-3 audio); Telluride then keeps the best single file or the downloaded stream and says why.
 
 The output is a contract with FrostWire (`TellurideParser`, `TellurideJSONResult`), pinned by `tests/test_output_contract.rs`: a banner line `Telluride Cloud Video Downloader. Build N`, JSON for `-m` and `-p`, `ERROR:` lines for failures, and yt-dlp-style progress lines while downloading.
 

@@ -1,13 +1,13 @@
 //! Pure-Rust media containers: reading MP4 and Matroska/WebM, writing both,
 //! demuxing MPEG-TS, and the two operations Telluride needs from them
-//! without ffmpeg: [`merge()`] (one video file plus one audio file into one
+//! without any external tool: [`merge()`] (one video file plus one audio file into one
 //! file) and [`remux_ts`] (an HLS download, MPEG-TS, into MP4).
 //!
 //! Both operations only move compressed samples from one container to
 //! another; nothing is decoded or re-encoded, which is why a few hundred
-//! lines of box and element handling replace a media framework. The
-//! one thing that still needs ffmpeg is mp3 extraction (a real encode), see
-//! [`crate::download::ffmpeg`].
+//! lines of box and element handling replace a media framework. Telluride needs no
+//! ffmpeg at all: audio-only downloads save the stream as it is (an mp3 is copied through) or copy
+//! the audio track out with [`extract_audio`].
 //!
 //! # Model
 //!
@@ -34,7 +34,7 @@
 //! | [`extract_audio`] | MP4-family or WebM/Matroska file with an audio track | audio-only MP4 (`.m4a`), WebM (Opus/Vorbis) or Matroska (`.mka`) |
 //!
 //! Everything else is refused with [`MuxError::Unsupported`], and the
-//! downloader then uses ffmpeg if there is one: Matroska/WebM sources into an
+//! downloader keeps the best single file or the downloaded stream (with a warning): Matroska/WebM sources into an
 //! MP4 container (a decode order is needed that Matroska does not store, and no
 //! video website hands those pairs out), laced Matroska blocks, encrypted
 //! Matroska, MPEG-TS with HEVC, MPEG-2, AC-3, MP3 or LATM AAC, and sample
@@ -80,7 +80,7 @@ pub const MAX_SAMPLE_SIZE: u32 = 64 * 1024 * 1024;
 ///
 /// Distinguishing [`Unsupported`](MuxError::Unsupported) (the data may be
 /// fine, this crate cannot handle it) from [`Malformed`](MuxError::Malformed)
-/// lets the downloader decide whether ffmpeg is worth trying.
+/// lets the downloader word its message.
 ///
 /// ```
 /// use telluride::container::MuxError;
@@ -93,7 +93,7 @@ pub const MAX_SAMPLE_SIZE: u32 = 64 * 1024 * 1024;
 pub enum MuxError {
     /// The bytes are not valid for the container they claim to be.
     Malformed(String),
-    /// Valid input that this crate cannot convert without ffmpeg.
+    /// Valid input that this crate cannot convert without re-encoding.
     Unsupported(String),
     /// Reading or writing a file failed.
     Io(String),

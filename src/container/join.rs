@@ -1,8 +1,8 @@
-//! The two operations the downloader needs: joining a video file and an audio
-//! file into one ([`merge`]), and rewrapping an HLS download ([`remux_ts_file`]).
+//! The operations the downloader needs: joining a video file and an audio
+//! file into one ([`merge`]), rewrapping an HLS download ([`remux_ts_file`]) and copying the
+//! audio track out of a muxed file ([`extract_audio`]).
 //!
-//! `merge` is the pure-Rust `ffmpeg -i video -i audio -c copy -map 0:v:0
-//! -map 1:a:0 out`: it takes the first video track of the first file and the
+//! `merge` copies samples, never re-encodes: it takes the first video track of the first file and the
 //! first audio track of the second, and writes them interleaved by decode time
 //! into the container chosen by the output extension:
 //!
@@ -16,8 +16,7 @@
 //! they would have to be invented. No video website offers such a pair (a
 //! pair that ends up in MP4 holds AAC or another MP4 audio codec, which
 //! comes in an MP4 container), so this is reported as
-//! [`MuxError::Unsupported`] and the caller falls back to ffmpeg if there is
-//! one.
+//! [`MuxError::Unsupported`] and the downloader saves the best single file instead.
 //!
 //! # Example
 //!

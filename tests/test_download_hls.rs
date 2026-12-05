@@ -6,14 +6,13 @@ mod common;
 use aes::Aes128;
 use cbc::cipher::{Block, BlockModeEncrypt, KeyIvInit};
 use common::loopback::{pattern, serve_bytes, serve_dir, Handler, Reply, Server};
-use common::{fixture, MockFetcher};
+use common::{find_ffmpeg, fixture, MockFetcher};
 use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use telluride::download::ffmpeg::find_ffmpeg;
 use telluride::download::fragments::decrypt_aes128_cbc;
 use telluride::download::transfer::TransferConfig;
 use telluride::download::{download_with, Config};
@@ -31,10 +30,9 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn config(dir: &Path, ffmpeg: Option<PathBuf>, skip: bool) -> Config {
+fn config(dir: &Path, skip: bool) -> Config {
     Config {
         dir: dir.to_path_buf(),
-        ffmpeg,
         transfer: TransferConfig {
             retries: 1,
             backoff: Duration::ZERO,
@@ -143,7 +141,7 @@ fn frostwire_progress() -> Regex {
 fn test_bipbop_playlist_is_concatenated_with_fragment_progress() {
     let srv = simple_server(gear1(6));
     let dir = scratch("bipbop");
-    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true));
+    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
     r.unwrap();
     assert_eq!(output(&dir), gear1_expected(6));
     assert!(!dir.join(format!("{OUT}.part")).exists());
@@ -178,7 +176,7 @@ fn test_fmp4_playlist_with_byte_ranges_and_init_section() {
         }
     }));
     let dir = scratch("fmp4");
-    let (r, _) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true));
+    let (r, _) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
     r.unwrap();
     // init 719@0 then five ranges that follow each other: a file prefix.
     let end = 719 + 1_508_000 + 1_510_244 + 1_504_861 + 1_504_227 + 1_505_025;
@@ -200,7 +198,7 @@ fn test_fmp4_server_that_ignores_range_still_yields_the_right_bytes() {
         }
     }));
     let dir = scratch("noranges");
-    run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+    run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
         .0
         .unwrap();
     assert_eq!(output(&dir), file[..3100]);
@@ -259,7 +257,7 @@ fn test_aes128_with_the_sequence_number_as_iv() {
     let playlist = fixture("formats/oceans_aes_media.m3u8");
     let (srv, plain) = aes_server(playlist, KEY, KEY.to_vec(), seq_iv);
     let dir = scratch("aes-seq");
-    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true));
+    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
     r.unwrap();
     assert_eq!(output(&dir), plain);
     let key_fetches = srv
@@ -285,7 +283,7 @@ fn test_aes128_with_an_explicit_iv() {
         iv
     });
     let dir = scratch("aes-iv");
-    run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+    run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
         .0
         .unwrap();
     assert_eq!(output(&dir), plain);
@@ -296,7 +294,7 @@ fn test_aes128_wrong_key_is_an_error_and_not_an_output_file() {
     let playlist = fixture("formats/oceans_aes_media.m3u8");
     let (srv, _) = aes_server(playlist, KEY, b"fedcba9876543210".to_vec(), seq_iv);
     let dir = scratch("aes-wrong");
-    let (r, _) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true));
+    let (r, _) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
     let msg = r.unwrap_err().to_string();
     assert!(msg.contains("could not decrypt a fragment"), "{msg}");
     assert!(!dir.join(OUT).exists());
@@ -311,7 +309,7 @@ fn test_aes128_key_refusals_and_bad_length() {
     ] {
         let (srv, _) = aes_server(playlist.clone(), KEY, key_reply, seq_iv);
         let dir = scratch("aes-badkey");
-        let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+        let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
             .0
             .unwrap_err()
             .to_string();
@@ -324,7 +322,7 @@ fn test_aes128_key_refusals_and_bad_length() {
         _ => Reply::ok(pattern(64, 1)),
     }));
     let dir = scratch("aes-403");
-    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
         .0
         .unwrap_err()
         .to_string();
@@ -372,7 +370,7 @@ fn test_sample_aes_is_a_clear_error_and_nothing_is_fetched_after_the_playlist() 
     );
     let srv = simple_server(playlist);
     let dir = scratch("sample");
-    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true));
+    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
     let msg = r.unwrap_err().to_string();
     assert!(msg.contains("SAMPLE-AES"), "{msg}");
     assert!(srv.paths().iter().all(|p| p == "/pl.m3u8"));
@@ -386,13 +384,13 @@ fn test_live_and_empty_playlists_are_refused() {
         .replace("#EXT-X-PLAYLIST-TYPE:VOD\n", "");
     let srv = simple_server(live);
     let dir = scratch("live");
-    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
         .0
         .unwrap_err()
         .to_string();
     assert!(msg.contains("Live HLS"), "{msg}");
     let srv = simple_server("#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXT-X-ENDLIST\n".into());
-    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
         .0
         .unwrap_err()
         .to_string();
@@ -403,7 +401,7 @@ fn test_live_and_empty_playlists_are_refused() {
 fn test_playlist_404_is_reported_like_yt_dlp() {
     let srv = Server::start(Box::new(|_| Reply::not_found()));
     let dir = scratch("pl404");
-    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
         .0
         .unwrap_err()
         .to_string();
@@ -431,7 +429,7 @@ fn test_a_connection_dropped_mid_fragment_is_retried() {
         Reply::ok(body)
     }));
     let dir = scratch("drop");
-    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true));
+    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
     r.unwrap();
     assert_eq!(output(&dir), gear1_expected(5));
     assert!(log.contains("Retrying fragment (1/1)"), "{log}");
@@ -455,7 +453,7 @@ fn test_resume_continues_at_the_first_unfinished_fragment() {
     }));
     let dir = scratch("resume");
     let info = hls_info(&srv.url("/pl.m3u8"));
-    let (r, _) = run(&info, &config(&dir, None, true));
+    let (r, _) = run(&info, &config(&dir, true));
     assert!(
         matches!(r, Err(Error::Download(ref m)) if m.starts_with("unable to download video data")),
         "{r:?}"
@@ -465,7 +463,7 @@ fn test_resume_continues_at_the_first_unfinished_fragment() {
     assert!(!dir.join(OUT).exists());
     let seen_before = srv.requests().len();
     healthy.store(true, Ordering::SeqCst);
-    let (r, _) = run(&info, &config(&dir, None, true));
+    let (r, _) = run(&info, &config(&dir, true));
     r.unwrap();
     assert_eq!(output(&dir), gear1_expected(6));
     let later: Vec<String> = srv.paths().split_off(seen_before);
@@ -491,7 +489,7 @@ fn test_a_stale_fragment_state_for_another_playlist_is_ignored() {
     )
     .unwrap();
     std::fs::write(dir.join(format!("{OUT}.part.frag")), "1 4 2 31\n").unwrap();
-    run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+    run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
         .0
         .unwrap();
     assert_eq!(output(&dir), gear1_expected(4));
@@ -510,7 +508,7 @@ fn missing_segment_server(missing: &'static str) -> Server {
 fn test_a_404_fragment_is_skipped_with_a_warning_like_yt_dlp() {
     let srv = missing_segment_server("/fileSequence2.ts");
     let dir = scratch("skip404");
-    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true));
+    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
     r.unwrap();
     let expected: Vec<u8> = [0, 1, 3, 4]
         .iter()
@@ -528,7 +526,7 @@ fn test_a_404_fragment_is_skipped_with_a_warning_like_yt_dlp() {
 fn test_a_404_fragment_fails_when_skipping_is_off() {
     let srv = missing_segment_server("/fileSequence2.ts");
     let dir = scratch("fail404");
-    let (r, _) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, false));
+    let (r, _) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, false));
     assert_eq!(
         r.unwrap_err().to_string(),
         "unable to download video data: HTTP Error 404: Not Found"
@@ -540,7 +538,7 @@ fn test_a_404_fragment_fails_when_skipping_is_off() {
 fn test_a_missing_first_fragment_is_always_fatal() {
     let srv = missing_segment_server("/fileSequence0.ts");
     let dir = scratch("first404");
-    let (r, _) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true));
+    let (r, _) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
     assert!(r.unwrap_err().to_string().contains("HTTP Error 404"));
 }
 
@@ -555,7 +553,7 @@ fn test_5xx_fragments_are_retried_then_fail_after_the_budget() {
         }
     }));
     let dir = scratch("5xx");
-    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true));
+    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
     assert!(r.unwrap_err().to_string().contains("HTTP Error 503"));
     assert!(log.contains("Retrying fragment (1/1)"));
     let frag_requests = srv
@@ -582,12 +580,9 @@ fn test_master_playlist_downloads_the_best_variant() {
         }
     }));
     let dir = scratch("master");
-    run(
-        &hls_info(&srv.url("/master.m3u8")),
-        &config(&dir, None, true),
-    )
-    .0
-    .unwrap();
+    run(&hls_info(&srv.url("/master.m3u8")), &config(&dir, true))
+        .0
+        .unwrap();
     // gear4 has the highest bandwidth (1927833) and the best avc1 level.
     let want: Vec<u8> = ["/gear4/seg0.ts", "/gear4/seg1.ts"]
         .iter()
@@ -603,7 +598,7 @@ fn test_hls_formats_from_an_extractor_download_without_manifest_expansion() {
     let mut info = hls_info(&srv.url("/pl.m3u8"));
     info.formats[0].ext = "mp4".into();
     let dir = scratch("variant");
-    run(&info, &config(&dir, None, true)).0.unwrap();
+    run(&info, &config(&dir, true)).0.unwrap();
     assert_eq!(output(&dir), gear1_expected(3));
 }
 
@@ -616,7 +611,7 @@ fn test_the_headers_of_the_format_reach_playlist_key_and_segments() {
         .http_headers
         .insert("Referer".into(), "https://site.example/".into());
     let dir = scratch("hdrs");
-    run(&info, &config(&dir, None, true)).0.unwrap();
+    run(&info, &config(&dir, true)).0.unwrap();
     assert_eq!(output(&dir), plain);
     assert!(srv
         .requests()
@@ -656,7 +651,7 @@ fn test_mock_fetcher_hls_end_to_end_without_sockets() {
         &hls_info("https://h.example/pl.m3u8"),
         false,
         &mut out,
-        &config(&dir, None, true),
+        &config(&dir, true),
     )
     .unwrap();
     assert_eq!(output(&dir), b"AAAABBBB");
@@ -740,7 +735,7 @@ fn real_hls(name: &str, aes: bool) {
     let (r, log) = run(
         &hls_info(&srv.url("/index.m3u8")),
         // no ffmpeg given to the downloader: the remux is pure Rust
-        &config(&dir, None, true),
+        &config(&dir, true),
     );
     r.unwrap();
     assert!(log.contains("[FixupM3u8]"), "{log}");
@@ -787,10 +782,7 @@ fn test_ts_hls_without_ffmpeg_is_still_remuxed_into_a_real_mp4() {
     ffmpeg_hls(&ffmpeg, &site, false);
     let srv = Server::start(serve_dir(site));
     let dir = scratch("nofx-out");
-    let (r, log) = run(
-        &hls_info(&srv.url("/index.m3u8")),
-        &config(&dir, None, true),
-    );
+    let (r, log) = run(&hls_info(&srv.url("/index.m3u8")), &config(&dir, true));
     r.unwrap();
     assert!(!log.contains("WARNING"), "{log}");
     assert!(log.contains("[FixupM3u8]"), "{log}");
@@ -827,7 +819,7 @@ fn test_a_master_url_listed_as_an_mp4_format_still_picks_the_best_variant() {
     let dir = scratch("master-mp4");
     run(
         &as_variant(hls_info(&srv.url("/master.m3u8"))),
-        &config(&dir, None, true),
+        &config(&dir, true),
     )
     .0
     .unwrap();
@@ -845,16 +837,13 @@ fn test_masters_that_loop_or_hide_streams_are_errors() {
     let srv = Server::start(Box::new(move |_| Reply::ok(looping.clone().into_bytes())));
     let dir = scratch("loop");
     let info = as_variant(hls_info(&srv.url("/master.m3u8")));
-    let msg = run(&info, &config(&dir, None, true))
-        .0
-        .unwrap_err()
-        .to_string();
+    let msg = run(&info, &config(&dir, true)).0.unwrap_err().to_string();
     assert!(msg.contains("too many nested playlists"), "{msg}");
 
     let empty = Server::start(Box::new(|_| Reply::ok(b"#EXTM3U\n".to_vec())));
     let msg = run(
         &as_variant(hls_info(&empty.url("/m.m3u8"))),
-        &config(&dir, None, true),
+        &config(&dir, true),
     )
     .0
     .unwrap_err()
@@ -873,7 +862,7 @@ fn test_drm_and_keyless_encryption_are_refused() {
     );
     let srv = simple_server(fairplay);
     let dir = scratch("drm");
-    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
         .0
         .unwrap_err()
         .to_string();
@@ -911,7 +900,7 @@ fn test_map_sections_that_change_midway_are_written_where_they_apply() {
     let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MAP:URI=\"init-a.mp4\"\n#EXTINF:2,\nseg0.m4s\n#EXT-X-MAP:URI=\"init-b.mp4\"\n#EXTINF:2,\nseg1.m4s\n#EXT-X-ENDLIST\n".to_string();
     let srv = simple_server(playlist);
     let dir = scratch("maps");
-    run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+    run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
         .0
         .unwrap();
     let want: Vec<u8> = ["/init-a.mp4", "/seg0.m4s", "/init-b.mp4", "/seg1.m4s"]
@@ -935,7 +924,7 @@ fn test_an_offline_network_is_a_download_error_at_the_playlist() {
         &hls_info("https://h.example/pl.m3u8"),
         false,
         &mut out,
-        &config(&dir, None, true),
+        &config(&dir, true),
     )
     .unwrap_err();
     assert!(
@@ -953,7 +942,7 @@ fn test_fragments_on_an_unreachable_host_fail_after_the_retry_budget() {
     let playlist = format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nhttp://127.0.0.1:{port}/a.ts\n#EXT-X-ENDLIST\n");
     let srv = simple_server(playlist);
     let dir = scratch("dead");
-    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true));
+    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
     assert!(matches!(r, Err(Error::Download(_))));
     assert!(log.contains("Retrying fragment (1/1)"), "{log}");
 }
@@ -967,7 +956,7 @@ fn test_a_forbidden_fragment_is_fatal_and_a_short_range_is_retried() {
         p => Reply::ok(seg_body(p)),
     }));
     let dir = scratch("403");
-    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+    let msg = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
         .0
         .unwrap_err()
         .to_string();
@@ -986,7 +975,7 @@ fn test_a_forbidden_fragment_is_fatal_and_a_short_range_is_retried() {
         }
     }));
     let dir = scratch("short");
-    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true));
+    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
     assert!(r
         .unwrap_err()
         .to_string()
@@ -1020,7 +1009,7 @@ fn test_a_transient_key_server_error_is_retried() {
             .map_or_else(Reply::not_found, |c| Reply::ok(c.clone())),
     }));
     let dir = scratch("key503");
-    run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, None, true))
+    run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
         .0
         .unwrap();
     assert_eq!(output(&dir), plain);
@@ -1031,9 +1020,9 @@ fn test_an_existing_output_file_is_not_downloaded_again() {
     let srv = simple_server(gear1(2));
     let dir = scratch("again");
     let info = hls_info(&srv.url("/pl.m3u8"));
-    run(&info, &config(&dir, None, true)).0.unwrap();
+    run(&info, &config(&dir, true)).0.unwrap();
     let before = srv.requests().len();
-    let (r, log) = run(&info, &config(&dir, None, true));
+    let (r, log) = run(&info, &config(&dir, true));
     r.unwrap();
     assert!(log.contains("has already been downloaded"), "{log}");
     assert_eq!(
@@ -1059,45 +1048,20 @@ fn hevc_server() -> Server {
     }))
 }
 
-/// HEVC in MPEG-TS is outside the pure-Rust remux: without ffmpeg the file is
-/// kept as downloaded and the warning asks for ffmpeg.
+/// HEVC in MPEG-TS is outside the pure-Rust remux: the file is kept as downloaded and the
+/// warning says why (there is no ffmpeg to take over).
 #[test]
-fn test_hevc_ts_hls_without_ffmpeg_warns_and_keeps_the_raw_file() {
+fn test_hevc_ts_hls_warns_and_keeps_the_raw_file() {
     let srv = hevc_server();
     let dir = scratch("hevc-nofx");
-    let (r, log) = run(
-        &hls_info(&srv.url("/index.m3u8")),
-        &config(&dir, None, true),
-    );
+    let (r, log) = run(&hls_info(&srv.url("/index.m3u8")), &config(&dir, true));
     r.unwrap();
     assert!(
-        log.contains("WARNING: ffmpeg not found. The downloaded HLS file is MPEG-TS"),
+        log.contains("WARNING: the downloaded HLS file is MPEG-TS inside an .mp4 name"),
         "{log}"
     );
     assert_eq!(output(&dir)[0], 0x47);
     assert!(!dir.join(format!("{OUT}.fixup.mp4")).exists());
-}
-
-/// ...and with ffmpeg installed the same stream is remuxed by it.
-#[test]
-fn test_hevc_ts_hls_falls_back_to_ffmpeg_when_present() {
-    let Some(ffmpeg) = find_ffmpeg() else {
-        eprintln!("skipped: ffmpeg is not installed");
-        return;
-    };
-    let srv = hevc_server();
-    let dir = scratch("hevc-fx");
-    let (r, log) = run(
-        &hls_info(&srv.url("/index.m3u8")),
-        &config(&dir, Some(ffmpeg.clone()), true),
-    );
-    r.unwrap();
-    assert!(
-        log.contains("[FixupM3u8]") && !log.contains("WARNING"),
-        "{log}"
-    );
-    assert_eq!(&output(&dir)[4..8], b"ftyp");
-    assert!(probe(&ffmpeg, &dir.join(OUT)).contains("Video: hevc"));
 }
 
 /// A transport stream that is garbage keeps its bytes and warns generically.
@@ -1120,10 +1084,7 @@ fn test_unfixable_ts_keeps_the_file_with_a_warning() {
         }
     }));
     let dir = scratch("junk-ts");
-    let (r, log) = run(
-        &hls_info(&srv.url("/index.m3u8")),
-        &config(&dir, None, true),
-    );
+    let (r, log) = run(&hls_info(&srv.url("/index.m3u8")), &config(&dir, true));
     r.unwrap();
     assert!(
         log.contains("WARNING: could not fix the MPEG-TS container"),

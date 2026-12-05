@@ -23,11 +23,9 @@
 //!                          AES-128 decrypt, skip 404/410 fragments)
 //!     │
 //!     ▼
-//!   Merge : container::merge (video + audio -> <name>.<ext>, halves deleted;
-//!           ffmpeg::merge only for pairs the pure-Rust code refuses)
+//!   Merge : container::merge (video + audio -> <name>.<ext>, halves deleted)
 //!   Audio : the stream as it is (audio_ext names it), or container::extract_audio_file
-//!   Hls   : FixupM3u8 (container::remux_ts_file, MPEG-TS -> MP4; ffmpeg only
-//!           for streams the demuxer refuses)
+//!   Hls   : FixupM3u8 (container::remux_ts_file, MPEG-TS -> MP4)
 //! ```
 //!
 //! Output file names come from [`filename`]; every line printed while this
@@ -39,14 +37,11 @@
 //! - [`transfer`]: one HTTP file, resumable, with retries and throttling.
 //! - [`hls`] and [`dash`]: turn a manifest format into fragment jobs.
 //! - [`fragments`]: download fragment jobs into one file.
-//! - [`ffmpeg`]: locate and drive the system ffmpeg (mp3 extraction, and the
-//!   fallback for the rare merge or remux the pure-Rust code refuses).
 //! - [`crate::container`]: MP4, WebM/Matroska and MPEG-TS in pure Rust.
 //! - [`filename`]: yt-dlp-compatible output names.
 //! - [`progress`]: the `[download]` lines FrostWire parses.
 
 pub mod dash;
-pub mod ffmpeg;
 pub mod filename;
 pub mod fragments;
 pub mod hls;
@@ -67,7 +62,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use transfer::{Job, TransferConfig};
 
-/// Where files go and which tools to use: everything [`download_with`] needs
+/// Where files go and how to transfer them: everything [`download_with`] needs
 /// besides the extracted [`Info`].
 ///
 /// ```
@@ -80,10 +75,6 @@ use transfer::{Job, TransferConfig};
 pub struct Config {
     /// Output directory; FrostWire sets the process cwd, so `.`.
     pub dir: PathBuf,
-    /// The ffmpeg binary, if one was found. Needed for `-a` (mp3) and as the
-    /// fallback for merges and HLS fix-ups the pure-Rust container code
-    /// refuses; ordinary downloads never touch it.
-    pub ffmpeg: Option<PathBuf>,
     /// HTTP transfer knobs.
     pub transfer: TransferConfig,
     /// Skip HLS/DASH media fragments that answer 404/410 (yt-dlp's default)
@@ -92,12 +83,10 @@ pub struct Config {
 }
 
 impl Config {
-    /// The cwd, the ffmpeg next to the executable or on `PATH` (see
-    /// [`ffmpeg::find_ffmpeg`]), default knobs.
+    /// The cwd and default knobs.
     pub fn from_env() -> Self {
         Config {
             dir: PathBuf::from("."),
-            ffmpeg: ffmpeg::find_ffmpeg(),
             transfer: TransferConfig::default(),
             skip_unavailable_fragments: true,
         }
@@ -136,8 +125,8 @@ pub fn download<W: Write>(
     download_with(ctx, info, audio_only, out, &Config::from_env())
 }
 
-/// [`download`] with explicit [`Config`] (tests use a temp directory, a mock
-/// fetcher and a fake ffmpeg).
+/// [`download`] with explicit [`Config`] (tests use a temp directory and a mock
+/// fetcher).
 ///
 /// Manifest-level formats are expanded first so that an HLS master playlist
 /// offered as a single format still yields separate video and audio streams.
@@ -167,25 +156,21 @@ fn no_format() -> Error {
 }
 
 /// The default mode: either download one muxed file, or a video and an audio
-/// stream and merge them. A pair the pure-Rust merge refuses is merged by
-/// ffmpeg when there is one; without it the best muxed file is taken, with
-/// yt-dlp's warning.
+/// stream and merge them in pure Rust. A pair the container code cannot join
+/// is not chosen: the best muxed file is taken instead, with a warning.
 fn download_video(
     fetcher: &dyn Fetcher,
     info: &Info,
     cfg: &Config,
     rep: &mut Reporter<'_>,
 ) -> Result<()> {
-    let has_ffmpeg = cfg.ffmpeg.is_some();
-    let joinable =
-        |v: &Format, a: &Format, ext: &str| has_ffmpeg || select::native_merge_supported(v, a, ext);
-    let plan = select::choose_with(info, &joinable).ok_or_else(no_format)?;
+    let plan = select::choose_with(info, &select::native_merge_supported).ok_or_else(no_format)?;
     if matches!(plan, Plan::Single(_))
         && matches!(select::choose(info, true), Some(Plan::Merge { .. }))
     {
         rep.line(
-            "WARNING: ffmpeg not found. The downloaded format may not be the best available. \
-             Installing ffmpeg is strongly recommended: https://github.com/yt-dlp/yt-dlp#dependencies",
+            "WARNING: the best video and audio streams cannot be joined without re-encoding. \
+             The downloaded format may not be the best available.",
         );
     }
     match plan {
@@ -226,7 +211,7 @@ fn merge_formats(
         &final_name,
         &format!("temp.{ext}"),
     ));
-    let merged = join(&parts[0], &parts[1], &temp, ext, cfg.ffmpeg.as_deref());
+    let merged = join(&parts[0], &parts[1], &temp, ext);
     if let Err(e) = merged {
         let _ = std::fs::remove_file(&temp);
         return Err(e);
@@ -240,26 +225,20 @@ fn merge_formats(
 }
 
 /// Joins a video file and an audio file into `out` (a `ext` container) in pure
-/// Rust; when [`container::merge_files`] refuses the pair or fails, ffmpeg gets
-/// one try if it is installed. Without ffmpeg a refused pair reports
-/// [`ffmpeg::missing`] (installing ffmpeg would fix it) and any other failure
-/// reports its own text.
-fn join(video: &Path, audio: &Path, out: &Path, ext: &str, ffmpeg: Option<&Path>) -> Result<()> {
+/// Rust. A pair the container code refuses or fails on is an error that says
+/// why; the caller removes `out`.
+fn join(video: &Path, audio: &Path, out: &Path, ext: &str) -> Result<()> {
     let native = match container::Target::from_ext(ext) {
         Some(target) => container::merge_files(video, audio, out, target),
         None => Err(container::MuxError::Unsupported(format!(
             "the {ext} container"
         ))),
     };
-    let Err(e) = native else {
-        return Ok(());
-    };
-    let _ = std::fs::remove_file(out);
-    match (ffmpeg, e) {
-        (Some(ff), _) => ffmpeg::merge(ff, video, audio, out),
-        (None, container::MuxError::Unsupported(_)) => Err(ffmpeg::missing()),
-        (None, other) => Err(other.into()),
+    if let Err(e) = native {
+        let _ = std::fs::remove_file(out);
+        return Err(e.into());
     }
+    Ok(())
 }
 
 /// The extension an audio file is saved with, by what it holds, so the name
@@ -424,7 +403,7 @@ fn fetch_hls(
         on_missing,
         rep,
     )?;
-    fixup_m3u8(cfg, dest, rep);
+    fixup_m3u8(dest, rep);
     Ok(n)
 }
 
@@ -483,14 +462,13 @@ fn fetch_format(
 
 /// yt-dlp's `FFmpegFixupM3u8PP`: HLS segments are usually MPEG-TS, which does
 /// not belong in an `.mp4`; remux it (no re-encoding) in pure Rust. A stream
-/// the demuxer refuses (HEVC, MP3, AC-3, ...) goes to ffmpeg when installed;
-/// otherwise the file stays as downloaded, with a warning.
-fn fixup_m3u8(cfg: &Config, dest: &Path, rep: &mut Reporter<'_>) {
+/// the demuxer refuses (HEVC, AC-3, ...) stays as downloaded, with a warning.
+fn fixup_m3u8(dest: &Path, rep: &mut Reporter<'_>) {
     let in_mp4_family = dest
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| matches!(e, "mp4" | "m4a" | "mov" | "m4v"));
-    if !in_mp4_family || !ffmpeg::looks_like_mpegts(dest) {
+    if !in_mp4_family || !file_looks_like_mpegts(dest) {
         return;
     }
     rep.line(&format!(
@@ -505,20 +483,23 @@ fn fixup_m3u8(cfg: &Config, dest: &Path, rep: &mut Reporter<'_>) {
         return;
     }
     let _ = std::fs::remove_file(&temp);
-    let refused = matches!(native, Err(container::MuxError::Unsupported(_)));
-    match cfg.ffmpeg.as_deref() {
-        Some(ff) => {
-            if ffmpeg::remux_ts_to_mp4(ff, dest, &temp).is_ok()
-                && std::fs::rename(&temp, dest).is_ok()
-            {
-                return;
-            }
-            let _ = std::fs::remove_file(&temp);
-            rep.line("WARNING: could not fix the MPEG-TS container; keeping the file as downloaded");
-        }
-        None if refused => rep.line(
-            "WARNING: ffmpeg not found. The downloaded HLS file is MPEG-TS inside an .mp4 name; install ffmpeg to fix the container",
-        ),
-        None => rep.line("WARNING: could not fix the MPEG-TS container; keeping the file as downloaded"),
+    match native {
+        Err(container::MuxError::Unsupported(why)) => rep.line(&format!(
+            "WARNING: the downloaded HLS file is MPEG-TS inside an .mp4 name and its streams cannot be rewrapped without re-encoding ({why}); keeping the file as downloaded"
+        )),
+        _ => rep.line("WARNING: could not fix the MPEG-TS container; keeping the file as downloaded"),
     }
+}
+
+/// True when `path` starts with MPEG-TS packets (sync byte 0x47 every 188
+/// bytes), which is what HLS segments usually are. Unreadable or short files
+/// are simply "no".
+fn file_looks_like_mpegts(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 189 * 2];
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let n = f.read(&mut head).unwrap_or(0);
+    container::ts::looks_like_mpegts(&head[..n])
 }

@@ -58,3 +58,16 @@ Size: stripped release build (opt-level s, lto fat) with and without the two
 crates: 2,476,336 vs 2,476,320 bytes on aarch64 macOS, a difference of 16
 bytes. That is the measured number; x86_64 builds were not measured, and the
 software fallback of `aes` is larger than the hardware path.
+
+## src/container (no new crate)
+
+Merging a video file and an audio file and rewrapping HLS (MPEG-TS) as MP4 replaced two ffmpeg
+invocations with `src/container/`: an MP4 reader and writer, a WebM/Matroska reader and writer
+and an MPEG-TS demuxer, written against `std` only. No crate was added, no `Cargo.lock` line
+changed and no native or C code was introduced (the Android library builds as before). The
+crates considered and rejected are listed under "Deliberately not used" above.
+
+Size: stripped release build (opt-level s, lto fat) on aarch64 macOS, before and after the
+module: 4,604,448 vs 4,670,720 bytes, +66,272 bytes (about 65 KiB, 1.4%). The Android
+`libtelluride_jni.so` (arm64-v8a, NDK 27.2, minSdk 24) is 5,337,840 bytes with it. Measured
+with the full binaries, not per crate.

@@ -236,6 +236,90 @@ where
     Ok(())
 }
 
+/// Copies the first audio track of `src` into a file that holds only audio,
+/// without decoding or encoding anything (the pure-Rust way to take the sound
+/// of a video file): an MP4-family source becomes an MP4 (`.m4a`), a
+/// Matroska/WebM source becomes WebM when its audio is Opus or Vorbis and
+/// Matroska (`.mka`) otherwise. The container written is returned so the
+/// caller can name the file truthfully.
+///
+/// ```
+/// use std::io::Cursor;
+/// use telluride::container::extract_audio;
+/// // Garbage in, typed error out.
+/// let r = extract_audio(&mut Cursor::new(vec![1u8; 20]), Cursor::new(Vec::new()));
+/// assert!(r.is_err());
+/// ```
+///
+/// # Errors
+/// [`MuxError::Malformed`] for corrupt input or a file without an audio
+/// stream, [`MuxError::Unsupported`] for a codec a Matroska output has no
+/// mapping for, [`MuxError::Io`] for read or write failures.
+pub fn extract_audio<R, W>(src: &mut R, out: W) -> MuxResult<(W, Target)>
+where
+    R: Read + Seek,
+    W: Write + Seek,
+{
+    let mut a = Source::open(src, TrackKind::Audio)?;
+    let samples = a.track.samples.clone();
+    let mut buf = Vec::new();
+    match a.family {
+        Family::Mp4 => {
+            let mut w = Mp4Writer::new(out)?;
+            let id = w.add_track(a.track.meta.clone())?;
+            for s in &samples {
+                a.read(s, &mut buf)?;
+                w.write_sample(
+                    id,
+                    SampleMeta {
+                        dts: s.dts,
+                        cto: s.cto,
+                        dur: s.dur,
+                        sync: s.sync,
+                    },
+                    &buf,
+                )?;
+            }
+            Ok((w.finish()?, Target::Mp4))
+        }
+        Family::Matroska => {
+            let meta = a.track.meta.clone();
+            codec_id(&meta)?;
+            if meta.codec == Codec::Other && meta.codec_id.is_empty() {
+                return unsupported("a codec Matroska has no mapping for");
+            }
+            let webm = matches!(meta.codec, Codec::Opus | Codec::Vorbis);
+            let po = presentation_offsets(&a.track, &a.track)[0];
+            let mut w = MkvWriter::new(out, webm, std::slice::from_ref(&meta))?;
+            for s in &samples {
+                a.read(s, &mut buf)?;
+                let ticks = s.dts + i64::from(s.cto) + po;
+                let ts = rescale(ticks, meta.timescale, 1000);
+                let dur = rescale(i64::from(s.dur), meta.timescale, 1000).max(0) as u64;
+                if ts < 0 {
+                    continue; // priming packet before time zero
+                }
+                w.write_block(0, ts, dur, s.sync, &buf)?;
+            }
+            let target = if webm { Target::WebM } else { Target::Matroska };
+            Ok((w.finish()?, target))
+        }
+    }
+}
+
+/// [`extract_audio`] on files: `src` in, `out` created (and truncated); the
+/// caller removes `out` on failure.
+///
+/// # Errors
+/// As [`extract_audio`], plus [`MuxError::Io`] when a file cannot be opened.
+pub fn extract_audio_file(src: &Path, out: &Path) -> MuxResult<Target> {
+    let mut sf = BufReader::with_capacity(256 * 1024, File::open(src)?);
+    let of = BufWriter::with_capacity(1024 * 1024, File::create(out)?);
+    let (mut of, target) = extract_audio(&mut sf, of)?;
+    of.flush().map_err(MuxError::from)?;
+    Ok(target)
+}
+
 /// [`merge`] on files: `video` and `audio` in, `out` created (and truncated).
 /// The caller removes `out` on failure.
 ///

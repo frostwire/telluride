@@ -31,6 +31,7 @@
 //! | [`merge()`] | MP4/M4A/MOV (progressive or fragmented, any codec) | MP4 |
 //! | [`merge()`] | MP4 with H.264, H.265, AV1, VP9 plus AAC, Opus, MP3, or WebM/Matroska | WebM or Matroska |
 //! | [`remux_ts`] | MPEG-TS with H.264 and/or ADTS AAC | MP4 |
+//! | [`extract_audio`] | MP4-family or WebM/Matroska file with an audio track | audio-only MP4 (`.m4a`), WebM (Opus/Vorbis) or Matroska (`.mka`) |
 //!
 //! Everything else is refused with [`MuxError::Unsupported`], and the
 //! downloader then uses ffmpeg if there is one: Matroska/WebM sources into an
@@ -56,7 +57,7 @@ pub mod mp4_read;
 pub mod mp4_write;
 pub mod ts;
 
-pub use join::{merge, merge_files, remux_ts_file, Target};
+pub use join::{extract_audio, extract_audio_file, merge, merge_files, remux_ts_file, Target};
 pub use ts::remux as remux_ts;
 
 use crate::error::Error;

@@ -94,7 +94,7 @@ jobs:
         run: |
           size=$(wc -c < "dist/${{ matrix.asset }}")
           echo "### ${{ matrix.asset }}: $size bytes" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
@@ -127,7 +127,7 @@ jobs:
           find jniLibs -name '*.so' -exec ls -l {} \;
       - name: Pack in the Android jniLibs layout
         run: cd jniLibs && zip -r ../libtelluride-android.zip . && cd .. && unzip -l libtelluride-android.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: libtelluride-android
           path: jni/libtelluride-android.zip

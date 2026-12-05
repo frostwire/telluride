@@ -1,6 +1,6 @@
 //! YouTube channel URL normalization, ported from telluride.py.
 
-use telluride::normalize::normalize_youtube_channel_url as norm;
+use telluride::normalize::normalize_channel_url as norm;
 
 /// Bare channel URLs point at the Videos tab.
 #[test]

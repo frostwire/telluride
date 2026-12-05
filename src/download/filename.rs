@@ -2,7 +2,7 @@
 //! `telluride.py` uses (`restrictfilenames=True`, `trim_file_name=200`).
 //!
 //! Ported from `yt_dlp/utils/_utils.py::sanitize_filename` (restricted mode,
-//! `is_id=NO_DEFAULT`) and `YoutubeDL._prepare_filename`; cross-checked
+//! `is_id=NO_DEFAULT`) and yt-dlp's `_prepare_filename`; cross-checked
 //! against Python over `tests/fixtures/download/sanitize.tsv`.
 //!
 //! The names matter beyond looks: FrostWire reads the `Destination:` line and
@@ -203,7 +203,7 @@ fn tidy_marks(toks: Vec<Tok>) -> Vec<Tok> {
     rest.to_vec()
 }
 
-/// `sanitize_filename(s, restricted=True)` as `YoutubeDL` calls it for every
+/// `sanitize_filename(s, restricted=True)` as yt-dlp calls it for every
 /// template field: ASCII only, no spaces, never a path separator.
 ///
 /// An empty input gives an empty string; an input that sanitizes away

@@ -19,7 +19,7 @@
 //!
 //! ```text
 //! cargo run --example parse_url
-//! cargo run --example parse_url -- "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=30"
+//! cargo run --example parse_url -- "https://video.example.com/watch?v=ID&t=30"
 //! ```
 
 use telluride::extractor::{find, REGISTRY};
@@ -27,9 +27,9 @@ use telluride::url::{percent_decode, percent_encode, Url};
 
 /// URLs used when none are given.
 const SAMPLES: &[&str] = &[
-    "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=30",
-    "https://vimeo.com/76979871",
-    "https://soundcloud.com/forss/flickermood",
+    "https://video.example.com/watch?v=ID&t=30",
+    "https://video.example.com/watch?v=ID2",
+    "https://music.example.com/artist/track",
     "https://example.com/video.mp4",
     "https://some-unknown-site.example/page",
 ];

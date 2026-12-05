@@ -131,7 +131,7 @@
 //!
 //! # Where the sites live
 //!
-//! See `docs/SITES.md` for the supported-site list and `docs/PORTED.tsv` for the ledger tying
+//! See `docs/SITES.md` for what is supported and `docs/PORTED.tsv` for the ledger tying
 //! each module to the yt-dlp file and commit it mirrors.
 
 pub mod generic;
@@ -169,7 +169,7 @@ pub struct Context<'a> {
 /// Implementors are stateless unit structs (`Sync` so the registry can be a `static`). See the
 /// [module documentation](self) for the full tutorial on writing one.
 pub trait Extractor: Sync {
-    /// yt-dlp's `extractor_key`, e.g. `Youtube`. It is reported in the output as
+    /// yt-dlp's `extractor_key`, e.g. `Generic`. It is reported in the output as
     /// `extractor_key` and used in [`Error::Extractor`] messages.
     fn key(&self) -> &'static str;
 
@@ -202,10 +202,7 @@ include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 /// use telluride::extractor::find;
 /// use telluride::url::Url;
 ///
-/// let yt = Url::parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ").unwrap();
-/// assert_eq!(find(&yt).unwrap().key(), "Youtube");
-///
-/// // Anything no site claims falls through to the generic scraper.
+/// // Anything no website-specific extractor claims falls through to the generic scraper.
 /// let unknown = Url::parse("https://some-blog.invalid/post").unwrap();
 /// assert_eq!(find(&unknown).unwrap().key(), "Generic");
 /// ```

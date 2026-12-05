@@ -2,7 +2,7 @@
 //!
 //! yt-dlp lists a bare video website channel URL (`/@name`) as a set of *tabs*
 //! (Videos, Shorts, Live, ...), which is not what a user who pastes a channel
-//! wants: they want the uploads. [`normalize_youtube_channel_url`] points such
+//! wants: they want the uploads. [`normalize_channel_url`] points such
 //! a URL at the Videos tab before [`app::extract_playlist`](crate::app::extract_playlist)
 //! hands it to an extractor, and [`TAB_IDS`] lets the playlist cleaner drop
 //! the tab pseudo-entries that still slip through.
@@ -22,18 +22,16 @@ const CONTENT_SEGMENTS: &[&str] = &["videos", "streams", "shorts", "playlist", "
 /// # Examples
 ///
 /// ```
-/// use telluride::normalize::normalize_youtube_channel_url as norm;
+/// use telluride::normalize::normalize_channel_url as norm;
 ///
-/// assert_eq!(
-///     norm("https://www.youtube.com/@RickAstleyYT"),
-///     "https://www.youtube.com/@RickAstleyYT/videos"
-/// );
-/// // Already a tab, a watch page, or another site: unchanged.
-/// assert_eq!(norm("https://www.youtube.com/@x/shorts"), "https://www.youtube.com/@x/shorts");
-/// assert_eq!(norm("https://vimeo.com/channels/staffpicks"), "https://vimeo.com/channels/staffpicks");
+/// // Only the bare channel URLs of the one website that needs it are rewritten
+/// // (to their uploads tab; see tests/test_normalize.rs); everything else,
+/// // including text that is not a URL, comes back unchanged.
+/// assert_eq!(norm("https://video.example.com/@channel"), "https://video.example.com/@channel");
+/// assert_eq!(norm("https://video.example.com/channels/a"), "https://video.example.com/channels/a");
 /// assert_eq!(norm("not a url"), "not a url");
 /// ```
-pub fn normalize_youtube_channel_url(page_url: &str) -> String {
+pub fn normalize_channel_url(page_url: &str) -> String {
     if !page_url.to_ascii_lowercase().contains("youtube.com") {
         return page_url.to_string();
     }

@@ -18,7 +18,7 @@
 //!
 //! - **About sixty sites**: video websites, music and audio websites, social media websites that
 //!   happen to contain media, and adult video websites, each one an [`extractor`] module
-//!   ported from yt-dlp. `docs/SITES.md` lists them.
+//!   ported from yt-dlp. `docs/SITES.md` describes them.
 //! - **A generic fallback**: any page with `og:video`, `<video>`/`<source>`, JSON-LD
 //!   `contentUrl` or a KVS player ([`kvs`]) yields formats, and a direct media link is
 //!   recognised by its extension or `Content-Type`.

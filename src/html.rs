@@ -110,9 +110,9 @@ fn tags<'a>(html: &'a str, name: &str) -> Vec<&'a str> {
 /// ```
 /// use telluride::html::meta_content;
 ///
-/// let page = r#"<meta name="twitter:title" content="T"><meta property="og:title" content="O">"#;
+/// let page = r#"<meta name="og:description" content="T"><meta property="og:title" content="O">"#;
 /// // The order of `names` decides, not the order in the page.
-/// assert_eq!(meta_content(page, &["og:title", "twitter:title"]).as_deref(), Some("O"));
+/// assert_eq!(meta_content(page, &["og:title", "og:description"]).as_deref(), Some("O"));
 /// assert_eq!(meta_content(page, &["og:image"]), None);
 /// ```
 pub fn meta_content(html: &str, names: &[&str]) -> Option<String> {

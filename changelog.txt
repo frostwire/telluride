@@ -5,21 +5,21 @@ build 50 - UNRELEASED
 
 build 49 - dec/01/2026
  - Telluride is rewritten in Rust: one native program of about 4 MB instead of 17 MB, no Python, no yt-dlp at runtime, certificates checked by default; the extractors are ports of yt-dlp's, with their upstream commit recorded in docs/PORTED.tsv
- - understands Facebook, Instagram, Threads, X, TikTok, Reddit (v.redd.it), Twitch, Bluesky, Pinterest, Rumble, Rutube, OK.ru, Bandcamp, Mixcloud, Audius, BandLab, PeerTube instances and many more, with a generic fallback for any page that has a plain media link, og:video or a video element
+ - understands many video websites, social media websites that happen to contain media (posts, reels, clips), music websites and decentralized video instances, with a generic fallback for any page that has a plain media link, og:video or a video element
  - downloads HLS and DASH streams itself (progress, resume, merge with ffmpeg) and tests the direct links it finds, offering only those the site answers
  - fix:a bot-check page (Cloudflare) is reported as such, with the site name, instead of "nothing found"; the Android library answers with the reason as an error object
- - update:independent requests of a page run in parallel and the SoundCloud client id is kept on disk, so slow sites answer sooner; the YouTube player solver is warmed up in the background on Android
+ - update:independent requests of a page run in parallel and a music website's client id is kept on disk, so slow sites answer sooner; the video player solver is warmed up in the background on Android
  - update:also published as a library on crates.io (telluride-rs), with a documented API, runnable examples and an architecture guide; the repository is a classic Cargo project (Cargo.toml and src/ at the top level)
- - fix:Bluesky links of the form at://did:plc:.../app.bsky.feed.post/ID are recognised (they were rejected as having a port)
- - fix:Streamable links with www. in front are recognised
- - fix:OK.ru no longer lists an RTMP link, which nothing could download
- - fix:Audius tries the next of its servers when the first one is down, instead of failing every link
+ - fix:links of a decentralized social network's post form are recognised (they were rejected as having a port)
+ - fix:video website links with www. in front are recognised
+ - fix:a Russian-language video website no longer lists an RTMP link, which nothing could download
+ - fix:a music website with several servers tries the next one when the first is down, instead of failing every link
  - fix:a link with percent-escapes in it (?q=a%26b, %20) is looked up as written; only a link that is entirely percent-encoded is decoded first
  - fix:a download size just under a unit boundary (for example 1 EiB minus a few KiB) is shown in the smaller unit, so FrostWire's progress parser always understands the line (found by the nightly fuzz run)
  - update:releases are one command on the maintainer's Mac (tools/release.sh N --go): CI only builds, then the script downloads, signs and notarizes the macOS binaries, signs the Windows one with the DigiCert token, publishes the GitHub release with a blog post draft and points frostwire.com at it; phased and restartable
  - update:README explains step by step how to use the library in an Android app and from a desktop Java program (the command line program is recommended there); tools/build_jni.sh and a manual workflow build the JNI library for desktop JVMs on every OS, without shipping it with releases
  - fix:a video the site has deleted is reported as deleted instead of "Unable to extract hash"
- - update:the extractor health report names no media URLs, and its model of FrostWire now includes SoundCloud tracks that only exist as HLS audio
+ - update:the extractor health report names no media URLs, and its model of FrostWire now includes music tracks that only exist as HLS audio
  - update:dependencies updated (aes 0.9, cbc 0.2, http 1.6, benchmark framework 0.8); a Makefile now fronts every build, test, release and CI command (run make)
  - update:the license is MIT; the README has a Legal section: Telluride is a backup tool for your own, public domain, Creative Commons and other legal videos
 
@@ -35,7 +35,7 @@ build 48 - oct/28/2026
  - fix:macOS CI builds now run on native runners (macos-15-intel for x86_64, macos-15 for arm64) with the architecture asserted at build time: the previous telluride_macos.x86_64 was actually an arm64 binary (built on the Apple Silicon macos-14 runner) and failed on Intel Macs with "Bad CPU type in executable"
 
 build 47 - aug/28/2026
- - yt-dlp 2026.7.4 -> 2026.8.19 (fixes YouTube HTTP 403 from rejected ANDROID_VR URLs)
+ - yt-dlp 2026.7.4 -> 2026.8.19 (fixes HTTP 403 from rejected video player URLs)
  - fix: channel /videos append matches path segments, not substrings (/c/watchthis)
 
 build 46 - aug/17/2026
@@ -55,7 +55,7 @@ build 45 - apr/13/2026
  - synced with FrostWire core
  - NEW: --playlist/-p flag to extract playlist/channel entries (up to 50) as JSON
  - extract_flat=True for fast listing, no video download during playlist mode
- - fix: append /videos to YouTube channel URLs to get video entries instead of tab entries
+ - fix: append /videos to channel URLs to get video entries instead of tab entries
 
 build 44 - mar/21/2026
  - yt_dlp 2026.3.3 -> 2026.3.17
@@ -128,7 +128,7 @@ build 33 - aug/18/2024
  - dev: pyinstaller-6.10.0
 
 build 32 - jun/07/2024
- - x.com url support
+ - support for a social media website's new domain
  - yt_dlp-2024.5.27
  - dev: pyinstaller-6.7.0
  - dev: pylint-3.2.3
@@ -211,7 +211,7 @@ build 24 - jan/04/2023
 
 build 23 - oct/11/2022
  - replaced youtube_dl for yt_dlp fork
- - supports TikTok, Instagram Reels and YouTube Stories
+ - supports short social media videos, reels and stories
  - yt-dlp-2022.10.4
  - python 3.10.8
  - pip-22.2.2

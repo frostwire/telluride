@@ -46,7 +46,7 @@ use crate::error::{Error, Result};
 use crate::extractor::{self, Context};
 use crate::http::Fetcher;
 use crate::model::{Entry, Extracted, Info, Playlist, MAX_PLAYLIST_ENTRIES};
-use crate::normalize::{normalize_youtube_channel_url, TAB_IDS};
+use crate::normalize::{normalize_channel_url, TAB_IDS};
 use std::io::Write;
 
 /// Build number printed in the banner; FrostWire's `TellurideBuild` parses it.
@@ -363,7 +363,7 @@ fn extract_unchecked(ctx: &Context<'_>, page_url: &str) -> Result<Info> {
 /// `-p`: flat playlist or channel listing, at most `ctx.max_entries` entries (50 for the CLI).
 ///
 /// A bare channel URL of a video website is first pointed at its Videos tab
-/// ([`normalize_youtube_channel_url`]). If the URL turns out to be a single
+/// ([`normalize_channel_url`]). If the URL turns out to be a single
 /// video the result is a one-entry playlist, so FrostWire's playlist view works for any URL.
 /// Channel-tab pseudo entries and empty entries are dropped ([`clean_entries`]).
 ///
@@ -384,7 +384,7 @@ fn extract_unchecked(ctx: &Context<'_>, page_url: &str) -> Result<Info> {
 /// # Ok::<(), telluride::Error>(())
 /// ```
 pub fn extract_playlist(ctx: &Context<'_>, page_url: &str) -> Result<Playlist> {
-    let normalized = normalize_youtube_channel_url(page_url);
+    let normalized = normalize_channel_url(page_url);
     let (title, extractor, raw) = match extractor::extract(ctx, &normalized)? {
         Extracted::Playlist(p) => (p.title, p.extractor, p.entries),
         Extracted::Video(info) => {

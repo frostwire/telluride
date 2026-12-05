@@ -14,7 +14,7 @@
 //! 2. **Content type.** Otherwise the page is fetched; if the server answers with a media MIME
 //!    type (see [`ext_from_mime`]), the final URL after redirects is the one format.
 //! 3. **Page scraping** ([`scrape_page`]): a KVS player (`crate::kvs`) first, then `og:video`
-//!    and `twitter:player:stream` meta tags, `<video>`/`<source>` elements and JSON-LD
+//!    and player-card meta tags, `<video>`/`<source>` elements and JSON-LD
 //!    `contentUrl`. Relative links are resolved against the page. Title, thumbnail,
 //!    description and upload date come from Open Graph / JSON-LD metadata.
 //!
@@ -203,7 +203,7 @@ impl Extractor for Generic {
 /// when there are none.
 ///
 /// Sources are tried in this order and de-duplicated by URL: the KVS player, `og:video*` /
-/// `twitter:player:stream` / `og:audio` meta tags, `<video>`/`<source>` elements, JSON-LD
+/// player-card and `og:audio` meta tags, `<video>`/`<source>` elements, JSON-LD
 /// `contentUrl`. A candidate counts only if it resolves to an http(s) URL and has a media
 /// extension or declared MIME type. Other extractors reuse this for sites that follow the
 /// conventions (see [`example_site`](super::example_site)).

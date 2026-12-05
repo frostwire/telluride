@@ -39,7 +39,7 @@ fn main() {
             dir.join(n).join("mod.rs")
         };
         out.push_str(&format!(
-            "#[path = {:?}]\npub mod {n};\n",
+            "#[doc(hidden)]\n#[path = {:?}]\npub mod {n};\n",
             path.display().to_string()
         ));
     }

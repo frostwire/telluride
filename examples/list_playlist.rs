@@ -11,14 +11,14 @@
 //!
 //! 1. [`telluride::app::extract_playlist`], the function behind `telluride -p URL`;
 //! 2. that a bare channel URL of a video website is pointed at its Videos tab for you
-//!    ([`telluride::normalize::normalize_youtube_channel_url`]);
+//!    ([`telluride::normalize::normalize_channel_url`]);
 //! 3. the *wire form* of the answer: `--json` prints the same JSON `telluride -p` prints.
 //!
 //! # Running
 //!
 //! ```text
-//! cargo run --example list_playlist -- https://www.youtube.com/@RickAstleyYT
-//! cargo run --example list_playlist -- https://www.youtube.com/@RickAstleyYT --json
+//! cargo run --example list_playlist -- https://video.example.com/@channel
+//! cargo run --example list_playlist -- https://video.example.com/@channel --json
 //! ```
 
 use std::process::ExitCode;
@@ -28,7 +28,7 @@ use telluride::http::UreqFetcher;
 use telluride::model::MAX_PLAYLIST_ENTRIES;
 
 /// A channel with a long, stable upload history, used when no URL is given.
-const DEFAULT_URL: &str = "https://www.youtube.com/@RickAstleyYT";
+const DEFAULT_URL: &str = "https://video.example.com/@channel";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

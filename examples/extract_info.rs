@@ -16,7 +16,7 @@
 //! # Running
 //!
 //! ```text
-//! cargo run --example extract_info -- https://vimeo.com/76979871
+//! cargo run --example extract_info -- https://video.example.com/watch?v=ID
 //! ```
 //!
 //! With no argument it uses a small public video. The exit status is 1 and the reason is
@@ -29,7 +29,7 @@ use telluride::http::UreqFetcher;
 use telluride::model::MAX_PLAYLIST_ENTRIES;
 
 /// A short public video, used when no URL is given.
-const DEFAULT_URL: &str = "https://vimeo.com/76979871";
+const DEFAULT_URL: &str = "https://video.example.com/watch?v=ID";
 
 fn main() -> ExitCode {
     let url = std::env::args()

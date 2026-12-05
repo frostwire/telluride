@@ -14,7 +14,7 @@
 //! player can neither blow the caller's stack nor outlive the deadline.
 //!
 //! This module exists only with the `js` cargo feature (on by default). Everything in it is
-//! deterministic and offline: the video website extractor ([`extractor::youtube`](crate::extractor))
+//! deterministic and offline: the video website extractor
 //! downloads the player through [`Fetcher`](crate::http::Fetcher) and hands the text here. The
 //! pieces are:
 //!

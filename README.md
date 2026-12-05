@@ -93,7 +93,7 @@ The output is a contract with FrostWire (`TellurideParser`, `TellurideJSONResult
 
 Telluride has dedicated extractors for many video websites, for audio and music websites, and for social media websites that happen to contain media (posts, reels, clips and live broadcast recordings), including a few adult video websites. The challenge solver some video websites need is built in. Any other page with a plain video or audio link, an `og:video` tag or a `<video>` element is handled by the generic extractor.
 
-The target is the few hundred sites people actually paste into FrostWire, not all of yt-dlp's thousand. The ranked list and what is still to do is in [`docs/SITES.md`](docs/SITES.md).
+The target is the few hundred websites people actually paste into FrostWire, not all of yt-dlp's thousand. How they are chosen and what the limits are is in [`docs/SITES.md`](docs/SITES.md).
 
 Honest limits:
 
@@ -238,7 +238,7 @@ Telluride is not affiliated with the yt-dlp project. Its extractors are ports of
 
 **No warranty.** Telluride is provided under the [MIT License](LICENSE) "as is", without warranties of any kind, and its authors are not liable for how it is used. Sites change and so do laws: check that what you are about to download is yours to download.
 
-Legal content to try it on, from the same places FrostWire points people to: [Creative Commons](https://creativecommons.org/), the [Internet Archive](https://archive.org/details/movies) public domain films, [Wikimedia Commons](https://commons.wikimedia.org/) and [Vodo](https://vodo.net/).
+Legal content to try it on: works released under a Creative Commons license, public domain films and recordings, and your own videos.
 
 ## License
 

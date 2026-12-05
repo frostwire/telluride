@@ -341,7 +341,7 @@ fn test_a_size_just_below_a_unit_boundary_stays_in_the_smaller_unit() {
 }
 
 /// Replays for the container layer (`src/container`): the same assertions as
-/// `fuzz/fuzz_targets/{mp4_read,mkv_read}.rs`.
+/// `fuzz/fuzz_targets/{mp4_read,mkv_read,ts_demux}.rs`.
 mod container_replay {
     use super::inputs;
     use std::io::Cursor;
@@ -349,6 +349,7 @@ mod container_replay {
     use telluride::container::mkv_write::{codec_id, MkvWriter};
     use telluride::container::mp4_read::read_tracks;
     use telluride::container::mp4_write::{Mp4Writer, SampleMeta};
+    use telluride::container::ts::remux;
     use telluride::container::{MAX_SAMPLE_SIZE, MAX_TIME};
 
     /// Same assertions as `fuzz/fuzz_targets/mp4_read.rs`.
@@ -433,6 +434,21 @@ mod container_replay {
         mkv_read::read_tracks(&mut out).unwrap();
     }
 
+    /// Same assertions as `fuzz/fuzz_targets/ts_demux.rs`.
+    fn replay_ts_demux(data: &[u8]) {
+        let Ok(out) = remux(data, Cursor::new(Vec::new())) else {
+            return;
+        };
+        let bytes = out.into_inner();
+        let tracks = read_tracks(&mut Cursor::new(&bytes)).unwrap();
+        assert!(!tracks.is_empty());
+        for t in &tracks {
+            for s in &t.samples {
+                assert!(s.offset + u64::from(s.size) <= bytes.len() as u64);
+            }
+        }
+    }
+
     fn replay_all(target: &str, replay: fn(&[u8])) {
         let all = inputs(target);
         assert!(!all.is_empty(), "{target} has no inputs");
@@ -450,5 +466,10 @@ mod container_replay {
     #[test]
     fn test_mkv_read_regressions() {
         replay_all("mkv_read", replay_mkv_read);
+    }
+
+    #[test]
+    fn test_ts_demux_regressions() {
+        replay_all("ts_demux", replay_ts_demux);
     }
 }

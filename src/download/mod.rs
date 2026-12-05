@@ -3,9 +3,9 @@
 //! The default mode mirrors yt-dlp's `bestvideo*+bestaudio/best` (video and
 //! audio streams merged by [`crate::container`], pure Rust, else the best muxed
 //! file); `-a` mirrors `bestaudio/best` plus `FFmpegExtractAudio` to mp3/192,
-//! which needs the system ffmpeg (it is a real encode). Everything printed
-//! follows yt-dlp's wording because FrostWire's `TellurideParser` reads it
-//! (see [`progress`]).
+//! the one step that still needs the system ffmpeg (it is a real encode).
+//! Everything printed follows yt-dlp's wording because FrostWire's
+//! `TellurideParser` reads it (see [`progress`]).
 //!
 //! # Pipeline
 //!
@@ -24,7 +24,9 @@
 //!     ▼
 //!   Merge : container::merge (video + audio -> <name>.<ext>, halves deleted;
 //!           ffmpeg::merge only for pairs the pure-Rust code refuses)
-//!   Audio : ffmpeg::extract_mp3 (needs ffmpeg)     Hls : FixupM3u8 (MPEG-TS -> MP4 remux)
+//!   Audio : ffmpeg::extract_mp3 (needs ffmpeg)
+//!   Hls   : FixupM3u8 (container::remux_ts_file, MPEG-TS -> MP4; ffmpeg only
+//!           for streams the demuxer refuses)
 //! ```
 //!
 //! Output file names come from [`filename`]; every line printed while this
@@ -37,8 +39,8 @@
 //! - [`hls`] and [`dash`]: turn a manifest format into fragment jobs.
 //! - [`fragments`]: download fragment jobs into one file.
 //! - [`ffmpeg`]: locate and drive the system ffmpeg (mp3 extraction, and the
-//!   fallback for the rare merge the pure-Rust code refuses).
-//! - [`crate::container`]: MP4 and WebM/Matroska in pure Rust.
+//!   fallback for the rare merge or remux the pure-Rust code refuses).
+//! - [`crate::container`]: MP4, WebM/Matroska and MPEG-TS in pure Rust.
 //! - [`filename`]: yt-dlp-compatible output names.
 //! - [`progress`]: the `[download]` lines FrostWire parses.
 
@@ -77,9 +79,9 @@ use transfer::{Job, TransferConfig};
 pub struct Config {
     /// Output directory; FrostWire sets the process cwd, so `.`.
     pub dir: PathBuf,
-    /// The ffmpeg binary, if one was found. Needed for `-a` (mp3), for HLS
-    /// fix-ups and as the fallback for merges the pure-Rust container code
-    /// refuses; ordinary merges never touch it.
+    /// The ffmpeg binary, if one was found. Needed for `-a` (mp3) and as the
+    /// fallback for merges and HLS fix-ups the pure-Rust container code
+    /// refuses; ordinary downloads never touch it.
     pub ffmpeg: Option<PathBuf>,
     /// HTTP transfer knobs.
     pub transfer: TransferConfig,
@@ -415,7 +417,9 @@ fn fetch_format(
 }
 
 /// yt-dlp's `FFmpegFixupM3u8PP`: HLS segments are usually MPEG-TS, which does
-/// not belong in an `.mp4`; remux it (no re-encoding) when ffmpeg is there.
+/// not belong in an `.mp4`; remux it (no re-encoding) in pure Rust. A stream
+/// the demuxer refuses (HEVC, MP3, AC-3, ...) goes to ffmpeg when installed;
+/// otherwise the file stays as downloaded, with a warning.
 fn fixup_m3u8(cfg: &Config, dest: &Path, rep: &mut Reporter<'_>) {
     let in_mp4_family = dest
         .extension()
@@ -424,10 +428,6 @@ fn fixup_m3u8(cfg: &Config, dest: &Path, rep: &mut Reporter<'_>) {
     if !in_mp4_family || !ffmpeg::looks_like_mpegts(dest) {
         return;
     }
-    let Some(ff) = cfg.ffmpeg.as_deref() else {
-        rep.line("WARNING: ffmpeg not found. The downloaded HLS file is MPEG-TS inside an .mp4 name; install ffmpeg to fix the container");
-        return;
-    };
     rep.line(&format!(
         "[FixupM3u8] Fixing MPEG-TS in MP4 container of \"{}\"",
         dest.display()
@@ -435,9 +435,25 @@ fn fixup_m3u8(cfg: &Config, dest: &Path, rep: &mut Reporter<'_>) {
     let mut temp = dest.as_os_str().to_os_string();
     temp.push(".fixup.mp4");
     let temp = PathBuf::from(temp);
-    if ffmpeg::remux_ts_to_mp4(ff, dest, &temp).is_ok() && std::fs::rename(&temp, dest).is_ok() {
+    let native = container::remux_ts_file(dest, &temp);
+    if native.is_ok() && std::fs::rename(&temp, dest).is_ok() {
         return;
     }
     let _ = std::fs::remove_file(&temp);
-    rep.line("WARNING: could not fix the MPEG-TS container; keeping the file as downloaded");
+    let refused = matches!(native, Err(container::MuxError::Unsupported(_)));
+    match cfg.ffmpeg.as_deref() {
+        Some(ff) => {
+            if ffmpeg::remux_ts_to_mp4(ff, dest, &temp).is_ok()
+                && std::fs::rename(&temp, dest).is_ok()
+            {
+                return;
+            }
+            let _ = std::fs::remove_file(&temp);
+            rep.line("WARNING: could not fix the MPEG-TS container; keeping the file as downloaded");
+        }
+        None if refused => rep.line(
+            "WARNING: ffmpeg not found. The downloaded HLS file is MPEG-TS inside an .mp4 name; install ffmpeg to fix the container",
+        ),
+        None => rep.line("WARNING: could not fix the MPEG-TS container; keeping the file as downloaded"),
+    }
 }

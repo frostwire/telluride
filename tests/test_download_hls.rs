@@ -739,7 +739,8 @@ fn real_hls(name: &str, aes: bool) {
     let dir = scratch(&format!("{name}-out"));
     let (r, log) = run(
         &hls_info(&srv.url("/index.m3u8")),
-        &config(&dir, Some(ffmpeg.clone()), true),
+        // no ffmpeg given to the downloader: the remux is pure Rust
+        &config(&dir, None, true),
     );
     r.unwrap();
     assert!(log.contains("[FixupM3u8]"), "{log}");
@@ -777,7 +778,7 @@ fn test_real_aes128_hls_made_by_ffmpeg_decrypts_to_a_playable_mp4() {
 }
 
 #[test]
-fn test_ts_hls_without_ffmpeg_warns_and_keeps_the_raw_file() {
+fn test_ts_hls_without_ffmpeg_is_still_remuxed_into_a_real_mp4() {
     let Some(ffmpeg) = find_ffmpeg() else {
         eprintln!("skipped: ffmpeg is not installed");
         return;
@@ -791,8 +792,15 @@ fn test_ts_hls_without_ffmpeg_warns_and_keeps_the_raw_file() {
         &config(&dir, None, true),
     );
     r.unwrap();
-    assert!(log.contains("WARNING: ffmpeg not found. The downloaded HLS file is MPEG-TS"));
-    assert_eq!(output(&dir)[0], 0x47);
+    assert!(!log.contains("WARNING"), "{log}");
+    assert!(log.contains("[FixupM3u8]"), "{log}");
+    let out = output(&dir);
+    assert_eq!(&out[4..8], b"ftyp", "the file is an MP4, not MPEG-TS");
+    let text = probe(&ffmpeg, &dir.join(OUT));
+    assert!(
+        text.contains("Video: h264") && text.contains("Audio: aac"),
+        "{text}"
+    );
 }
 
 // ---- playlist and fragment edge cases -----------------------------------------
@@ -1033,4 +1041,93 @@ fn test_an_existing_output_file_is_not_downloaded_again() {
         before + 1,
         "only the playlist is re-read, once"
     );
+}
+
+// ---- MPEG-TS that the pure-Rust remux refuses --------------------------------
+
+/// A one-segment playlist whose segment is the HEVC transport stream fixture.
+fn hevc_server() -> Server {
+    let ts = common::fixture_bytes("container/v_hevc.ts");
+    Server::start(Box::new(move |req| {
+        if req.path == "/index.m3u8" {
+            Reply::ok(
+                b"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nseg0.ts\n#EXT-X-ENDLIST\n".to_vec(),
+            )
+        } else {
+            Reply::ok(ts.clone())
+        }
+    }))
+}
+
+/// HEVC in MPEG-TS is outside the pure-Rust remux: without ffmpeg the file is
+/// kept as downloaded and the warning asks for ffmpeg.
+#[test]
+fn test_hevc_ts_hls_without_ffmpeg_warns_and_keeps_the_raw_file() {
+    let srv = hevc_server();
+    let dir = scratch("hevc-nofx");
+    let (r, log) = run(
+        &hls_info(&srv.url("/index.m3u8")),
+        &config(&dir, None, true),
+    );
+    r.unwrap();
+    assert!(
+        log.contains("WARNING: ffmpeg not found. The downloaded HLS file is MPEG-TS"),
+        "{log}"
+    );
+    assert_eq!(output(&dir)[0], 0x47);
+    assert!(!dir.join(format!("{OUT}.fixup.mp4")).exists());
+}
+
+/// ...and with ffmpeg installed the same stream is remuxed by it.
+#[test]
+fn test_hevc_ts_hls_falls_back_to_ffmpeg_when_present() {
+    let Some(ffmpeg) = find_ffmpeg() else {
+        eprintln!("skipped: ffmpeg is not installed");
+        return;
+    };
+    let srv = hevc_server();
+    let dir = scratch("hevc-fx");
+    let (r, log) = run(
+        &hls_info(&srv.url("/index.m3u8")),
+        &config(&dir, Some(ffmpeg.clone()), true),
+    );
+    r.unwrap();
+    assert!(
+        log.contains("[FixupM3u8]") && !log.contains("WARNING"),
+        "{log}"
+    );
+    assert_eq!(&output(&dir)[4..8], b"ftyp");
+    assert!(probe(&ffmpeg, &dir.join(OUT)).contains("Video: hevc"));
+}
+
+/// A transport stream that is garbage keeps its bytes and warns generically.
+#[test]
+fn test_unfixable_ts_keeps_the_file_with_a_warning() {
+    let mut ts = vec![0u8; 188 * 4];
+    for i in 0..4 {
+        ts[i * 188] = 0x47;
+        ts[i * 188 + 1] = 0x1F;
+        ts[i * 188 + 2] = 0xFF;
+        ts[i * 188 + 3] = 0x10;
+    }
+    let srv = Server::start(Box::new(move |req| {
+        if req.path == "/index.m3u8" {
+            Reply::ok(
+                b"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nseg0.ts\n#EXT-X-ENDLIST\n".to_vec(),
+            )
+        } else {
+            Reply::ok(ts.clone())
+        }
+    }));
+    let dir = scratch("junk-ts");
+    let (r, log) = run(
+        &hls_info(&srv.url("/index.m3u8")),
+        &config(&dir, None, true),
+    );
+    r.unwrap();
+    assert!(
+        log.contains("WARNING: could not fix the MPEG-TS container"),
+        "{log}"
+    );
+    assert_eq!(output(&dir)[0], 0x47);
 }

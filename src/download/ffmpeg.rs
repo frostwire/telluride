@@ -1,18 +1,25 @@
-//! The system `ffmpeg`: finding it, merging a video and an audio stream
-//! (`-c copy`), and converting audio to 192 kbit/s mp3 like yt-dlp's
-//! `FFmpegMergerPP` and `FFmpegExtractAudio`.
+//! The system `ffmpeg`: finding it, converting audio to 192 kbit/s mp3 like
+//! yt-dlp's `FFmpegExtractAudio`, and (as a fallback only) merging and
+//! remuxing like `FFmpegMergerPP` and `FFmpegFixupM3u8PP`.
 //!
-//! Telluride does not link a media library: it shells out to the system
-//! `ffmpeg`, which FrostWire ships beside the executable. Every invocation is
+//! **Only mp3 extraction needs ffmpeg.** Merging a video file and an audio file
+//! and rewrapping HLS (MPEG-TS) as MP4 are done in pure Rust by
+//! [`crate::container`]; [`merge`] and [`remux_ts_to_mp4`] run only when that
+//! code refuses a rare input (a WebM pair destined for MP4, HEVC or AC-3 in
+//! MPEG-TS, ...) and an ffmpeg happens to be installed.
+//!
+//! Telluride does not link a media library and FrostWire does not ship ffmpeg:
+//! the binary is looked up next to the Telluride executable and then on
+//! `PATH`, which is where a user who installed it put it. Every invocation is
 //! `ffmpeg -y -hide_banner -loglevel error <args>` with stdin closed; a
 //! failure becomes [`Error::Postprocessing`] carrying the last line of
 //! ffmpeg's stderr (truncated, so no output path or token floods the log).
 //!
-//! | Function | yt-dlp equivalent | ffmpeg operation |
-//! |---|---|---|
-//! | [`merge`] | `FFmpegMergerPP` | `-c copy -map 0:v:0 -map 1:a:0` |
-//! | [`extract_mp3`] | `FFmpegExtractAudio` | `-vn -acodec libmp3lame -b:a 192k` |
-//! | [`remux_ts_to_mp4`] | `FFmpegFixupM3u8PP` | `-c copy -f mp4` (+ `aac_adtstoasc`) |
+//! | Function | yt-dlp equivalent | ffmpeg operation | Needed? |
+//! |---|---|---|---|
+//! | [`extract_mp3`] | `FFmpegExtractAudio` | `-vn -acodec libmp3lame -b:a 192k` | always (a real encode) |
+//! | [`merge`] | `FFmpegMergerPP` | `-c copy -map 0:v:0 -map 1:a:0` | fallback only |
+//! | [`remux_ts_to_mp4`] | `FFmpegFixupM3u8PP` | `-c copy -f mp4` (+ `aac_adtstoasc`) | fallback only |
 //!
 //! # Example
 //!
@@ -34,7 +41,8 @@ use std::process::{Command, Stdio};
 pub const MISSING_MESSAGE: &str =
     "ffprobe and ffmpeg not found. Please install or provide the path using --ffmpeg-location";
 
-/// The error to report when ffmpeg is needed and absent
+/// The error to report when ffmpeg is needed and absent (mp3 extraction, or a
+/// merge the pure-Rust code refused)
 /// ([`Error::Postprocessing`] with [`MISSING_MESSAGE`]).
 ///
 /// ```
@@ -45,8 +53,8 @@ pub fn missing() -> Error {
     Error::Postprocessing(MISSING_MESSAGE.to_string())
 }
 
-/// Looks for `ffmpeg` in `exe_dir` first (FrostWire ships it next to
-/// `telluride`), then in each directory of `path_var`.
+/// Looks for `ffmpeg` in `exe_dir` first (next to `telluride`, where a user
+/// may have put one), then in each directory of `path_var`.
 ///
 /// Taking both locations as arguments (rather than reading the environment)
 /// keeps the search pure and testable; [`find_ffmpeg`] supplies the real
@@ -104,7 +112,7 @@ fn run(ffmpeg: &Path, args: &[&OsStr]) -> Result<()> {
     )))
 }
 
-/// Copies the first video stream of `video` and the first audio stream of
+/// Fallback for [`crate::container::merge_files`]: copies the first video stream of `video` and the first audio stream of
 /// `audio` into `out` without re-encoding. `out`'s extension picks the
 /// container; the caller chose one both codecs fit (see
 /// [`super::select::merge_ext`]).
@@ -168,10 +176,11 @@ pub fn looks_like_mpegts(path: &Path) -> bool {
         return false;
     };
     let n = f.read(&mut head).unwrap_or(0);
-    n > 376 && head[0] == 0x47 && head[188] == 0x47 && head[376] == 0x47
+    crate::container::ts::looks_like_mpegts(&head[..n])
 }
 
-/// Rewraps MPEG-TS as MP4 without re-encoding. AAC from TS is ADTS, which MP4
+/// Fallback for [`crate::container::remux_ts_file`]: rewraps MPEG-TS as MP4
+/// without re-encoding. AAC from TS is ADTS, which MP4
 /// wants as raw AAC, so `aac_adtstoasc` is tried first and dropped when the
 /// audio is not AAC (as yt-dlp's `FFmpegFixupM3u8PP` decides with ffprobe).
 ///

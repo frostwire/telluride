@@ -1,5 +1,5 @@
-//! The operation the downloader needs instead of ffmpeg: joining a video file
-//! and an audio file into one ([`merge()`]).
+//! The two operations the downloader needs: joining a video file and an audio
+//! file into one ([`merge`]), and rewrapping an HLS download ([`remux_ts_file`]).
 //!
 //! `merge` is the pure-Rust `ffmpeg -i video -i audio -c copy -map 0:v:0
 //! -map 1:a:0 out`: it takes the first video track of the first file and the
@@ -247,4 +247,17 @@ pub fn merge_files(video: &Path, audio: &Path, out: &Path, target: Target) -> Mu
     let of = BufWriter::with_capacity(1024 * 1024, File::create(out)?);
     let mut of = merge(&mut vf, &mut af, of, target)?;
     of.flush().map_err(MuxError::from)
+}
+
+/// Rewraps the MPEG-TS file `src` as an MP4 at `out` (created, truncated;
+/// the caller removes it on failure). See [`super::ts`] for what is handled.
+///
+/// # Errors
+/// As [`super::ts::remux`], plus [`MuxError::Io`] when a file cannot be
+/// opened.
+pub fn remux_ts_file(src: &Path, out: &Path) -> MuxResult<()> {
+    let input = BufReader::with_capacity(256 * 1024, File::open(src)?);
+    let output = BufWriter::with_capacity(1024 * 1024, File::create(out)?);
+    let mut output = super::ts::remux(input, output)?;
+    output.flush().map_err(MuxError::from)
 }

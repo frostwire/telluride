@@ -1,8 +1,9 @@
 //! Pure-Rust media containers: reading MP4 and Matroska/WebM, writing both,
-//! and the operation Telluride needs from them instead of ffmpeg: [`merge()`]
-//! (one video file plus one audio file into one file).
+//! demuxing MPEG-TS, and the two operations Telluride needs from them
+//! without ffmpeg: [`merge()`] (one video file plus one audio file into one
+//! file) and [`remux_ts`] (an HLS download, MPEG-TS, into MP4).
 //!
-//! Merging only moves compressed samples from one container to
+//! Both operations only move compressed samples from one container to
 //! another; nothing is decoded or re-encoded, which is why a few hundred
 //! lines of box and element handling replace a media framework. The
 //! one thing that still needs ffmpeg is mp3 extraction (a real encode), see
@@ -20,6 +21,7 @@
 //! ```text
 //!   .mp4 / .m4a (fragmented or not) --mp4_read-----+
 //!   .webm / .mkv ---------------------mkv_read-----+--> Vec<Track> --merge--> Mp4Writer | MkvWriter
+//!   .ts (HLS segments) ---------------ts (stream)--+---------------remux_ts-> Mp4Writer
 //! ```
 //!
 //! # What is supported
@@ -28,12 +30,14 @@
 //! |---|---|---|
 //! | [`merge()`] | MP4/M4A/MOV (progressive or fragmented, any codec) | MP4 |
 //! | [`merge()`] | MP4 with H.264, H.265, AV1, VP9 plus AAC, Opus, MP3, or WebM/Matroska | WebM or Matroska |
+//! | [`remux_ts`] | MPEG-TS with H.264 and/or ADTS AAC | MP4 |
 //!
 //! Everything else is refused with [`MuxError::Unsupported`], and the
 //! downloader then uses ffmpeg if there is one: Matroska/WebM sources into an
 //! MP4 container (a decode order is needed that Matroska does not store, and no
 //! video website hands those pairs out), laced Matroska blocks, encrypted
-//! Matroska, and sample entries a Matroska output has no mapping for.
+//! Matroska, MPEG-TS with HEVC, MPEG-2, AC-3, MP3 or LATM AAC, and sample
+//! entries a Matroska output has no mapping for.
 //!
 //! # Safety against hostile input
 //!
@@ -41,16 +45,19 @@
 //! is really there before anything is allocated, tables are capped
 //! ([`MAX_SAMPLES`], [`MAX_BOX`], [`MAX_SAMPLE_SIZE`]), nothing recurses
 //! without a depth limit and no function panics on any byte string (the
-//! `mp4_read` and `mkv_read` fuzz targets run the readers on
+//! `mp4_read`, `mkv_read` and `ts_demux` fuzz targets run the readers on
 //! arbitrary bytes).
 
+pub mod avc;
 pub mod join;
 pub mod mkv_read;
 pub mod mkv_write;
 pub mod mp4_read;
 pub mod mp4_write;
+pub mod ts;
 
-pub use join::{merge, merge_files, Target};
+pub use join::{merge, merge_files, remux_ts_file, Target};
+pub use ts::remux as remux_ts;
 
 use crate::error::Error;
 use std::io::{Read, Seek, SeekFrom};

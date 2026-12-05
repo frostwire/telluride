@@ -244,7 +244,7 @@ Legal content to try it on, from the same places FrostWire points people to: [Cr
 
 [MIT](LICENSE). Copyright (c) 2020-2026 FrostWire LLC.
 
-Telluride build 49.0.0, as published on crates.io before this change, was released under the Apache License 2.0; every later version is MIT. MIT is permissive and compatible with the Apache License 2.0 and with the GPL, so Telluride can be bundled with FrostWire (GPL 3.0) and used from Apache-licensed projects; all its dependencies are under MIT, Apache 2.0, ISC, BSD, Zlib or similar permissive licenses. The extractors are ports of [yt-dlp](https://github.com/yt-dlp/yt-dlp)'s work, which is in the public domain (Unlicense).
+Telluride is MIT licensed. MIT is permissive and compatible with the GPL, so Telluride can be bundled with FrostWire (GPL 3.0) and used from projects under permissive licenses; all its dependencies are under MIT, Apache 2.0, ISC, BSD, Zlib or similar permissive licenses. The extractors are ports of [yt-dlp](https://github.com/yt-dlp/yt-dlp)'s work, which is in the public domain (Unlicense).
 
 ## Donations
 

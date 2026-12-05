@@ -2,8 +2,9 @@
 //!
 //! The default mode mirrors yt-dlp's `bestvideo*+bestaudio/best` (video and
 //! audio streams merged by [`crate::container`], pure Rust, else the best muxed
-//! file); `-a` mirrors `bestaudio/best` plus `FFmpegExtractAudio` to mp3/192,
-//! the one step that still needs the system ffmpeg (it is a real encode).
+//! file); `-a` mirrors `bestaudio/best`: the best audio stream is saved as it
+//! is (MP3 copied through, AAC as `.m4a`, Opus as `.webm`/`.opus`), never
+//! transcoded, so the extension is not always `mp3` (see [`audio_ext`]).
 //! Everything printed follows yt-dlp's wording because FrostWire's
 //! `TellurideParser` reads it (see [`progress`]).
 //!
@@ -24,7 +25,7 @@
 //!     ▼
 //!   Merge : container::merge (video + audio -> <name>.<ext>, halves deleted;
 //!           ffmpeg::merge only for pairs the pure-Rust code refuses)
-//!   Audio : ffmpeg::extract_mp3 (needs ffmpeg)
+//!   Audio : the stream as it is (audio_ext names it), or container::extract_audio_file
 //!   Hls   : FixupM3u8 (container::remux_ts_file, MPEG-TS -> MP4; ffmpeg only
 //!           for streams the demuxer refuses)
 //! ```
@@ -116,8 +117,8 @@ impl Config {
 /// Downloads the best format of `info` into the current directory, printing
 /// `[download] Destination:` and progress lines to `out`.
 ///
-/// `audio_only` selects `-a` behaviour: best audio, converted to mp3 at 192
-/// kbit/s (needs ffmpeg). Otherwise the best video and best audio are fetched
+/// `audio_only` selects `-a` behaviour: the best audio stream saved as it is
+/// (see [`audio_ext`]; nothing is transcoded). Otherwise the best video and best audio are fetched
 /// separately and merged in pure Rust (or the best muxed file is saved when
 /// there are no separate streams, or nothing can join them). The saved file is named
 /// `<title>-[<id>].<ext>` (see [`filename::output_filename`]); an existing
@@ -261,8 +262,59 @@ fn join(video: &Path, audio: &Path, out: &Path, ext: &str, ffmpeg: Option<&Path>
     }
 }
 
-/// `-a` mode: best audio stream, then ffmpeg to mp3. The ffmpeg check comes
-/// first so no bandwidth is spent on a download that cannot be converted.
+/// The extension an audio file is saved with, by what it holds, so the name
+/// never lies about the content: MP3 stays `mp3`, any MP4-family container
+/// (also the MP4 that an HLS or DASH audio stream is rewrapped into) is `m4a`,
+/// WebM audio is `webm`, and everything else (`ogg`, `opus`, `flac`, `wav`,
+/// `aac`, `mka`, ...) keeps its own extension. Nothing is ever transcoded, so
+/// the extension is **not always `mp3`**.
+///
+/// ```
+/// use telluride::download::audio_ext;
+/// use telluride::model::Format;
+/// let mut f = Format::new("a", "https://e.example/a.mp3", "mp3");
+/// f.acodec = "mp3".into();
+/// assert_eq!(audio_ext(&f), "mp3");
+/// let mut f = Format::new("a", "https://e.example/a.mp4", "mp4");
+/// f.acodec = "mp4a.40.2".into();
+/// assert_eq!(audio_ext(&f), "m4a");
+/// let f = Format::new("a", "https://e.example/a.webm", "webm");
+/// assert_eq!(audio_ext(&f), "webm");
+/// let f = Format::new("a", "https://e.example/a.opus", "opus");
+/// assert_eq!(audio_ext(&f), "opus");
+/// ```
+pub fn audio_ext(fmt: &Format) -> String {
+    let ext = saved_ext(fmt).to_ascii_lowercase();
+    let mp3_codec = fmt.acodec.to_ascii_lowercase().starts_with("mp3");
+    match ext.as_str() {
+        "mp3" | "mpga" => "mp3".to_string(),
+        // the stream behind a playlist: MPEG audio is a plain .mp3, the rest is rewrapped as MP4
+        "mp4" if mp3_codec && select::protocol_of(fmt) != Protocol::Http => "mp3".to_string(),
+        "m4a" | "mp4" | "m4b" | "m4p" | "m4r" | "m4v" | "mov" | "isma" | "ismv" => {
+            "m4a".to_string()
+        }
+        "webm" | "weba" => "webm".to_string(),
+        "" => "m4a".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// True when the chosen stream holds only sound, so saving it is all there is
+/// to do: no video codec, or an extension that only audio files have.
+fn audio_only_stream(fmt: &Format) -> bool {
+    const AUDIO_EXTS: [&str; 12] = [
+        "mp3", "m4a", "m4b", "opus", "ogg", "oga", "flac", "wav", "aac", "weba", "mka", "mpga",
+    ];
+    !fmt.has_video() || AUDIO_EXTS.contains(&fmt.ext.to_ascii_lowercase().as_str())
+}
+
+/// `-a` mode: the best audio stream, saved as it is. An audio-only stream is
+/// downloaded under its truthful extension ([`audio_ext`]): an MP3 is copied
+/// through untouched, AAC stays `.m4a`, Opus stays `.webm` or `.opus`; nothing
+/// is decoded or encoded. When the site only has muxed files, the whole file
+/// is downloaded and its audio track is copied out in pure Rust
+/// ([`container::extract_audio_file`]), printing `[ExtractAudio] Destination:`
+/// like yt-dlp does when the final file differs from the download.
 fn download_audio(
     fetcher: &dyn Fetcher,
     info: &Info,
@@ -270,28 +322,41 @@ fn download_audio(
     rep: &mut Reporter<'_>,
 ) -> Result<()> {
     rep.line("Audio-only download.");
-    // Fail before spending bandwidth; yt-dlp only notices after the download.
-    let ffmpeg = cfg.ffmpeg.as_deref().ok_or_else(ffmpeg::missing)?;
     let fmt = select::choose_audio(info).ok_or_else(no_format)?;
-    let src_name = filename::output_filename(&info.title, &info.id, saved_ext(&fmt));
-    let src = cfg.path(&src_name);
+    if audio_only_stream(&fmt) {
+        let name = filename::output_filename(&info.title, &info.id, &audio_ext(&fmt));
+        fetch_format(fetcher, info, &fmt, &cfg.path(&name), cfg, rep)?;
+        return Ok(());
+    }
+    // a muxed file: download it next to the name the audio will get, then copy the sound out
+    let video_name = filename::output_filename(&info.title, &info.id, saved_ext(&fmt));
+    let src = cfg.path(&filename::prepend_extension(
+        &video_name,
+        &format!("f{}", fmt.format_id),
+    ));
     fetch_format(fetcher, info, &fmt, &src, cfg, rep)?;
-    let mp3_name = filename::replace_extension(&src_name, "mp3");
-    let mp3 = cfg.path(&mp3_name);
-    let temp = cfg.path(&filename::replace_extension(&src_name, "temp.mp3"));
-    rep.line(&format!("[ExtractAudio] Destination: {}", mp3.display()));
-    if let Err(e) = ffmpeg::extract_mp3(ffmpeg, &src, &temp) {
-        let _ = std::fs::remove_file(&temp);
-        return Err(e);
-    }
-    std::fs::rename(&temp, &mp3)?;
-    if src != mp3 {
-        rep.line(&format!(
-            "Deleting original file {} (pass -k to keep)",
-            src.display()
-        ));
-        let _ = std::fs::remove_file(&src);
-    }
+    let temp = cfg.path(&filename::replace_extension(&video_name, "temp.audio"));
+    let target = match container::extract_audio_file(&src, &temp) {
+        Ok(target) => target,
+        Err(e) => {
+            let _ = std::fs::remove_file(&temp);
+            return Err(e.into());
+        }
+    };
+    let ext = match target {
+        container::Target::Mp4 => "m4a",
+        container::Target::WebM => "webm",
+        container::Target::Matroska => "mka",
+    };
+    let final_name = filename::replace_extension(&video_name, ext);
+    let dest = cfg.path(&final_name);
+    rep.line(&format!("[ExtractAudio] Destination: {}", dest.display()));
+    std::fs::rename(&temp, &dest)?;
+    rep.line(&format!(
+        "Deleting original file {} (pass -k to keep)",
+        src.display()
+    ));
+    let _ = std::fs::remove_file(&src);
     Ok(())
 }
 

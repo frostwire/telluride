@@ -5,7 +5,6 @@
 mod common;
 use common::{fixture, MockFetcher};
 use telluride::app::run;
-use telluride::download::ffmpeg::find_ffmpeg;
 
 fn go(argv: &[&str], fetcher: &MockFetcher) -> (i32, String) {
     let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
@@ -77,44 +76,23 @@ fn test_download_modes_through_app_run_in_the_cwd() {
     let errors: Vec<&str> = text.lines().filter(|l| l.contains("ERROR:")).collect();
     assert_eq!(errors, ["ERROR: Requested format is not available"]);
 
-    // 3. -a: a direct mp3 URL comes out as a 192k mp3 (needs ffmpeg).
-    if let Some(ffmpeg) = find_ffmpeg() {
-        let src = dir.join("tone.mp3");
-        assert!(std::process::Command::new(ffmpeg)
-            .args([
-                "-y",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=duration=1",
-                "-b:a",
-                "64k"
-            ])
-            .arg(&src)
-            .status()
-            .unwrap()
-            .success());
-        let bytes = std::fs::read(&src).unwrap();
-        std::fs::remove_file(&src).unwrap();
-        let f = MockFetcher::new().route(
-            "https://cdn.example.com/files/My%20Song.mp3",
-            200,
-            "audio/mpeg",
-            bytes,
-        );
-        let (code, text) = go(&["-a", "https://cdn.example.com/files/My%20Song.mp3"], &f);
-        assert_eq!(code, 0, "{text}");
-        assert!(text.contains("Audio-only download."));
-        assert!(text.contains("[ExtractAudio] Destination: "));
-        let mp3s: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|n| n.ends_with(".mp3"))
-            .collect();
-        assert_eq!(mp3s.len(), 1, "{mp3s:?}");
-    } else {
-        eprintln!("skipped -a step: ffmpeg is not installed");
-    }
+    // 3. -a: a direct mp3 URL is copied through untouched (no ffmpeg, no re-encoding).
+    let mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00\xff\xfb\x90\x64 pretend mpeg audio frames".to_vec();
+    let f = MockFetcher::new().route(
+        "https://cdn.example.com/files/My%20Song.mp3",
+        200,
+        "audio/mpeg",
+        mp3.clone(),
+    );
+    let (code, text) = go(&["-a", "https://cdn.example.com/files/My%20Song.mp3"], &f);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("Audio-only download."));
+    assert!(!text.contains("[ExtractAudio]"), "{text}");
+    let mp3s: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "mp3"))
+        .collect();
+    assert_eq!(mp3s.len(), 1, "{mp3s:?}");
+    assert_eq!(std::fs::read(&mp3s[0]).unwrap(), mp3);
 }

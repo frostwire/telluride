@@ -1,5 +1,5 @@
 //! The downloader end to end over a `MockFetcher`: single files, ffmpeg merge,
-//! mp3 extraction, missing and failing ffmpeg. Tests that need a real ffmpeg
+//! missing and failing ffmpeg (audio-only mode is in `test_download_audio`). Tests that need a real ffmpeg
 //! are skipped (not failed) when none is installed.
 
 mod common;
@@ -195,84 +195,6 @@ fn test_video_and_audio_are_merged_into_one_file() {
 }
 
 #[test]
-fn test_audio_only_converts_to_mp3_and_removes_the_source() {
-    let ffmpeg = need_ffmpeg!();
-    let dir = scratch("mp3");
-    let (_, a) = media(&ffmpeg, &dir);
-    std::fs::remove_file(dir.join("gen-v.mp4")).unwrap();
-    std::fs::remove_file(dir.join("gen-a.m4a")).unwrap();
-    let i = info(vec![
-        fmt("18", "mp4", "avc1", "mp4a"),
-        fmt("140", "m4a", "none", "aac"),
-    ]);
-    let f = MockFetcher::new().route("https://cdn.example.com/140.m4a", 200, "audio/mp4", a);
-    let (r, log) = run(&f, &i, true, &config(&dir, Some(ffmpeg.clone())));
-    r.unwrap();
-    assert_eq!(names(&dir), ["My_-_Movie-[vid42].mp3"]);
-    let t = probe(&ffmpeg, &dir.join("My_-_Movie-[vid42].mp3"));
-    assert!(t.contains("Audio: mp3"), "{t}");
-    assert!(t.contains("192 kb/s"), "{t}");
-    assert!(log.contains("[ExtractAudio] Destination: "));
-    assert!(log.contains("Deleting original file"));
-    assert!(
-        log.contains("[download] Destination: My_-_Movie-[vid42].m4a")
-            || log.contains("Movie-[vid42].m4a")
-    );
-}
-
-#[test]
-fn test_audio_only_with_an_mp3_source_replaces_it_in_place() {
-    let ffmpeg = need_ffmpeg!();
-    let dir = scratch("mp3src");
-    let src = dir.join("src.mp3");
-    assert!(Command::new(&ffmpeg)
-        .args([
-            "-y",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=300:duration=1",
-            "-b:a",
-            "64k"
-        ])
-        .arg(&src)
-        .status()
-        .unwrap()
-        .success());
-    let bytes = std::fs::read(&src).unwrap();
-    std::fs::remove_file(&src).unwrap();
-    let i = info(vec![fmt("a", "mp3", "none", "mp3")]);
-    let f = MockFetcher::new().route("https://cdn.example.com/a.mp3", 200, "audio/mpeg", bytes);
-    let (r, _) = run(&f, &i, true, &config(&dir, Some(ffmpeg.clone())));
-    r.unwrap();
-    assert_eq!(names(&dir), ["My_-_Movie-[vid42].mp3"]);
-    assert!(probe(&ffmpeg, &dir.join("My_-_Movie-[vid42].mp3")).contains("192 kb/s"));
-}
-
-#[test]
-fn test_audio_only_without_ffmpeg_fails_with_yt_dlps_wording_before_downloading() {
-    let dir = scratch("noffmpeg");
-    let i = info(vec![fmt("140", "m4a", "none", "aac")]);
-    let f = MockFetcher::new().route(
-        "https://cdn.example.com/140.m4a",
-        200,
-        "audio/mp4",
-        b"x".to_vec(),
-    );
-    let (r, _) = run(&f, &i, true, &config(&dir, None));
-    let e = r.unwrap_err();
-    assert!(matches!(e, Error::Postprocessing(_)));
-    assert_eq!(
-        e.to_string(),
-        "Postprocessing: ffprobe and ffmpeg not found. Please install or provide the path using --ffmpeg-location"
-    );
-    assert!(MISSING_MESSAGE.starts_with("ffprobe and ffmpeg not found"));
-    assert!(f.requested().is_empty());
-}
-
-#[test]
 fn test_failed_merge_keeps_the_halves_and_leaves_no_temp_file() {
     let ffmpeg = need_ffmpeg!();
     let dir = scratch("badmerge");
@@ -303,59 +225,17 @@ fn test_failed_merge_keeps_the_halves_and_leaves_no_temp_file() {
 }
 
 #[test]
-fn test_failed_mp3_conversion_is_a_postprocessing_error() {
-    let ffmpeg = need_ffmpeg!();
-    let dir = scratch("badmp3");
-    let i = info(vec![fmt("140", "m4a", "none", "aac")]);
-    let f = MockFetcher::new().route(
-        "https://cdn.example.com/140.m4a",
-        200,
-        "audio/mp4",
-        b"garbage".to_vec(),
-    );
-    let (r, _) = run(&f, &i, true, &config(&dir, Some(ffmpeg)));
-    assert!(matches!(r, Err(Error::Postprocessing(_))));
-    assert_eq!(names(&dir), ["My_-_Movie-[vid42].m4a"]);
-}
-
-#[test]
-fn test_ffmpeg_that_cannot_run_is_a_postprocessing_error() {
-    let dir = scratch("nonexec");
-    let fake = dir.join("ffmpeg");
-    std::fs::write(&fake, b"not a program").unwrap();
-    let i = info(vec![fmt("140", "m4a", "none", "aac")]);
-    let f = MockFetcher::new().route(
-        "https://cdn.example.com/140.m4a",
-        200,
-        "audio/mp4",
-        b"x".to_vec(),
-    );
-    let (r, _) = run(&f, &i, true, &config(&dir, Some(fake)));
-    let msg = r.unwrap_err().to_string();
-    assert!(
-        msg.starts_with("Postprocessing: could not run ffmpeg"),
-        "{msg}"
-    );
-}
-
-#[test]
 fn test_no_downloadable_format_is_reported_like_yt_dlp() {
     let dir = scratch("noformat");
     let mut hls = fmt("rtmp", "mp4", "avc1", "mp4a");
     hls.protocol = Some("rtmp".into());
-    // Audio extraction needs ffmpeg before any format is considered (as in
-    // yt-dlp), so that half of the check only runs where ffmpeg is installed.
-    let modes: &[bool] = if find_ffmpeg().is_some() {
-        &[false, true]
-    } else {
-        &[false]
-    };
+    let modes: &[bool] = &[false, true];
     for &audio_only in modes {
         let (r, _) = run(
             &MockFetcher::new(),
             &info(vec![hls.clone()]),
             audio_only,
-            &config(&dir, find_ffmpeg()),
+            &config(&dir, None),
         );
         assert_eq!(
             r.unwrap_err().to_string(),

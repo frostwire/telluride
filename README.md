@@ -76,14 +76,16 @@ Versions follow Telluride's build numbers (`49.0.0` is build 49): the command li
 
 ```
 telluride URL            download the best video and audio into the current directory
-telluride -a URL         keep only an .mp3 (needs ffmpeg)
+telluride -a URL         keep only an .mp3 (needs ffmpeg, the only thing that does)
 telluride -m URL         print metadata and the format list as JSON, download nothing
 telluride -p URL         print up to 50 playlist or channel entries as JSON
 ```
 
 Other flags: `-h`, and `--no-check-certificate` (insecure, only for use behind a TLS-inspecting proxy; certificates are verified by default).
 
-Merging video and audio, extracting mp3 and fixing up HLS need [ffmpeg](https://ffmpeg.org/) next to the binary or on the `PATH`. Without it, Telluride says so and stops.
+**ffmpeg is needed only for `-a` (mp3 extraction)**, which is a real audio encode. Telluride looks for [ffmpeg](https://ffmpeg.org/) next to its own binary and then on the `PATH` (FrostWire does not ship one); without it `-a` says so and stops, and nothing else is affected.
+
+Everything else is done in pure Rust, with no ffmpeg and no native media library (module `container`, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)): merging a separate video file and audio file into one (MP4, M4A, WebM or Matroska inputs, written as MP4, WebM or Matroska, depending on the codecs: H.264, H.265, AV1, VP9, AAC, Opus), and turning an HLS download (MPEG-TS with H.264 and AAC) into a playable MP4. Samples are copied, never re-encoded. The rare pairs this code refuses are listed in the `container` module documentation (for example a WebM pair that would have to become MP4, or HLS with HEVC, MP3 or AC-3 audio); if ffmpeg happens to be installed it is used for those, and without it Telluride keeps the best single file or the downloaded stream and says why.
 
 The output is a contract with FrostWire (`TellurideParser`, `TellurideJSONResult`), pinned by `tests/test_output_contract.rs`: a banner line `Telluride Cloud Video Downloader. Build N`, JSON for `-m` and `-p`, `ERROR:` lines for failures, and yt-dlp-style progress lines while downloading.
 
@@ -119,7 +121,7 @@ Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x
 
 ### Android
 
-`jni/` builds `libtelluride_jni.so`, the library FrostWire for Android loads. There is no Python runtime on Android any more. To use telluride-rs in your own Android app:
+`jni/` builds `libtelluride_jni.so`, the library FrostWire for Android loads. There is no Python runtime on Android any more, and no ffmpeg or other native media library (QuickJS is the only C code). It only extracts (`queryVideo`, `queryPlaylist`); the app downloads the media it lists. The pure-Rust `container` module that merges video and audio and remuxes HLS is compiled into the same library (it needs no JNI entry point until the app wants to call it). To use telluride-rs in your own Android app:
 
 1. **Get the library.** Either download `libtelluride-android.zip` from a release (it holds `arm64-v8a/libtelluride_jni.so` and `x86_64/libtelluride_jni.so`, built with NDK 27.2 and `minSdk 24`), or build it yourself:
 

@@ -38,7 +38,7 @@
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Args {
-    /// `-a` / `--audio-only`: keep only an mp3 (needs ffmpeg).
+    /// `-a` / `--audio-only`: keep only an mp3 (needs ffmpeg; nothing else does).
     pub audio_only: bool,
     /// `-m` / `--meta-only`: print metadata JSON, download nothing.
     pub meta_only: bool,
@@ -136,7 +136,7 @@ positional arguments:
 options:
   -h, --help        show this help message and exit
   --audio-only, -a  Downloads the video and keeps only a separate audio file usually a .mp3.
-                    (requires ffmpeg installed in the system)
+                    (requires ffmpeg installed in the system; merging video and audio does not)
   --meta-only, -m   Prints a JSON dictionary with all the metadata available on the video file
                     found in the page_url. Does not download the video file
   --playlist, -p    Extracts playlist/channel entries (up to 50) as JSON without downloading

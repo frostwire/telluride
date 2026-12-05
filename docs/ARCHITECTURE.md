@@ -50,6 +50,9 @@ Dependencies are deliberately few (`serde`, `serde_json`, `regex`, `quick-xml`, 
                        http (Fetcher trait) ---> UreqFetcher (the only network code)
                               ^
                        download (selects, transfers, merges) uses Fetcher too
+                              |
+                              v
+                       container (mp4, mkv, mpegts: merge, remux), no network
 ```
 
 | Module | Role | Notes |
@@ -69,7 +72,8 @@ Dependencies are deliberately few (`serde`, `serde_json`, `regex`, `quick-xml`, 
 | `probe` | the central dead-link check | see [The probe](#the-probe) |
 | `formats` | `sort` (yt-dlp order), `codecs`, `m3u8`, `mpd` | pure parsers; fuzz targets |
 | `extractor` | trait, `Context`, generated `REGISTRY`, `find`, `extract`, one module per site | see below |
-| `download` | format choice, HTTP/HLS/DASH transfer, ffmpeg merge, progress lines | speaks yt-dlp-shaped output |
+| `download` | format choice, HTTP/HLS/DASH transfer, video+audio merge, HLS fix-up, progress lines; ffmpeg only for mp3 | speaks yt-dlp-shaped output |
+| `container` | MP4 and WebM/Matroska readers and writers, an MPEG-TS demuxer, `merge`, `remux_ts` | pure Rust, no ffmpeg; fuzz targets `mp4_read`, `mkv_read`, `ts_demux` |
 | `js` | QuickJS solver and on-disk cache (feature `js`) | player `n`/`sig` challenges |
 
 ## Data flow
@@ -218,6 +222,46 @@ The directory is, in order: `js::set_cache_dir` (the Android layer calls it; the
 engine is capped by `js::MEMORY_LIMIT` (256 MiB), changeable with `js::set_default_memory_limit` or
 `TELLURIDE_JS_MEMORY_MB`.
 
+## Containers: merging and remuxing without ffmpeg
+
+`download` needs two container operations and ffmpeg is not required for either, because both only
+move compressed samples from one wrapper to another (nothing is decoded or re-encoded):
+
+- **Merge** a video-only file and an audio-only file into one (`container::merge`, yt-dlp's
+  `FFmpegMergerPP`). Inputs are sniffed, not trusted by extension: MP4-family files (progressive,
+  or fragmented as DASH and large video websites serve them, any codec, sample entries copied
+  verbatim) and WebM/Matroska files. The output container follows `select::merge_ext`: MP4 for
+  MP4 inputs, WebM or Matroska when the codecs need it (H.264, H.265, AV1, VP9, AAC, Opus, MP3 are
+  mapped; AV1 in an MP4 next to Opus in a WebM becomes a WebM). The MP4 output is progressive
+  (`ftyp`, `mdat`, then `moov`; samples in one-second chunks, edit lists that keep B-frame delay,
+  AAC priming and the offset between tracks); the Matroska output has a `SeekHead`, `Cues` and
+  clusters of at most five seconds.
+- **Remux HLS** (`container::remux_ts`, `FFmpegFixupM3u8PP`): a minimal MPEG-TS demuxer (PAT, PMT,
+  PES with 33-bit timestamps) for H.264 and ADTS AAC, producing an MP4 with an `avcC` built from
+  the stream's SPS/PPS and AAC stripped of its ADTS headers (what `aac_adtstoasc` does).
+
+Layout of `src/container/`:
+
+| File | Role |
+|---|---|
+| `mod.rs` | `Track`, `TrackMeta`, `Sample` (offset, size, times, sync flag), `MuxError`, sniffing, caps |
+| `mp4_read.rs`, `mp4_write.rs` | ISO box reader (progressive and fragmented) and streaming writer |
+| `mkv_read.rs`, `mkv_write.rs` | EBML reader (unknown sizes, block groups) and streaming writer |
+| `ts.rs`, `avc.rs` | MPEG-TS demuxer and the H.264 helpers (Annex B, SPS, `avcC`) |
+| `join.rs` | `merge`, `merge_files`, `remux_ts_file`, the interleaving and the timeline maths |
+
+Readers produce sample *tables* that point into the source file; bytes are copied when a writer
+asks, so memory is the table, not the media. Every length is checked against the data that is
+there, tables are capped (`MAX_SAMPLES`, `MAX_BOX`, `MAX_SAMPLE_SIZE`, `MAX_TIME`) and the three
+readers have fuzz targets (`mp4_read`, `mkv_read`, `ts_demux`) that also assert round trips.
+
+What is refused (`MuxError::Unsupported`) is documented in `container`'s module docs: WebM or
+Matroska inputs written as MP4, laced or encrypted Matroska, TS with HEVC, MPEG-2, MP3, AC-3 or
+LATM. `download` then tries ffmpeg if it is installed (`download::ffmpeg::merge` and
+`remux_ts_to_mp4`, fallback only) and otherwise keeps the best single file (merge) or the
+downloaded stream with a warning (HLS). **Only `-a` (mp3 extraction, a real encode) always needs
+ffmpeg**, found next to the binary or on `PATH`; FrostWire does not ship one.
+
 ## The FrostWire contract and JNI
 
 FrostWire parses what Telluride prints, so this is API. It is pinned by
@@ -248,7 +292,7 @@ Every parser or decoder of untrusted input has a cargo-fuzz target in `fuzz/fuzz
 (nightly, own `[workspace]`): `url_parse`, `html_scrape`, `cli_parse`, `util_parsers`,
 `m3u8_master`, `m3u8_media`, `mpd_parse`, `sort_formats`, `sniff_and_challenge`, `site_pages`
 (arbitrary bodies through every extractor, using `scrape::SAMPLE_URLS`), `app_pipeline`,
-`api_answer`, `js_solver_input` and more. Targets assert invariants (round trips, typed
+`api_answer`, `js_solver_input`, the container readers `mp4_read`, `mkv_read` and `ts_demux`, and more. Targets assert invariants (round trips, typed
 rejection, bounds), not just "no panic". CI builds every target on each push and runs them for
 a fixed time on a schedule (`.github/workflows/rs-fuzz.yml`).
 

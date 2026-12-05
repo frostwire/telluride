@@ -16,7 +16,7 @@ Baseline at the first commit: **2.0 MB** stripped on macOS arm64 (ureq+rustls, s
 
 Dev only: `criterion` (benchmarks), `libfuzzer-sys` (in `fuzz/`, separate workspace).
 
-Deliberately not used: `clap` (four flags), `tokio`/`reqwest` (one request at a time is the common case; threads suffice for segments), `thiserror`/`anyhow` (one hand-written error enum), `url` (pulls the IDNA/ICU stack; `src/url.rs` is 250 lines and fuzzed), `chrono` (one date computation), `tempfile` in the library (tests only, if at all).
+Deliberately not used: the MP4, Matroska and MPEG-TS crates (`mp4`, `matroska`, `mpeg2ts`, `symphonia`, `ffmpeg-next`): merging and remuxing without re-encoding needs only box and element walking, which `src/container/` does in a few thousand lines with no new dependency (an FFI media library would add C and a licence to ship on Android); `clap` (four flags), `tokio`/`reqwest` (one request at a time is the common case; threads suffice for segments), `thiserror`/`anyhow` (one hand-written error enum), `url` (pulls the IDNA/ICU stack; `src/url.rs` is 250 lines and fuzzed), `chrono` (one date computation), `tempfile` in the library (tests only, if at all).
 
 ## Beyond the table above
 

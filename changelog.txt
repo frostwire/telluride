@@ -1,3 +1,8 @@
+build 50 - UNRELEASED
+ - update:merging a video file and an audio file, and finishing HLS downloads (MPEG-TS into MP4), no longer need ffmpeg: Telluride does both itself, without re-encoding anything; only mp3 extraction (-a) still needs ffmpeg
+ - update:progressive and fragmented MP4 (H.264, H.265, AV1, AAC, Opus) and WebM (VP9, AV1, Opus) are merged into the container their codecs fit, and a pair of an MP4 video and a WebM audio is written as WebM or Matroska; the rare pairs that cannot be joined this way use ffmpeg if it is installed, and otherwise the best single file is saved with a warning
+ - update:the README, the help text and the documentation no longer say that FrostWire ships ffmpeg (it does not) or that merging needs it
+
 build 49 - dec/01/2026
  - Telluride is rewritten in Rust: one native program of about 4 MB instead of 17 MB, no Python, no yt-dlp at runtime, certificates checked by default; the extractors are ports of yt-dlp's, with their upstream commit recorded in docs/PORTED.tsv
  - understands Facebook, Instagram, Threads, X, TikTok, Reddit (v.redd.it), Twitch, Bluesky, Pinterest, Rumble, Rutube, OK.ru, Bandcamp, Mixcloud, Audius, BandLab, PeerTube instances and many more, with a generic fallback for any page that has a plain media link, og:video or a video element

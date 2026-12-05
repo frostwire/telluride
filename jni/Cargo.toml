@@ -14,7 +14,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 telluride = { path = "..", package = "telluride-rs" }
-jni = "0.21"
+jni = "0.22"
 # Prebuilt QuickJS bindings do not exist for Android targets: generate them (build time only).
 rquickjs = { version = "0.15", default-features = false, features = ["bindgen"] }
 

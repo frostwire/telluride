@@ -328,6 +328,9 @@ fn read_segment<R: Read + Seek>(r: &mut R, end: u64, len: u64, st: &mut State) -
             return bad("unknown-size element that is not a cluster");
         }
         let body = at + h.len;
+        if body > end {
+            return bad("element starts past the end of its segment");
+        }
         let elem_end = h
             .size
             .map(|s| body.saturating_add(s))

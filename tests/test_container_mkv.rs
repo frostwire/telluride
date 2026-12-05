@@ -473,3 +473,12 @@ fn test_writer_out_of_order_times_inside_a_cluster() {
     assert_eq!(times, [100, 166, 133]);
     assert!(t.samples[0].sync && !t.samples[1].sync);
 }
+
+/// Regression (found by the `mkv_read` fuzz target): a segment whose declared
+/// size ends before its first child starts made `elem_end - body` underflow.
+/// The element is now refused as malformed.
+#[test]
+fn test_child_starting_past_the_segment_end_is_malformed() {
+    let bytes = fixture_bytes("fuzz/mkv_read/regression-child-past-segment-end");
+    assert!(matches!(read(bytes), Err(MuxError::Malformed(_))));
+}

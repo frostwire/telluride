@@ -16,7 +16,7 @@ jobs:
   drift:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Clone yt-dlp (history, no blobs)
         run: git clone --quiet --filter=blob:none https://github.com/yt-dlp/yt-dlp.git "$RUNNER_TEMP/yt-dlp"
       - name: Drift report

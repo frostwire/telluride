@@ -15,7 +15,7 @@ CARGO_FLAGS ?=
 # A ratchet: raise it when coverage rises, never lower it.
 COVERAGE_FLOOR ?= 90
 COVERAGE_IGNORE := src/main.rs
-# The build number is the crate's major version (49.0.0 is build 49).
+# The build number is the crate's major version (50.0.0 is build 50).
 BUILD ?= $(shell sed -n 's/^version = "\([0-9]*\)\..*/\1/p' Cargo.toml | head -1)
 FUZZ_SECONDS ?= 60
 # cargo-fuzz builds for the host explicitly (build scripts must not get the sanitizer flags).

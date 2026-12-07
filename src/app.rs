@@ -57,9 +57,9 @@ use std::io::Write;
 /// # Examples
 ///
 /// ```
-/// assert!(telluride::app::BUILD >= 49);
+/// assert!(telluride::app::BUILD >= 50);
 /// ```
-pub const BUILD: u32 = 49;
+pub const BUILD: u32 = 50;
 
 /// Writes the banner. It must contain a `Build N` line and no `{`.
 ///

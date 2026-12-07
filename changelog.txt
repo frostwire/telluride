@@ -1,6 +1,6 @@
-build 50 - UNRELEASED
+build 50 - dec/07/2026
  - update:merging a video file and an audio file, finishing HLS downloads (MPEG-TS into MP4) and audio-only downloads no longer need ffmpeg: Telluride does all of it itself, without re-encoding anything, and never starts another program
- - update:progressive and fragmented MP4 (H.264, H.265, AV1, AAC, Opus) and WebM (VP9, AV1, Opus) are merged into the container their codecs fit, and a pair of an MP4 video and a WebM audio is written as WebM or Matroska; the rare pairs that cannot be joined this way use ffmpeg if it is installed, and otherwise the best single file is saved with a warning
+ - update:progressive and fragmented MP4 (H.264, H.265, AV1, AAC, Opus) and WebM (VP9, AV1, Opus) are merged into the container their codecs fit, and a pair of an MP4 video and a WebM audio is written as WebM or Matroska; the rare pairs that cannot be joined this way save the best single file with a warning
  - update:the README, the help text and the documentation no longer say that FrostWire ships ffmpeg (it does not) or that merging needs it
  - update:audio-only downloads (-a) save the best audio stream as it is instead of converting to a 192 kbit/s mp3: an mp3 is copied through untouched, AAC is saved as .m4a, Opus as .webm, and a site that only offers muxed video gives up its audio track as .m4a or .webm. The file extension is no longer always .mp3; the last printed Destination line names the final file
 

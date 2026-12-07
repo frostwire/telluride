@@ -14,7 +14,7 @@ public final class TellurideNative {
     /** Up to 50 playlist/channel entries as JSON; {"type":"error",...} on failure. */
     public static native String queryPlaylist(String pageUrl);
 
-    /** e.g. "telluride-rs 49.0.0 (build 49)". */
+    /** e.g. "telluride-rs 50.0.0 (build 50)". */
     public static native String version();
 
     /** Sets the cache directory and caps the QuickJS heap in MiB (0 = the default, 256). */

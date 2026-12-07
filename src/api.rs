@@ -175,7 +175,7 @@ pub fn error_json(message: &str) -> String {
     serde_json::json!({ "type": "error", "message": message }).to_string()
 }
 
-/// The Telluride version line, e.g. `telluride-rs 49.0.0 (build 49)`: the crate
+/// The Telluride version line, e.g. `telluride-rs 50.0.0 (build 50)`: the crate
 /// version and the build number ([`BUILD`](crate::app::BUILD)) FrostWire shows in its about
 /// box and logs.
 ///

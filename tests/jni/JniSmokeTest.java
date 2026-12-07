@@ -11,7 +11,7 @@ public final class JniSmokeTest {
 
     public static void main(String[] args) {
         String version = TellurideNative.version();
-        check(version != null && version.contains("build 49"), "version() names the build: " + version);
+        check(version != null && version.contains("build 50"), "version() names the build: " + version);
 
         String cache = System.getProperty("java.io.tmpdir") + "/telluride-jni-smoke-cache";
         TellurideNative.init(cache, 128);

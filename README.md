@@ -5,7 +5,7 @@
 [![crates.io](https://img.shields.io/crates/v/telluride-rs.svg)](https://crates.io/crates/telluride-rs)
 [![docs.rs](https://img.shields.io/docsrs/telluride-rs)](https://docs.rs/telluride-rs)
 [![CI](https://github.com/frostwire/telluride/actions/workflows/rs-ci.yml/badge.svg)](https://github.com/frostwire/telluride/actions/workflows/rs-ci.yml)
-[![License](https://img.shields.io/crates/l/telluride-rs.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![API docs coverage](https://docs.frostwire.com/badges/telluride.svg)](https://docs.frostwire.com/telluride/)
 
 ### FrostWire's native media extractor and downloader. One small Rust binary, no Python, no yt-dlp at runtime.

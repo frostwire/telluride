@@ -352,6 +352,21 @@ mod container_replay {
     use telluride::container::ts::remux;
     use telluride::container::{MAX_SAMPLE_SIZE, MAX_TIME};
 
+    /// A 64-bit box size near `u64::MAX` made `pos + size` overflow (debug panic,
+    /// wrong cut-off check in release). It must be an error, never a panic.
+    #[test]
+    fn test_mp4_read_huge_box_size_is_an_error() {
+        for kind in [b"free", b"mdat", b"moov"] {
+            // an 8-byte box first, so the huge one starts at pos 8
+            let mut data = vec![0, 0, 0, 8, b'f', b'r', b'e', b'e', 0, 0, 0, 1];
+            data.extend_from_slice(kind);
+            data.extend_from_slice(&u64::MAX.to_be_bytes());
+            data.extend_from_slice(&[0u8; 16]);
+            let r = read_tracks(&mut Cursor::new(&data[..]));
+            assert!(r.is_err() || r.unwrap().is_empty());
+        }
+    }
+
     /// Same assertions as `fuzz/fuzz_targets/mp4_read.rs`.
     fn replay_mp4_read(data: &[u8]) {
         let Ok(tracks) = read_tracks(&mut Cursor::new(data)) else {

@@ -233,7 +233,8 @@ fn top_level_box<R: Read + Seek>(r: &mut R, pos: u64, len: u64) -> MuxResult<([u
     if size < header {
         return bad(format!("box {} is smaller than its header", fourcc(&kind)));
     }
-    if pos + size > len {
+    // `size` comes from the file and may be near u64::MAX: compare without adding.
+    if size > len - pos {
         if &kind == b"mdat" {
             size = len - pos;
         } else {

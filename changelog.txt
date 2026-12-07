@@ -1,3 +1,6 @@
+build 51 - UNRELEASED
+ - fix:a damaged MP4 whose box declares a gigantic size no longer crashes the reader (an overflow found by fuzzing); it is reported as a broken file
+
 build 50 - dec/07/2026
  - update:merging a video file and an audio file, finishing HLS downloads (MPEG-TS into MP4) and audio-only downloads no longer need ffmpeg: Telluride does all of it itself, without re-encoding anything, and never starts another program
  - update:progressive and fragmented MP4 (H.264, H.265, AV1, AAC, Opus) and WebM (VP9, AV1, Opus) are merged into the container their codecs fit, and a pair of an MP4 video and a WebM audio is written as WebM or Matroska; the rare pairs that cannot be joined this way save the best single file with a warning

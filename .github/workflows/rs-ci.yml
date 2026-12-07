@@ -34,7 +34,7 @@ jobs:
         run: make gates
       - name: Coverage report (lcov)
         run: make lcov
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rs-coverage-lcov
           path: lcov.info

@@ -487,7 +487,10 @@ fn lockup_entry(v: &Value) -> Option<Entry> {
             e.view_count = lockup_views(v);
             Some(e)
         }
-        "LOCKUP_CONTENT_TYPE_PLAYLIST" | "LOCKUP_CONTENT_TYPE_PODCAST" => {
+        "LOCKUP_CONTENT_TYPE_PLAYLIST"
+        | "LOCKUP_CONTENT_TYPE_PODCAST"
+        | "LOCKUP_CONTENT_TYPE_SHOW"
+        | "LOCKUP_CONTENT_TYPE_COURSE" => {
             let url = format!("https://www.youtube.com/playlist?list={id}");
             let mut e = entry(id, url, title);
             e.thumbnail = largest_url(

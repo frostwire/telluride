@@ -259,7 +259,7 @@ fn test_renderer_variants_are_all_understood() {
             {"playlistRenderer": {"playlistId": "PLaaaaaaaaaaaaaaa", "title": {"simpleText": "A list"}}},
             {"lockupViewModel": {"contentId": "PLbbbbbbbbbbbbbbb", "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
                 "metadata": {"lockupMetadataViewModel": {"title": {"content": "Lockup list"}}}}},
-            {"lockupViewModel": {"contentId": "x", "contentType": "LOCKUP_CONTENT_TYPE_COURSE"}},
+            {"lockupViewModel": {"contentId": "x", "contentType": "LOCKUP_CONTENT_TYPE_UNKNOWN"}},
             {"shortsLockupViewModel": {"onTap": {"innertubeCommand": {"reelWatchEndpoint": {"videoId": "EEEEEEEEEEE"}}},
                 "overlayMetadata": {"primaryText": {"content": "Short"}, "secondaryText": {"content": "1.5M views"}}}},
             {"shelfRenderer": {"content": {"videoRenderer": {"videoId": "FFFFFFFFFFF"}}}}
@@ -468,4 +468,35 @@ fn test_requested_tab_of_urls() {
         None
     );
     assert_eq!(requested_tab("nope"), None);
+}
+
+#[test]
+fn test_tab_show_and_course_lockups_are_playlist_entries() {
+    // yt-dlp dd60cf8: a channel's Playlists tab can hold SHOW and COURSE lockups, which open as playlists
+    let lockup = |id: &str, kind: &str, title: &str| {
+        json!({"lockupViewModel": {"contentId": id, "contentType": kind,
+            "metadata": {"lockupMetadataViewModel": {"title": {"content": title}}},
+            "contentImage": {"collectionThumbnailViewModel": {"primaryThumbnail": {"thumbnailViewModel": {"image": {"sources": [
+                {"url": "https://t/s.jpg", "width": 10, "height": 10}, {"url": "https://t/l.jpg", "width": 100, "height": 100}]}}}}}}})
+    };
+    let data = json!({"contents": {"twoColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {
+        "selected": true, "title": "playlists", "content": {"sectionListRenderer": {"contents": [
+            lockup("PLshowshowshowshow", "LOCKUP_CONTENT_TYPE_SHOW", "A show"),
+            lockup("PLcoursecoursecour", "LOCKUP_CONTENT_TYPE_COURSE", "A course"),
+        ]}}}}]}},
+        "metadata": {"channelMetadataRenderer": {"title": "Chan"}}});
+    let f = MockFetcher::new().page(CHANNEL, &page_with(data));
+    let p = extract(&f, &Target::Tab(CHANNEL.into()), 50).unwrap();
+    assert_eq!(p.entries.len(), 2);
+    assert_eq!(p.entries[0].id, "PLshowshowshowshow");
+    assert_eq!(
+        p.entries[0].url,
+        "https://www.youtube.com/playlist?list=PLshowshowshowshow"
+    );
+    assert_eq!(p.entries[0].title, "A show");
+    assert_eq!(
+        p.entries[1].url,
+        "https://www.youtube.com/playlist?list=PLcoursecoursecour"
+    );
+    assert_eq!(p.entries[1].thumbnail.as_deref(), Some("https://t/l.jpg"));
 }

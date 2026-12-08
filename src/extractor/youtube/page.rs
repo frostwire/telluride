@@ -100,8 +100,8 @@ pub struct WatchPage {
     pub player_url: Option<String>,
     /// `VISITOR_DATA`, sent as `X-Goog-Visitor-Id`.
     pub visitor_data: Option<String>,
-    /// The player's signature timestamp (`STS`), at most 5 digits (the video website
-    /// rejects longer ones with "the page needs to be reloaded").
+    /// The player's signature timestamp (`STS`) exactly as the page declares it (five digits
+    /// for the classic player builds, eight for the `tcl` ones).
     pub sts: Option<u64>,
     /// The page mentions "made for kids", which `visionos` cannot play.
     pub made_for_kids: bool,
@@ -111,9 +111,9 @@ pub struct WatchPage {
 /// pulls out the player URL, visitor data and signature timestamp. Missing pieces stay `None`;
 /// this never fails.
 ///
-/// The `sts` is cut to five digits because the video website rejects longer ones with "the page needs to
-/// be reloaded". The player URL is accepted only if it is a video website URL
-/// ([`absolute_youtube_url`]).
+/// The `sts` is kept as declared: it names the player build the page points at, and the `player`
+/// API matches the signature cipher in its answer to it. The player URL is accepted only if it is a
+/// video website URL ([`absolute_youtube_url`]).
 pub fn parse_watch_page(html: &str) -> WatchPage {
     static CFG: OnceLock<Regex> = OnceLock::new();
     static PR: OnceLock<Regex> = OnceLock::new();
@@ -140,10 +140,7 @@ pub fn parse_watch_page(html: &str) -> WatchPage {
                 .and_then(Value::as_str)
         })
         .map(str::to_string);
-    let sts = ytcfg
-        .get("STS")
-        .and_then(super::jv::as_u64)
-        .and_then(|s| s.to_string().chars().take(5).collect::<String>().parse().ok());
+    let sts = ytcfg.get("STS").and_then(super::jv::as_u64);
     WatchPage {
         made_for_kids: html.contains("made for kids"),
         ytcfg,

@@ -206,6 +206,11 @@ fn test_signature_timestamp_is_read_from_the_player() {
         Some(20779)
     );
     assert_eq!(signature_timestamp("x={sts : 19999}"), Some(19999));
+    // eight digits: the `tcl` player builds declare 20789001 where the classic ones declare 20789
+    assert_eq!(
+        signature_timestamp("a,signatureTimestamp:20789001,b"),
+        Some(20789001)
+    );
     assert_eq!(signature_timestamp("signatureTimestamp:123"), None);
     assert_eq!(signature_timestamp(""), None);
 }

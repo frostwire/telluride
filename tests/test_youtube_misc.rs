@@ -328,9 +328,16 @@ fn test_missing_metadata_gets_safe_defaults() {
 }
 
 #[test]
-fn test_signature_timestamp_is_cut_to_five_digits() {
-    let p = parse_watch_page("ytcfg.set({\"STS\":207791})");
-    assert_eq!(p.sts, Some(20779));
+fn test_signature_timestamp_is_kept_as_the_page_declares_it() {
+    // yt-dlp 129be0853 stopped cutting the STS to five digits: the longer ones (the `tcl` player
+    // builds, eight digits) belong to the player the page names, and the cut was the cause of
+    // "the page needs to be reloaded" answers for them.
+    let p = parse_watch_page("ytcfg.set({\"STS\":20789001})");
+    assert_eq!(p.sts, Some(20789001));
+    assert_eq!(
+        parse_watch_page("ytcfg.set({\"STS\":20789})").sts,
+        Some(20789)
+    );
     assert_eq!(parse_watch_page("ytcfg.set({\"STS\":123})").sts, Some(123));
     assert!(parse_watch_page("this video is made for kids").made_for_kids);
     assert!(!parse_watch_page("plain").made_for_kids);

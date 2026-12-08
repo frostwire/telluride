@@ -153,17 +153,31 @@ fn preprocessed_key(player_id: &str) -> String {
 
 /// The player URLs to try, best first: the one the page named, then the
 /// `es6` and TV builds of the same player (the classic `player_ias` build
-/// does not run in the sandbox, so it is tried last). Without a player id only the given URL is
-/// returned.
+/// does not run in the sandbox, so it is tried last). The siblings are of the page player's
+/// signature-timestamp family: the `tcl` builds (eight-digit STS) only offer `tcl` siblings, every
+/// other build only the classic ones (five-digit STS), so a sibling always matches the STS sent.
+/// Without a player id only the given URL is returned.
 pub fn player_candidates(player_url: &str) -> Vec<String> {
     let mut out = vec![player_url.to_string()];
     if let Some(id) = super::ids::player_id(player_url) {
-        for variant in [
-            "player_es6.vflset/en_US/base.js",
-            "tv-player-ias.vflset/tv-player-ias.js",
-            "tv-player-es6.vflset/tv-player-es6.js",
-            "player_ias.vflset/en_US/base.js",
-        ] {
+        let variants: [&str; 4] = if super::ids::player_variant(player_url)
+            .is_some_and(|v| v.contains("_tcl") || v.contains("-tcl"))
+        {
+            [
+                "player_es6_tcl.vflset/en_US/base.js",
+                "tv-player-ias-tcl.vflset/tv-player-ias-tcl.js",
+                "tv-player-es6-tcl.vflset/tv-player-es6-tcl.js",
+                "player_ias_tcl.vflset/en_US/base.js",
+            ]
+        } else {
+            [
+                "player_es6.vflset/en_US/base.js",
+                "tv-player-ias.vflset/tv-player-ias.js",
+                "tv-player-es6.vflset/tv-player-es6.js",
+                "player_ias.vflset/en_US/base.js",
+            ]
+        };
+        for variant in variants {
             let u = format!("https://www.youtube.com/s/player/{id}/{variant}");
             if !out.contains(&u) {
                 out.push(u);

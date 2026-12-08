@@ -216,6 +216,30 @@ fn test_player_candidates_prefer_the_pages_own_build_then_siblings() {
 }
 
 #[test]
+fn test_player_candidates_stay_in_the_signature_timestamp_family_of_the_page_player() {
+    // yt-dlp 129be0853: the `tcl` builds carry an eight-digit STS, the others five; a sibling of
+    // the other family would not match the STS we send, so siblings come from the page's family.
+    let tcl = "https://www.youtube.com/s/player/b485e332/player_ias_tcl.vflset/en_US/base.js";
+    let c = player_candidates(tcl);
+    assert_eq!(c[0], tcl);
+    assert_eq!(c.len(), 4, "{c:?}");
+    assert!(c.iter().all(|u| u.contains("tcl")), "{c:?}");
+    assert!(c
+        .iter()
+        .any(|u| u.ends_with("player_es6_tcl.vflset/en_US/base.js")));
+    assert!(c
+        .iter()
+        .any(|u| u.ends_with("tv-player-ias-tcl.vflset/tv-player-ias-tcl.js")));
+    assert!(c
+        .iter()
+        .any(|u| u.ends_with("tv-player-es6-tcl.vflset/tv-player-es6-tcl.js")));
+    // the classic family never offers a `tcl` sibling
+    assert!(player_candidates(PLAYER_URL)
+        .iter()
+        .all(|u| !u.contains("tcl")));
+}
+
+#[test]
 fn test_fetch_player_accepts_only_plausible_players() {
     let f = RouteFetcher::new()
         .get("/ok.js", 200, real_player_js())

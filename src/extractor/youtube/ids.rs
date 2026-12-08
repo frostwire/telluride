@@ -319,7 +319,7 @@ pub fn player_variant(player_url: &str) -> Option<String> {
     (end > 0).then(|| rest[..end].to_string())
 }
 
-/// The `signatureTimestamp` (`sts`) a player script declares: five digits that tell the
+/// The `signatureTimestamp` (`sts`) a player script declares: five digits for the classic builds, eight for the `tcl` ones, that tell the
 /// `player` API which player the signature cipher in its answer must match.
 ///
 /// # Examples
@@ -333,7 +333,7 @@ pub fn player_variant(player_url: &str) -> Option<String> {
 pub fn signature_timestamp(player_js: &str) -> Option<u64> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {
-        regex::Regex::new(r"(?:signatureTimestamp|sts)\s*:\s*([0-9]{5})").expect("valid regex")
+        regex::Regex::new(r"(?:signatureTimestamp|sts)\s*:\s*([0-9]{5,8})").expect("valid regex")
     });
     re.captures(player_js)?.get(1)?.as_str().parse().ok()
 }

@@ -1,4 +1,5 @@
 build 51 - UNRELEASED
+ - update:the Android library uses jni 0.22 (the new thread-safe environment API); answers are unchanged, a failure still answers null
  - fix:a damaged MP4 whose box declares a gigantic size no longer crashes the reader (an overflow found by fuzzing); it is reported as a broken file
 
 build 50 - dec/07/2026

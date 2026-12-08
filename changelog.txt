@@ -1,4 +1,5 @@
-build 51 - UNRELEASED
+build 51 - dec/07/2026
+ - fix:updated serde_json to 1.0.157, which fixes two published advisories (a stack overflow on untrusted input and a RawValue validation bypass)
  - update:the Android library uses jni 0.22 (the new thread-safe environment API); answers are unchanged, a failure still answers null
  - fix:a damaged MP4 whose box declares a gigantic size no longer crashes the reader (an overflow found by fuzzing); it is reported as a broken file
 

@@ -87,12 +87,30 @@ pub fn video_id(url: &Url) -> Option<(String, bool)> {
 }
 
 /// `base?format=json&...` with the URL's own query parameters carried over (the private-video key `p=` among them).
-fn with_query(base: &str, url: &Url) -> String {
+/// `extra` goes right after `format=json`.
+fn with_query(base: &str, url: &Url, extra: &[&str]) -> String {
     let mut parts = vec!["format=json".to_string()];
+    parts.extend(extra.iter().map(|e| e.to_string()));
     if let Some(q) = &url.query {
         parts.extend(q.split('&').filter(|p| !p.is_empty() && !p.starts_with("format=")).map(str::to_string));
     }
     format!("{base}?{}", parts.join("&"))
+}
+
+/// yt-dlp's `_download_api_options` check: with `no_404=true` a blocked video answers 200 with a
+/// `blocking_rule` detail whose first language title is the reason to show the user.
+fn check_not_blocked(options: &Value) -> Result<()> {
+    if str_at(options, &["detail", "type"]).as_deref() != Some("blocking_rule") {
+        return Ok(());
+    }
+    let reason = options
+        .pointer("/detail/languages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find_map(|l| l.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()))
+        .unwrap_or("Request is blocked for unknown reasons");
+    Err(Error::extractor(KEY, reason))
 }
 
 impl Extractor for Rutube {
@@ -106,21 +124,24 @@ impl Extractor for Rutube {
 
     fn extract(&self, ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
         let (id, numeric) = video_id(url).ok_or_else(|| Error::Unsupported(url.to_string()))?;
-        let options_request = Request::get(with_query(&format!("https://rutube.ru/api/play/options/{id}/"), url));
+        let options_request = Request::get(with_query(&format!("https://rutube.ru/api/play/options/{id}/"), url, &["no_404=true"]));
         let (options, video_id, video) = if numeric {
             // the embedded id must be resolved before the video can be asked for
             let options = get_json(ctx.fetcher, &options_request)?;
+            check_not_blocked(&options)?;
             let video_id = str_at(&options, &["effective_video"]).ok_or_else(|| Error::extractor(KEY, "Unable to resolve the embedded video id"))?;
-            let video = get_json(ctx.fetcher, &Request::get(with_query(&format!("https://rutube.ru/api/video/{video_id}/"), url)))?;
+            let video = get_json(ctx.fetcher, &Request::get(with_query(&format!("https://rutube.ru/api/video/{video_id}/"), url, &[])))?;
             (options, video_id, video)
         } else {
             // the id is known: both calls are independent, so they go out together
-            let video_request = Request::get(with_query(&format!("https://rutube.ru/api/video/{id}/"), url));
+            let video_request = Request::get(with_query(&format!("https://rutube.ru/api/video/{id}/"), url, &[]));
             let mut answers = crate::util::par_map(&[options_request, video_request], |r| get_json(ctx.fetcher, r));
             let video = answers.pop().ok_or_else(|| Error::extractor(KEY, "no answer"))?;
             let options = answers.pop().ok_or_else(|| Error::extractor(KEY, "no answer"))?;
             // the options error came first when the calls ran one after the other: it still does
-            (options?, id, video?)
+            let options = options?;
+            check_not_blocked(&options)?;
+            (options, id, video?)
         };
         let title = str_at(&video, &["title"]).ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
         let mut formats = Vec::new();

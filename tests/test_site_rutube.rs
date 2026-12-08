@@ -29,7 +29,7 @@ fn suitable(u: &str) -> bool {
 fn site() -> MockFetcher {
     MockFetcher::new()
         .page(
-            &format!("https://rutube.ru/api/play/options/{ID}/?format=json"),
+            &format!("https://rutube.ru/api/play/options/{ID}/?format=json&no_404=true"),
             &fixture("sites/rutube/options.json"),
         )
         .page(
@@ -95,7 +95,7 @@ fn test_rutube_video_from_fixtures() {
 fn test_rutube_numeric_embed_is_resolved_through_the_options_api() {
     let f = MockFetcher::new()
         .page(
-            "https://rutube.ru/api/play/options/6722881/?format=json&vk_puid37=&vk_puid38=",
+            "https://rutube.ru/api/play/options/6722881/?format=json&no_404=true&vk_puid37=&vk_puid38=",
             &fixture("sites/rutube/options.json"),
         )
         .page(
@@ -119,7 +119,7 @@ fn test_rutube_private_token_is_forwarded_and_plain_and_live_formats() {
     let opts = r#"{"video_balancer":{"direct":"https://c.example/v.mp4","bad":5},"live_streams":{"hls":[{"url":"https://c.example/live.m3u8"},{}]}}"#;
     let f = MockFetcher::new()
         .page(
-            &format!("https://rutube.ru/api/play/options/{ID}/?format=json&p=tok"),
+            &format!("https://rutube.ru/api/play/options/{ID}/?format=json&no_404=true&p=tok"),
             opts,
         )
         .page(
@@ -144,7 +144,7 @@ fn test_rutube_failure_paths() {
         Err(Error::Http { status: 404, .. })
     ));
     let f = MockFetcher::new().page(
-        &format!("https://rutube.ru/api/play/options/{ID}/?format=json"),
+        &format!("https://rutube.ru/api/play/options/{ID}/?format=json&no_404=true"),
         "<html>",
     );
     assert!(matches!(
@@ -153,7 +153,7 @@ fn test_rutube_failure_paths() {
     ));
     let f = MockFetcher::new()
         .page(
-            &format!("https://rutube.ru/api/play/options/{ID}/?format=json"),
+            &format!("https://rutube.ru/api/play/options/{ID}/?format=json&no_404=true"),
             "{}",
         )
         .page(
@@ -166,7 +166,7 @@ fn test_rutube_failure_paths() {
         .contains("title"));
     let f = MockFetcher::new()
         .page(
-            &format!("https://rutube.ru/api/play/options/{ID}/?format=json"),
+            &format!("https://rutube.ru/api/play/options/{ID}/?format=json&no_404=true"),
             "{}",
         )
         .page(
@@ -177,11 +177,68 @@ fn test_rutube_failure_paths() {
         .unwrap_err()
         .to_string()
         .contains("No video formats"));
-    let f = MockFetcher::new().page("https://rutube.ru/api/play/options/77/?format=json", "{}");
+    let f = MockFetcher::new().page(
+        "https://rutube.ru/api/play/options/77/?format=json&no_404=true",
+        "{}",
+    );
     assert!(video(&f, "https://rutube.ru/play/embed/77")
         .unwrap_err()
         .to_string()
         .contains("embedded"));
+}
+
+#[test]
+fn test_rutube_blocking_rule_surfaces_the_message_the_site_gives() {
+    // With `no_404=true` the options API answers a blocked video with a JSON `blocking_rule` detail
+    // (and a 200) instead of a bare 404: its first language title is the reason to show.
+    let blocked = r#"{"detail":{"type":"blocking_rule","languages":[{"title":"Video is not available in your country"}]}}"#;
+    let f = MockFetcher::new()
+        .page(
+            &format!("https://rutube.ru/api/play/options/{ID}/?format=json&no_404=true"),
+            blocked,
+        )
+        .page(
+            &format!("https://rutube.ru/api/video/{ID}/?format=json"),
+            r#"{"id":"x","title":"T"}"#,
+        );
+    let err = video(&f, &format!("https://rutube.ru/video/{ID}/"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("Video is not available in your country"),
+        "{err}"
+    );
+
+    // no title in the rule: the generic wording
+    let f = MockFetcher::new()
+        .page(
+            &format!("https://rutube.ru/api/play/options/{ID}/?format=json&no_404=true"),
+            r#"{"detail":{"type":"blocking_rule"}}"#,
+        )
+        .page(
+            &format!("https://rutube.ru/api/video/{ID}/?format=json"),
+            r#"{"id":"x","title":"T"}"#,
+        );
+    let err = video(&f, &format!("https://rutube.ru/video/{ID}/"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("Request is blocked for unknown reasons"),
+        "{err}"
+    );
+
+    // the numeric embed route resolves through the same options call
+    let f = MockFetcher::new().page(
+        "https://rutube.ru/api/play/options/77/?format=json&no_404=true",
+        blocked,
+    );
+    let err = video(&f, "https://rutube.ru/play/embed/77")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("Video is not available in your country"),
+        "{err}"
+    );
 }
 
 #[test]

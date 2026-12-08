@@ -622,6 +622,42 @@ fn test_age_gate_tries_the_embedded_player_and_accepts_its_formats() {
 }
 
 #[test]
+fn test_sign_in_request_without_age_gate_tries_the_embedded_player() {
+    // yt-dlp 29fd6035d: some videos make the stream clients ask to sign in with the plain reason
+    // "Please sign in" (not a bot check, not an age gate); the embedded player can still play them.
+    let signin =
+        json!({"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Please sign in"}})
+            .to_string();
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, "<html></html>")
+        .post("/youtubei/v1/player", "TVHTML5", 200, signin.clone())
+        .post("/youtubei/v1/player", "VISIONOS", 200, signin)
+        .post(
+            "/youtubei/v1/player",
+            "WEB_EMBEDDED_PLAYER",
+            200,
+            fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+        );
+    let info = extract_video(&f, VIDEO_ID, &Cache::disabled()).unwrap();
+    assert!(!info.formats.is_empty());
+    assert_eq!(
+        player_posts(&f),
+        3,
+        "two main clients, then web_embedded only"
+    );
+}
+
+#[test]
+fn test_bot_check_sign_in_does_not_burn_extra_requests() {
+    // "Sign in to confirm you're not a bot" is a different LOGIN_REQUIRED: the embedded player
+    // does not get around it, so no extra request goes out.
+    let bot = json!({"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you\u{2019}re not a bot"}}).to_string();
+    let f = both_clients(bot);
+    let _ = extract_err(&f);
+    assert_eq!(player_posts(&f), 2);
+}
+
+#[test]
 fn test_plain_unavailable_videos_do_not_burn_extra_requests() {
     let f = both_clients(fixture("youtube/player_error_unavailable.json"));
     let _ = extract_err(&f);

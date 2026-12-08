@@ -98,6 +98,25 @@ pub fn is_age_gated(pr: &Value) -> bool {
             .any(|s| reason.to_ascii_lowercase().contains(s))
 }
 
+/// True when a client is asked to sign in with the plain reason `Please sign in` (yt-dlp's
+/// `_is_gated_community`): not an age gate and not the "confirm you're not a bot" check, and
+/// something the embedded player can often work around.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::player::is_gated_community;
+/// use serde_json::json;
+///
+/// let gated = json!({"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Please sign in"}});
+/// assert!(is_gated_community(&gated));
+/// assert!(!is_gated_community(&json!({"playabilityStatus": {"status": "OK"}})));
+/// ```
+pub fn is_gated_community(pr: &Value) -> bool {
+    status(pr) == Some("LOGIN_REQUIRED")
+        && jv::str_at(pr, "/playabilityStatus/reason") == Some("Please sign in")
+}
+
 /// True when the response describes a stream that is live right now (not a
 /// finished broadcast with a DVR, which downloads like a video).
 ///

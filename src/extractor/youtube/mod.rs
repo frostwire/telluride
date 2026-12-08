@@ -498,7 +498,8 @@ fn full_path(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Result<Inf
 }
 
 /// Clients worth a second try when the main ones produced no formats:
-/// the embedded player for age gates, and the producer app (plus embedded)
+/// the embedded player for age gates and for plain "Please sign in" requests
+/// ([`player::is_gated_community`]), and the producer app (plus embedded)
 /// for "made for kids" videos that `visionos` refuses.
 fn fallback_clients(page: &page::WatchPage, responses: &[ClientResponse]) -> Vec<Client> {
     let refused = responses.iter().any(|r| {
@@ -506,7 +507,10 @@ fn fallback_clients(page: &page::WatchPage, responses: &[ClientResponse]) -> Vec
     });
     if page.made_for_kids && refused {
         clients::KIDS_CLIENTS.to_vec()
-    } else if responses.iter().any(|r| player::is_age_gated(&r.body)) {
+    } else if responses
+        .iter()
+        .any(|r| player::is_age_gated(&r.body) || player::is_gated_community(&r.body))
+    {
         clients::AGE_GATE_CLIENTS.to_vec()
     } else {
         Vec::new()

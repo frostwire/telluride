@@ -202,6 +202,23 @@ fn test_player_response_parsing_rejects_junk_without_panicking() {
 }
 
 #[test]
+fn test_gated_community_is_the_plain_sign_in_request_only() {
+    use telluride::extractor::youtube::player::is_gated_community;
+    let pr = |status: &str, reason: &str| json!({"playabilityStatus": {"status": status, "reason": reason}});
+    assert!(is_gated_community(&pr("LOGIN_REQUIRED", "Please sign in")));
+    assert!(!is_gated_community(&pr("UNPLAYABLE", "Please sign in")));
+    assert!(!is_gated_community(&pr(
+        "LOGIN_REQUIRED",
+        "Sign in to confirm your age"
+    )));
+    assert!(!is_gated_community(&pr(
+        "LOGIN_REQUIRED",
+        "Sign in to confirm you\u{2019}re not a bot"
+    )));
+    assert!(!is_gated_community(&json!({})));
+}
+
+#[test]
 fn test_age_gate_and_live_detection() {
     let gated = |v: Value| is_age_gated(&v);
     assert!(gated(

@@ -138,7 +138,7 @@ fn test_corrupt_cache_entries_are_re_solved() {
     )
     .unwrap();
     std::fs::write(
-        dir.join("youtube/player/b485e332-ejs0.8.0.json"),
+        dir.join("youtube/player/b485e332-ejs0.9.0.json"),
         "garbage that is not a player",
     )
     .unwrap();

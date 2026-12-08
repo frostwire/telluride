@@ -81,7 +81,7 @@ const CORE: &str = include_str!("js/core.min.js");
 
 /// Version of the embedded yt-dlp-ejs bundle; part of the key of anything
 /// cached that only that bundle can read (preprocessed players).
-pub const SOLVER_VERSION: &str = "0.8.0";
+pub const SOLVER_VERSION: &str = "0.9.0";
 /// Default ceiling of the JS heap on desktop: a safety valve, not a target.
 /// Solving a raw player peaks around 140 MiB, a preprocessed one around 80 MiB.
 /// Low-memory hosts lower it with [`set_default_memory_limit`] or
@@ -321,13 +321,22 @@ fn run_bundle(
         globals.set("__telluride_key", key).map_err(cx)?;
         globals.set("__telluride_player", player).map_err(cx)?;
         let script = format!(
-            "{LIB}\nObject.assign(globalThis, lib);\n{CORE}\n\
+            "{LIB}\n\
+             function require(name) {{\n\
+               const result = (lib?.lib ?? lib)[name];\n\
+               if (!result) {{ throw `Missing library: ${{name}}`; }}\n\
+               return result;\n\
+             }}\n\
+             if (typeof structuredClone !== \"function\") {{\n\
+               globalThis.structuredClone = (x) => JSON.parse(JSON.stringify(x));\n\
+             }}\n\
+             {CORE}\n\
              const __parsed = JSON.parse(__telluride_meta);\n\
              __parsed[__telluride_key] = __telluride_player;\n\
              delete globalThis.__telluride_meta;\n\
              delete globalThis.__telluride_key;\n\
              delete globalThis.__telluride_player;\n\
-             console.log(JSON.stringify(jsc(__parsed)));"
+             console.log(JSON.stringify(jsc.default(__parsed)));"
         );
         ctx.eval::<(), _>(script).map_err(cx)
     });

@@ -1,4 +1,4 @@
-The JavaScript files in this directory are the YouTube challenge solver of yt-dlp-ejs 0.8.0
+The JavaScript files in this directory are the YouTube challenge solver of yt-dlp-ejs 0.9.0
 (https://github.com/yt-dlp/ejs), unmodified. They are embedded with include_str! and run by the
 QuickJS interpreter (rquickjs) in src/js.rs. Licenses: core.min.js is Unlicense; lib.min.js bundles
 meriyah (ISC) and astring (MIT). The ISC and MIT texts of meriyah 6.1.4 and astring 1.9.0 are in the header comment of lib.min.js;

@@ -388,7 +388,7 @@ cmd_run() {
     [ "$p" = preflight ] || mark_done "$p"
   done
   say "all requested phases done for build $BUILD"
-  say "separate, explicit steps: tools/release.sh bump (FrostWire submodule), tools/release.sh crates $BUILD --go"
+  say "left by hand: the Telluride $BUILD line in FrostWire's changelog, and the blog post from .release/$BUILD/blog-post.md"
 }
 
 cmd_status() { parse "$@"; need_build status; show_state; }

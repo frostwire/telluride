@@ -38,10 +38,12 @@ Phases, recorded in `.release/N/done` (git-ignored, with the downloads, signed f
 | verify | checksums, codesign + hardened runtime, Authenticode, smoke test |
 | publish | publishes the draft as latest |
 | website | sets `$TELLURIDE_BUILD` in `frostwire-cloud` `com/frostwire/www/includes/config.php`, commits, pushes, fast-forwards the checkout on virginia1, checks `/downloads` |
+| crates | `cargo publish --locked` of `telluride-rs` N.0.0 from the tagged commit, in a clean target dir, then waits until crates.io lists it |
+| frostwire | FrostWire's `telluride` submodule to the tag: commit, `./gradlew buildTelluride`, push to origin and gubatron |
 
-Recovering: a failure stops the run with the reason; fix it and run the same command again (done phases are skipped). `--from P` re-does P and everything after; `--only P` runs one phase; `tools/release.sh status N` shows the state. Publish and website only run after verify passed.
+Recovering: a failure stops the run with the reason; fix it and run the same command again (done phases are skipped). `--from P` re-does P and everything after; `--only P` runs one phase; `tools/release.sh status N` shows the state. Publish, website, crates and frostwire only run after verify passed.
 
-Not part of the one step (separate, explicit): `tools/release.sh bump [--commit|--build|--check|--push]` moves FrostWire's `telluride` submodule (then FrostWire's changelog line and tests), `tools/release.sh crates N --go` publishes `telluride-rs` (needs `CARGO_REGISTRY_TOKEN`; a re-publish needs a new version, never reuse N.0.0). The blog post on blog.frostwire.com is written by hand from `.release/N/blog-post.md`.
+The one step goes all the way (maintainer's decision, 2026-12-10): after `website`, the `crates` phase publishes `telluride-rs` N.0.0 from the tagged commit (cargo's stored `cargo login`, or `$CARGO_REGISTRY_TOKEN`; it skips when crates.io already lists the version, and a re-publish needs a new version, never reuse N.0.0), and the `frostwire` phase points FrostWire's `telluride` submodule at the tag with `tools/bump_frostwire.sh --commit --build --push` (also pushed to the `gubatron` remote; skipped when FrostWire already points there). Still by hand: FrostWire's changelog line for the new Telluride build, and the blog post on blog.frostwire.com from `.release/N/blog-post.md`. `tools/release.sh bump` and `tools/release.sh crates N --go` stay for doing either step alone.
 
 ## Machine setup (once)
 
@@ -60,4 +62,4 @@ A published release can go back to draft (`gh release edit telluride-build-N --d
 ## House rules
 
 - Release-note and commit lines never name adult sites; describe by kind.
-- Changelog line for every fix; commit trailers per the session; push everything committed, but tags, publishes and force-pushes only on the maintainer's explicit go (`--go` is that go).
+- Changelog line for every fix; commit trailers per the session; push everything committed, but tags, publishes and force-pushes only on the maintainer's explicit go (`--go` is that go, crates.io and FrostWire included).

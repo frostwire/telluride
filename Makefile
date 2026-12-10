@@ -144,10 +144,10 @@ release-status: ## Which release phases are done for BUILD
 release-preflight: ## Check that this machine can release (tools, token, signing identity)
 	tools/release.sh preflight
 
-release-bump: ## Point FrostWire's telluride submodule at the released tag
+release-bump: ## Point FrostWire's telluride submodule at a commit by hand (the frostwire phase of `make release GO=1` does it for the tag)
 	tools/release.sh bump
 
-release-crates: ## Publish the crate to crates.io for BUILD (dry run; `make release-crates GO=1` publishes)
+release-crates: ## Publish the crate to crates.io for BUILD by hand (dry run; GO=1 publishes; the crates phase of `make release GO=1` does it)
 	tools/release.sh crates $(BUILD) $(if $(GO),--go)
 
 # ----------------------------------------------------------------------------------------------------------------------

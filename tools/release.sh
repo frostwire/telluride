@@ -3,13 +3,13 @@
 # CI builds, this machine signs, one GitHub release is published, frostwire.com points to it.
 #
 #   tools/release.sh N                 show the plan and the state of every phase (changes nothing)
-#   tools/release.sh N --go            run every phase that is not done yet, in order, up to publish and the website
+#   tools/release.sh N --go            run every phase that is not done yet, in order: everything, through crates.io and FrostWire
 #   tools/release.sh N --go --from P   run again from phase P (its state and the later ones are forgotten)
 #   tools/release.sh N --go --only P   run just phase P
 #   tools/release.sh status N          the state of every phase
 #   tools/release.sh preflight         check this machine (gh, signing identity, token, notary profile, website checkout)
 #   tools/release.sh bump [...]        move FrostWire's telluride submodule (tools/bump_frostwire.sh)
-#   tools/release.sh crates N [--go]   cargo publish telluride-rs (needs CARGO_REGISTRY_TOKEN; never part of the one step)
+#   tools/release.sh crates N [--go]   only the crates.io publish, by hand (the crates phase of --go does the same)
 #
 # Phases, in order (each one is idempotent and recorded in .release/N/done, so a failure or Ctrl-C
 # is recovered by running the same command again; --from re-does a phase):
@@ -24,6 +24,10 @@
 #   verify        checksums, codesign, Authenticode, smoke test of the draft's files
 #   publish       publish the draft as the latest release
 #   website       point frostwire.com at the build ($TELLURIDE_BUILD in frostwire-cloud), push, deploy to virginia1
+#   crates        publish telluride-rs N.0.0 to crates.io from the tagged commit (cargo's stored login, or
+#                 $CARGO_REGISTRY_TOKEN), then wait until crates.io lists it
+#   frostwire     point FrostWire's telluride submodule at the tag (tools/bump_frostwire.sh: commit, build,
+#                 push to origin and gubatron); $FROSTWIRE_DIR, default ~/workspace/frostwire
 #
 # Nothing outside this checkout changes without --go. The signing secrets never touch this repository or GitHub:
 # macOS uses the Developer ID in the login keychain and the notarytool credentials of frostwire-tools
@@ -44,11 +48,13 @@ WEBSITE_HOST="${WEBSITE_HOST:-ubuntu@virginia1}"
 WEBSITE_CHECKOUT="${WEBSITE_CHECKOUT:-/mnt/ebs/frostwire-files/frostwire-cloud}"
 IDENTITY="${APP_SIGN_IDENTITY:-Developer ID Application: FrostWire, LLC (KET68JTS3L)}"
 ASSETS=(telluride_linux.x86_64 telluride_linux.arm64 telluride_macos.arm64 telluride_macos.x86_64 telluride.exe libtelluride-android.zip SHA256SUMS.txt)
-PHASES=(preflight tag build download sign-macos sign-windows assemble draft verify publish website)
+PHASES=(preflight tag build download sign-macos sign-windows assemble draft verify publish website crates frostwire)
+CRATE=telluride-rs
+FW_DIR="${FROSTWIRE_DIR:-$HOME/workspace/frostwire}"
 
 die() { echo "release: $*" >&2; exit 1; }
 say() { echo "release: $*"; }
-usage() { sed -n '2,36p' "$0"; }
+usage() { sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d'; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 is not installed"; }
 cargo_major() { sed -n 's/^version = "\([0-9]*\)\..*/\1/p' Cargo.toml | head -1; }
 
@@ -122,6 +128,9 @@ phase_preflight() {
   if python3 "$SIGNER" --check-token >/dev/null 2>&1; then say "DigiCert token reachable"; else say "WARNING: the DigiCert token is not reachable: plug it in before the sign-windows phase"; fi
   [ -d "$CLOUD_DIR/.git" ] || die "website checkout $CLOUD_DIR missing (FROSTWIRE_CLOUD_DIR)"
   [ -z "$(git -C "$CLOUD_DIR" status --porcelain --untracked-files=no)" ] || die "tracked files in $CLOUD_DIR have uncommitted changes"
+  crates_credentials_ok || die "no crates.io credentials: run \`cargo login\` once (or set CARGO_REGISTRY_TOKEN)"
+  [ -d "$FW_DIR/.git" ] || die "FrostWire checkout $FW_DIR missing (FROSTWIRE_DIR)"
+  [ "$(git -C "$FW_DIR" rev-parse --abbrev-ref HEAD)" = master ] || die "$FW_DIR is not on master"
   say "preflight ok: build $BUILD at $(git rev-parse --short HEAD)"
 }
 
@@ -311,6 +320,46 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 
 # ---------------------------------------------------------------- driver
 
+crates_credentials_ok() {
+  local home="${CARGO_HOME:-$HOME/.cargo}"
+  [ -n "${CARGO_REGISTRY_TOKEN:-}" ] || [ -s "$home/credentials.toml" ] || [ -s "$home/credentials" ]
+}
+
+crate_listed() { # crates.io has $CRATE $BUILD.0.0
+  curl -fsS -A "telluride-release (https://github.com/$REPO)" \
+    "https://crates.io/api/v1/crates/$CRATE/$BUILD.0.0" -o /dev/null 2>/dev/null
+}
+
+phase_crates() {
+  if crate_listed; then say "crates.io already has $CRATE $BUILD.0.0"; return 0; fi
+  [ "$(release_state)" = published ] || die "release $TAG is not published: the crate follows the release"
+  local tagged t i
+  tagged="$(git rev-parse "$TAG^{commit}")"
+  [ "$(git rev-parse HEAD)" = "$tagged" ] \
+    || die "HEAD is not $TAG: the crate is published from the tagged commit (git checkout $TAG, then run again)"
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "tracked files have uncommitted changes"
+  crates_credentials_ok || die "no crates.io credentials: run \`cargo login\` once (or set CARGO_REGISTRY_TOKEN)"
+  # a clean target dir: stale build caches can break the verification build of the package
+  t="$(mktemp -d)"
+  CARGO_TARGET_DIR="$t" cargo publish --locked || { rm -rf "$t"; die "cargo publish failed"; }
+  rm -rf "$t"
+  for i in 1 2 3 4 5 6 7 8 9 10; do crate_listed && break; sleep 6; done
+  crate_listed || die "crates.io does not list $CRATE $BUILD.0.0 yet: check https://crates.io/crates/$CRATE"
+  say "crates.io: $CRATE $BUILD.0.0 published"
+}
+
+phase_frostwire() {
+  local tagged pointer
+  tagged="$(git rev-parse "$TAG^{commit}")"
+  git -C "$FW_DIR" fetch -q origin
+  pointer="$(git -C "$FW_DIR" ls-tree origin/master telluride | awk '{print $3}')"
+  if [ "$pointer" = "$tagged" ]; then say "FrostWire already points at $TAG"; return 0; fi
+  git -C "$FW_DIR" merge --ff-only -q origin/master || die "FrostWire's master cannot fast-forward to origin/master"
+  tools/bump_frostwire.sh --ref "$tagged" --commit --build --push
+  if git -C "$FW_DIR" remote | grep -qx gubatron; then git -C "$FW_DIR" push -q gubatron master; fi
+  say "FrostWire's telluride submodule points at $TAG (add the Telluride $BUILD line to FrostWire's changelog)"
+}
+
 show_state() {
   local p mark
   say "build $BUILD ($TAG), state in $W/done"
@@ -323,7 +372,7 @@ cmd_run() {
   [ -z "$ONLY" ] || valid_phase "$ONLY" || die "unknown phase $ONLY"
   if [ "$GO" = 0 ]; then
     show_state
-    say "dry run: add --go to run the todo phases (it publishes the release and updates frostwire.com)"
+    say "dry run: add --go to run the todo phases (it publishes the release, updates frostwire.com, publishes the crate and moves FrostWire)"
     return 0
   fi
   [ -z "$FROM" ] || forget_from "$FROM"
@@ -350,7 +399,7 @@ cmd_crates() {
   parse "$@"; need_build crates
   [ "$(cargo_major)" = "$BUILD" ] || die "Cargo.toml major version != $BUILD"
   [ "$(release_state)" = published ] || die "release $TAG is not published yet"
-  [ -n "${CARGO_REGISTRY_TOKEN:-}" ] || die "CARGO_REGISTRY_TOKEN is not set (the maintainer provides it)"
+  crates_credentials_ok || die "no crates.io credentials: run \`cargo login\` once (or set CARGO_REGISTRY_TOKEN)"
   [ "$GO" = 1 ] || { cargo publish --dry-run --locked; say "dry run (add --go with the maintainer's OK)"; return 0; }
   cargo publish --locked
 }

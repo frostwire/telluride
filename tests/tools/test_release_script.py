@@ -38,6 +38,11 @@ class ReleaseScriptTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertIn("dry run", r.stdout)
         self.assertIn("website", r.stdout)
+        # the one step goes all the way: crates.io and FrostWire's submodule are phases too
+        self.assertIn("crates", r.stdout)
+        self.assertIn("frostwire", r.stdout)
+        self.assertLess(r.stdout.index("website"), r.stdout.index("crates"))
+        self.assertLess(r.stdout.index("crates"), r.stdout.index("frostwire"))
 
     def test_unknown_phase_is_rejected(self):
         r = run("9999", "--go", "--from", "frobnicate")

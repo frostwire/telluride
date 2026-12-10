@@ -20,9 +20,9 @@ fails there is `expect=blocked-ci`, not a bug.
 
 | Field | Value |
 |---|---|
-| yt-dlp release | `2026.12.06` (+ 8 commits) |
-| yt-dlp commit | `8a9aca7067428e6f51179854f51da86d2c8dfab9` (2026-12-07) |
-| Read on | 2026-12-07 |
+| yt-dlp release | `2026.12.06` (+ 13 commits) |
+| yt-dlp commit | `518fb6b14aceebb8c674a93946150ae71ff01b06` (2026-12-09) |
+| Read on | 2026-12-10 |
 | Ported extractors | listed per module, with the upstream commit each was mirrored from, in `docs/PORTED.tsv` |
 | Machine-readable baseline | `docs/YTDLP_BASELINE` (same commit) |
 

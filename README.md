@@ -39,7 +39,7 @@ The package is `telluride-rs`; the library is imported as `telluride`.
 
 ```toml
 [dependencies]
-telluride-rs = "51"
+telluride-rs = "52"
 ```
 
 ```rust,no_run
@@ -71,7 +71,7 @@ cargo run --example custom_fetcher
 cargo run --example extract_info -- https://video.example.com/watch?v=ID
 ```
 
-Versions follow Telluride's build numbers (`51.0.0` is build 51): the command line output is a stable contract with FrostWire, the Rust API may change between builds. The minimum supported Rust version is 1.85. The `js` feature (on by default) embeds QuickJS to run the challenge solver some video websites need; `--no-default-features` builds without it.
+Versions follow Telluride's build numbers (`52.0.0` is build 52): the command line output is a stable contract with FrostWire, the Rust API may change between builds. The minimum supported Rust version is 1.85. The `js` feature (on by default) embeds QuickJS to run the challenge solver some video websites need; `--no-default-features` builds without it.
 
 ## Usage
 
@@ -148,7 +148,7 @@ Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x
        static { System.loadLibrary("telluride_jni"); }
        public static native String queryVideo(String pageUrl);     // JSON, an error object, or null
        public static native String queryPlaylist(String pageUrl);  // JSON, or an error object
-       public static native String version();                      // "telluride-rs 51.0.0 (build 51)"
+       public static native String version();                      // "telluride-rs 52.0.0 (build 52)"
        public static native void init(String cacheDir, long jsMemoryLimitMb);
        public static native String warmUp();                       // player id, or null
    }

@@ -82,7 +82,7 @@ fn test_error_json_escapes_the_message() {
 /// The version string names the build.
 #[test]
 fn test_version_mentions_the_build() {
-    assert!(version().contains("build 51"));
+    assert!(version().contains("build 52"));
 }
 
 /// A normal URL keeps its percent-escapes: only a wholly encoded URL is decoded.

@@ -22,19 +22,20 @@
 //!    sources: `videoModel.sources` (plain MP4/HLS by kind and quality; the
 //!    `download` group is skipped, as yt-dlp does, since its link takes a
 //!    while to generate) and `xplayerSettings.sources` (`hls` and `standard`).
-//! 3. The URLs in `xplayerSettings` are obfuscated: the value is either a hex
-//!    ciphertext or a URL whose first path segment is one
-//!    ([`decipher_format_url`]). Byte 0 selects one of seven algorithms of a
-//!    seeded byte generator, bytes 1 to 4 are the little-endian seed, and the
-//!    rest is XORed with the generated stream. The algorithms were
+//! 3. The URLs in `xplayerSettings` are obfuscated ([`decipher_format_url`]):
+//!    base64 in the site's own alphabet of a ciphertext and a 4-byte seed
+//!    tail; the seed picks one of six algorithms of a seeded byte generator
+//!    whose stream is XORed onto the URL. The alphabet, key and algorithm
+//!    order come from the site's player script and may change. The code was
 //!    cross-checked against yt-dlp with `tools/gen_xhamster_fixture.py`.
 //! 4. HLS playlists are fetched in parallel and expanded into renditions;
 //!    formats are sorted by `res`, `proto:m3u8`, `tbr` and every direct format
 //!    records the page URL as `Referer`.
 //!
-//! The plain MP4 links answer 403 "Wrong key" to non-browser clients (yt-dlp
-//! skips them with `_check_formats`): they are listed and the core's central
-//! probe (`probe::check_info`) drops the dead ones.
+//! The plain MP4 links used to answer 403 "Wrong key" to non-browser clients
+//! (until the 2026-12 cipher change yt-dlp tested them with `_check_formats`):
+//! they are listed as the page gives them and the core's central probe
+//! (`probe::check_info`) drops any that are dead.
 //!
 //! # What you get
 //!
@@ -45,7 +46,7 @@
 //!
 //! The site's own closed-video text, `Unable to extract initials` and
 //! `Unable to extract videoModel` (page layout changed: look at
-//! `window.initials` first; the cipher algorithms live in `ByteGenerator`),
+//! `window.initials` first; the cipher lives in `ByteGenerator` and the `TABLE`, `CIPHER_KEY`, `ORDER` constants),
 //! `Unable to extract title`, `Unable to extract the xhamster url` for an
 //! embed that names no video, and `No video formats found`.
 
@@ -67,8 +68,6 @@ pub static EXTRACTOR: XHamster = XHamster;
 
 /// `extractor_key` reported in [`Info`](crate::model::Info) and in errors.
 const KEY: &str = "XHamster";
-/// A ciphertext: twelve or more hex digits.
-const HEX: &str = r"[0-9a-fA-F]{12,}";
 
 /// What an adult video website URL names.
 enum Target {
@@ -102,135 +101,120 @@ fn target(url: &Url) -> Option<Target> {
         .map(|m| Target::Video(m.as_str().to_string()))
 }
 
-/// The seeded byte stream the site XORs onto the hex-encoded part of a URL.
-/// Seven small PRNG algorithms, selected by the first byte of the ciphertext;
-/// arithmetic wraps at 32 bits exactly as the site's JavaScript does.
+/// The site's base64 alphabet, the key and the algorithm order, from the JSON
+/// config inside its player script (yt-dlp's `_TABLE`, `_KEY`, `_ORDER`). The
+/// site may change them at any time: a new value here is the usual fix.
+const TABLE: &[u8; 64] = b"mK5kEwoGMevnTQcqLdYz-jt394J6xy_10hSIPAROBW8lCUrZiHVDp2gNufsbX7aF";
+const CIPHER_KEY: u32 = 1_237_489_019;
+const ORDER: [u8; 6] = [4, 5, 1, 0, 2, 3];
+
+/// The seeded byte stream the site XORs onto a URL: six small PRNG algorithms
+/// (yt-dlp's `_ByteGenerator`). All arithmetic is on 32-bit words, as in the
+/// site's JavaScript (`Math.imul`, `>>>`).
 struct ByteGenerator {
     algo: u8,
-    state: i32,
+    state: u32,
 }
 
 impl ByteGenerator {
-    fn new(algo: u8, seed: i32) -> Option<Self> {
-        (1..=7).contains(&algo).then_some(Self { algo, state: seed })
+    fn new(algo: u8, seed: u32) -> Option<Self> {
+        (algo <= 5).then_some(Self { algo, state: seed })
     }
 
     fn next_byte(&mut self) -> u8 {
         let s = self.state;
-        // `>>` in yt-dlp's code is applied to `s & 0xFFFFFFFF`, a logical shift.
-        let lsr = |v: i32, n: u32| ((v as u32) >> n) as i32;
         let out = match self.algo {
-            1 => {
-                let s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            0 => {
+                let s = s.wrapping_add(0x8164_d35d);
                 self.state = s;
-                s
+                let e = (s ^ (s >> 15)).wrapping_mul(0x37c8_2373);
+                let e = (e ^ (e >> 13)).wrapping_mul(0x0a49_55d1);
+                e ^ (e >> 16)
+            }
+            1 => {
+                let s = s.wrapping_mul(0xc256_9a5d).wrapping_add(0x0299_b133);
+                self.state = s;
+                (s ^ (s >> 17)) >> (((s >> 28) + 8) % 32)
             }
             2 => {
-                let mut s = s;
-                s ^= s.wrapping_shl(13);
-                s ^= lsr(s, 17);
-                s ^= s.wrapping_shl(5);
+                let s = s.wrapping_add(0x697d_0bb7);
                 self.state = s;
-                s
+                let e = s ^ (s << 7);
+                (e ^ (e >> 11)).wrapping_mul(0xfb43_a483) >> 19
             }
             3 => {
-                let mut s = s.wrapping_add(0x9e37_79b9_u32 as i32);
+                let s = s.wrapping_add(0xe593_9839);
                 self.state = s;
-                s ^= lsr(s, 16);
-                s = s.wrapping_mul(0x85eb_ca77_u32 as i32);
-                s ^= lsr(s, 13);
-                s = s.wrapping_mul(0xc2b2_ae3d_u32 as i32);
-                s ^ lsr(s, 16)
+                let e = (s.rotate_left(11) ^ s).wrapping_add(0x2965_c351);
+                (e ^ (e >> 12)).wrapping_mul(0x0228_ce65) >> 21
             }
             4 => {
-                let mut s = s.wrapping_add(0x6d2b_79f5);
+                let s = s.wrapping_mul(0xaada_d1e9).wrapping_add(0xec5e_86a1);
                 self.state = s;
-                s = s.rotate_left(7);
-                s = s.wrapping_add(0x9e37_79b9_u32 as i32);
-                s ^= lsr(s, 11);
-                s.wrapping_mul(0x27d4_eb2d)
-            }
-            5 => {
-                let mut s = s;
-                s ^= s.wrapping_shl(7);
-                s ^= lsr(s, 9);
-                s ^= s.wrapping_shl(8);
-                s = s.wrapping_add(0xa5a5_a5a5_u32 as i32);
-                self.state = s;
-                s
-            }
-            6 => {
-                let s = s
-                    .wrapping_mul(0x2c92_77b5)
-                    .wrapping_add(0xac56_4b05_u32 as i32);
-                self.state = s;
-                let s2 = s ^ lsr(s, 18);
-                let shift = ((s as u32) >> 27) & 31;
-                lsr(s2, shift)
+                (s ^ (s >> 13)).rotate_left((32 - (s >> 27)) % 32)
             }
             _ => {
-                let s = s.wrapping_add(0x9e37_79b9_u32 as i32);
+                let s = s.wrapping_add(0xa645_b893);
                 self.state = s;
-                let mut e = s ^ s.wrapping_shl(5);
-                e = e.wrapping_mul(0x7feb_352d);
-                e ^= lsr(e, 15);
-                e.wrapping_mul(0x846c_a68b_u32 as i32)
+                let e = s.wrapping_mul(0x6a07_7c9d);
+                let e = (e ^ (e >> 16)).wrapping_mul(0xd6ea_4269);
+                // yt-dlp adds without masking; the carry out of bit 31 never reaches the low byte.
+                (e ^ (e >> 12)).wrapping_add(s >> 7) >> 8
             }
         };
-        (out as u32 & 0xff) as u8
+        (out & 0xff) as u8
     }
 }
 
-/// Hex string to bytes; `None` for odd length or a non-hex digit.
-fn from_hex(hex: &str) -> Option<Vec<u8>> {
-    if hex.len() % 2 != 0 {
-        return None;
+/// The site's base64: groups of four symbols of [`TABLE`] give three bytes, a
+/// shorter last group of `k` symbols gives `k - 1`. `None` for a symbol
+/// outside the alphabet.
+fn decode_base64(value: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(value.len() * 3 / 4);
+    for group in value.as_bytes().chunks(4) {
+        let mut n: u32 = 0;
+        for i in 0..4 {
+            let digit = match group.get(i) {
+                Some(c) => TABLE.iter().position(|t| t == c)? as u32,
+                None => 0, // padded with the alphabet's first symbol
+            };
+            n = n << 6 | digit;
+        }
+        out.extend_from_slice(&n.to_be_bytes()[1..group.len()]);
     }
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
-        .collect()
+    Some(out)
 }
 
-/// yt-dlp's `_decipher_hex_string`: byte 0 picks the algorithm, bytes 1..5 are
-/// the little-endian seed, the rest is XORed with the stream (latin-1 text).
-fn decipher_hex(hex: &str) -> Option<String> {
-    let data = from_hex(hex)?;
-    let (algo, rest) = data.split_first()?;
-    let seed = i32::from_le_bytes(rest.get(..4)?.try_into().ok()?);
-    let mut gen = ByteGenerator::new(*algo, seed)?;
-    Some(rest[4..].iter().map(|b| char::from(b ^ gen.next_byte())).collect())
-}
-
-/// yt-dlp's `_decipher_format_url`: the value is either the hex ciphertext
-/// itself or a URL whose first path segment is the ciphertext. Returns the
-/// plain text (or the URL with the deciphered path), or `None` when the value
-/// is neither shape, the algorithm byte is unknown or the data is too short.
+/// yt-dlp's `_decipher_format_url`: the value is the site's base64 of the
+/// ciphertext followed by a 4-byte little-endian tail. The tail XOR the key is
+/// the seed, which also picks the algorithm; the stream is XORed onto the rest
+/// and the last plaintext byte (a check byte) is dropped. Returns the URL, or
+/// `None` when the value is not in that form or does not decipher to a URL.
 ///
 /// # Examples
 ///
 /// ```
 /// use telluride::extractor::xhamster::decipher_format_url;
 ///
-/// // Algorithm 1, seed 0, plaintext "hello".
-/// assert_eq!(decipher_format_url("0100000000375785586c").as_deref(), Some("hello"));
+/// // Encrypted with yt-dlp's code by tools/gen_xhamster_fixture.py (algorithm 0).
 /// assert_eq!(
-///     decipher_format_url("https://cdn.example/0100000000375785586c/seg,1.mp4").as_deref(),
-///     Some("https://cdn.example/hello/seg,1.mp4")
+///     decipher_format_url("2zIKs4w-xjB_EQgVP_n8bZ0-3VihouvgwqE5mmmm").as_deref(),
+///     Some("https://cdn.example/v.mp4")
 /// );
 /// assert_eq!(decipher_format_url("not a ciphertext"), None);
 /// ```
 pub fn decipher_format_url(value: &str) -> Option<String> {
-    let full_hex = crate::re!(&format!("^{HEX}$"));
-    if full_hex.is_match(value) {
-        return decipher_hex(value);
+    let data = decode_base64(value)?;
+    if data.len() <= 4 {
+        return None;
     }
-    let value = url_or_none(value)?;
-    let mut url = Url::parse(&value).ok()?;
-    let c = crate::re!(&format!(r"^/({HEX})([/,].+)$")).captures(&url.path)?;
-    let deciphered = decipher_hex(&c[1])?;
-    url.path = format!("/{deciphered}{}", &c[2]);
-    Some(url.to_string())
+    let (body, tail) = data.split_at(data.len() - 4);
+    let seed = u32::from_le_bytes(tail.try_into().ok()?) ^ CIPHER_KEY;
+    let algo = ORDER[((seed.wrapping_mul(0xe898_0ba3) >> 16) % 6) as usize];
+    let mut gen = ByteGenerator::new(algo, seed.wrapping_add(CIPHER_KEY))?;
+    let mut plain: Vec<u8> = body.iter().map(|b| b ^ gen.next_byte()).collect();
+    plain.pop();
+    url_or_none(std::str::from_utf8(&plain).ok()?)
 }
 
 /// Leading number of a quality label such as `720p`.
@@ -378,7 +362,7 @@ fn formats_of(ctx: &Context<'_>, initials: &serde_json::Value, page_url: &str) -
             }
         }
     }
-    // The plain MP4 links are dead for most clients ("Wrong key"); the core probes them.
+    // Dead links (the plain MP4s once answered "Wrong key") are the core probe's job.
     for f in &mut formats {
         fixup_codec(f);
     }

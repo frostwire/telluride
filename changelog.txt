@@ -1,3 +1,6 @@
+build 52 - dec/10/2026
+ - fix:an adult video website that changed how it hides its video links works again (it found no formats since dec/09); its links are deciphered as yt-dlp does now
+
 build 51 - dec/07/2026
  - fix:updated serde_json to 1.0.157, which fixes two published advisories (a stack overflow on untrusted input and a RawValue validation bypass)
  - update:the Android library uses jni 0.22 (the new thread-safe environment API); answers are unchanged, a failure still answers null

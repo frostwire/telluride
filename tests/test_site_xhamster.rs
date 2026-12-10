@@ -63,43 +63,39 @@ fn mock() -> MockFetcher {
     f
 }
 
-/// Every algorithm (1 to 7), full-ciphertext and path forms, against the
-/// strings yt-dlp's generator encrypted.
+/// Every algorithm (0 to 5) against the strings yt-dlp's generator and
+/// constants encrypted (each one checked by yt-dlp's own decipherer when the
+/// fixture was generated).
 #[test]
 fn test_xhamster_deciphers_what_yt_dlp_encrypts() {
     let c = cases();
-    for (name, hex) in c["hex"].as_object().unwrap() {
+    let enc = c["enc"].as_object().unwrap();
+    assert_eq!(enc.len(), 9);
+    for (name, value) in enc {
         let plain = c["plain"][name].as_str().unwrap();
         assert_eq!(
-            decipher_format_url(hex.as_str().unwrap()).as_deref(),
+            decipher_format_url(value.as_str().unwrap()).as_deref(),
             Some(plain),
             "{name}"
         );
     }
-    // The ciphertext as the first path segment of a URL keeps the rest.
-    let fb = c["fallback_hex"].as_str().unwrap();
     assert_eq!(
-        decipher_format_url(&format!("https://fb.cdn.example.test/{fb}/master.m3u8")).as_deref(),
+        decipher_format_url(c["enc"]["hls_fallback"].as_str().unwrap()).as_deref(),
         Some(FALLBACK_MASTER)
-    );
-    assert_eq!(
-        decipher_format_url(&format!("https://fb.cdn.example.test/{fb},x/y")).as_deref(),
-        Some("https://fb.cdn.example.test/media=hls4/multi=256x144:144p,426x240:240p/token=b2,x/y")
     );
 }
 
 #[test]
 fn test_xhamster_decipher_rejects_what_it_cannot_read() {
+    let not_a_url = cases()["not_a_url"].as_str().unwrap().to_string();
     for bad in [
         "",
-        "076a390221",                      // dummy ciphertext, shorter than 12 digits
-        "zzzz-not-hex",                    // not hex, not a URL
-        "0900000000aabbccddeeff00112233",  // unknown algorithm 9
-        "ffffffffffffffff",                // unknown algorithm 255
-        "01000000",                        // too short for a seed and data
-        "https://example.test/plain/path", // URL without a ciphertext segment
-        "https://example.test/0123456789abcdef", // ciphertext but no remainder
-        "123456789abcdef",                 // odd number of digits
+        "076a",                            // dummy ciphertext: 3 bytes, no room for a seed
+        "mmmm",                            // 3 zero bytes
+        "zz.not!table",                    // symbols outside the site's alphabet
+        "https://example.test/plain/path", // the old forms: a URL ...
+        "0100000000375785586c",            // ... or hex, read as base64, are not URLs
+        not_a_url.as_str(),                // deciphers, but to text that is not a URL
     ] {
         assert_eq!(decipher_format_url(bad), None, "{bad:?}");
     }

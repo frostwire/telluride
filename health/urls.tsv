@@ -28,7 +28,7 @@ Soundcloud	https://soundcloud.com/forss/flickermood	audio	blocked-ci
 Soundcloud	https://soundcloud.com/forss/tracks	playlist	ok	user page	
 PeerTube	https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d	video	ok		
 PeerTube	https://framatube.org/c/joinpeertube/videos	playlist	ok		
-Flickr	https://www.flickr.com/photos/forestwander-nature-pictures/5645318632/	video	ok		
+Flickr	https://www.flickr.com/photos/forestwander-nature-pictures/5645318632/	video	blocked	api.flickr.com answers 502 to its own public site key since 2026-12-05 (yt-dlp too); set back to ok when it passes	
 Pinterest	https://www.pinterest.com/pin/664281013778109217/	video	ok		
 Rutube	https://rutube.ru/video/3eac3b4561676c17df9132a9a1e62e3e/	video	ok	may geo-block outside Russia	
 wikimedia.org	https://commons.wikimedia.org/wiki/File:Die_Temperaturkurve_der_Erde_(ZDF,_Terra_X)_720p_HD_50FPS.webm	video	ok		

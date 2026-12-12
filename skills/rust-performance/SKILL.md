@@ -10,6 +10,12 @@ triggers: [performance, binary size, startup time, memory, criterion, benchmark,
 
 Principle (Knuth, full quote): forget small efficiencies 97% of the time, but do not pass up the critical 3%. **Measure first**; every claim cites a number and a command.
 
+## telluride review checklist
+
+Use cargo bench --locked --bench parsers for decoding and --bench download for the transfer path after checking fixture requirements. Separate CLI startup, JNI overhead and extraction. Record peak bytes on a long fragmented input and verify the output digest.
+
+Record the smallest failing fixture, the command run, the observed result and any platform or feature left untested.
+
 ## What is hot in Telluride
 
 Telluride runs once per query. Its wall time is: process start → TLS handshake → N sequential HTTP round trips → parse → (YouTube only) solve JS challenges → print JSON. So, in order of leverage:

@@ -10,6 +10,12 @@ triggers: [rust, telluride-rs, cargo, clippy, extractor, src/]
 
 Adapted from MentisDB's `rust-backend-engineer`. Pair with `rust-performance` and, when adding or fixing a site extractor, `telluride-extractor-sync`.
 
+## telluride review checklist
+
+Reproduce the extractor against a saved fixture and compare normalized formats, subtitle tracks and errors with the pinned reference in docs/PORTED.tsv. Keep missing tracks distinct from empty responses. Test cancellation during fragment assembly and clean up partial output.
+
+Record the smallest failing fixture, the command run, the observed result and any platform or feature left untested.
+
 ## The product contract comes first
 
 `telluride` is called by FrostWire (desktop through `TellurideLauncher`, Android in-process). What FrostWire parses is the contract; do not change it without changing FrostWire in the same series:

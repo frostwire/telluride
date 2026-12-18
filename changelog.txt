@@ -1,4 +1,4 @@
-build 54 - unreleased
+build 54 - dec/18/2026
  - update:release downloads are one archive per platform holding only the program, now named plain `telluride` (`telluride.exe` on Windows): telluride_linux.<arch>.tar.gz, telluride_macos.<arch>.zip and telluride_windows.x86_64.zip replace telluride_linux.<arch>, telluride_macos.<arch> and telluride.exe
 
 build 53 - dec/17/2026

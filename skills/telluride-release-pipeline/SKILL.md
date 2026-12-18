@@ -33,7 +33,7 @@ Phases, recorded in `.release/N/done` (git-ignored, with the downloads, signed f
 | download | the unsigned artifacts of that run, and the `release-card` artifact (CI renders `card.png` and `tweet.txt` from `release/summary.txt`) into `.release/N/` |
 | sign-macos | `codesign --options runtime --timestamp --entitlements Entitlements.plist` with the Developer ID, then `notarytool` (frostwire-tools `notarytool-auth.sh`, a keychain profile) and a signature check, both architectures |
 | sign-windows | frostwire-tools `release.py --sign` (jsign + SafeNet PKCS#11), then `--is-signed` |
-| assemble | `tools/assemble_release.py` (refuses unsigned macOS/Windows files), SHA256SUMS, release notes and a blog post draft from the changelog entry |
+| assemble | `tools/assemble_release.py` (refuses unsigned macOS/Windows files) packs each signed program into its download, one archive per platform holding only plain `telluride` (`telluride.exe` on Windows): `telluride_linux.<arch>.tar.gz`, `telluride_macos.<arch>.zip`, `telluride_windows.x86_64.zip` (since build 54; CI artifacts are `telluride_<platform>/telluride`); SHA256SUMS, release notes and a blog post draft from the changelog entry |
 | draft | creates or updates the DRAFT GitHub release |
 | verify | checksums, codesign + hardened runtime, Authenticode, smoke test |
 | checks | waits for `rs-ci.yml` and `rs-fuzz.yml` on the tagged commit (`tools/release_checks.py ci`); a failure stops the release before anything is public |

@@ -55,5 +55,42 @@ class DocsVersionTest(unittest.TestCase):
         self.assertIsNone(rc.docs_version({"projects": []}, "telluride"))
 
 
+
+# The Telluride part of frostwire.com/downloads as the site renders it (2026-12-18).
+PAGE_54 = """
+<h2>Telluride CLI <small>Build 54</small></h2>
+<a href="/download/?tool=telluride-win"><span>Windows<small>telluride_windows.x86_64.zip</small></span></a>
+<a href="/download/?tool=telluride-mac_arm64"><span>Apple Silicon<small>telluride_macos.arm64.zip</small></span></a>
+<a href="/download/?tool=telluride-mac_x86_64"><span>Intel<small>telluride_macos.x86_64.zip</small></span></a>
+<a href="/download/?tool=telluride-linux_x86_64"><span>x86_64<small>telluride_linux.x86_64.tar.gz</small></span></a>
+<a href="/download/?tool=telluride-linux_arm64"><span>ARM64<small>telluride_linux.arm64.tar.gz</small></span></a>
+<h2>FrostWire <small>Build 340</small></h2>
+"""
+
+
+class DownloadsPageTest(unittest.TestCase):
+    def test_the_live_markup_of_build_54_passes(self):
+        self.assertEqual(rc.downloads_page_problems(PAGE_54, 54), [])
+
+    def test_an_older_build_on_the_page_fails(self):
+        problems = rc.downloads_page_problems(PAGE_54.replace("Build 54", "Build 53"), 54)
+        self.assertEqual(problems, ["the Telluride heading says build 53, not 54"])
+
+    def test_the_other_products_build_numbers_do_not_count(self):
+        page = PAGE_54.replace("Telluride CLI <small>Build 54</small>", "Telluride CLI")
+        self.assertEqual(rc.downloads_page_problems(page, 340)[0], "no Telluride CLI heading with a build number")
+
+    def test_a_missing_download_fails(self):
+        page = PAGE_54.replace("telluride_macos.x86_64.zip", "")
+        self.assertEqual(rc.downloads_page_problems(page, 54), ["no telluride_macos.x86_64.zip"])
+
+    def test_build_53_lists_the_bare_programs(self):
+        self.assertIn("telluride_macos.arm64", rc.telluride_downloads(53))
+        self.assertIn("telluride.exe", rc.telluride_downloads(53))
+        self.assertNotIn("telluride.exe", rc.telluride_downloads(54))
+        # the bare name must not match inside the build 54 archive name
+        self.assertIn("no telluride_macos.arm64", rc.downloads_page_problems(PAGE_54.replace("Build 54", "Build 53"), 53))
+
+
 if __name__ == "__main__":
     unittest.main()

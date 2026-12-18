@@ -6,15 +6,18 @@
         fails when one failed or never ran)
     tools/release_checks.py docs VERSION [--project telluride] [--timeout 2400]
         docs.frostwire.com serves VERSION of the project (its state.json says so)
+    tools/release_checks.py website BUILD PAGE.html
+        a saved frostwire.com/downloads page shows Telluride build BUILD and links its downloads
 
 The GitHub side goes through `gh` (already logged in on the release machine). The decisions are
-plain functions (`ci_verdict`, `docs_version`) so they are tested without the network.
+plain functions (`ci_verdict`, `docs_version`, `downloads_page_problems`) so they are tested without the network.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -56,6 +59,41 @@ def docs_version(state: dict, project: str) -> str | None:
     projects = state.get("projects", state)
     entry = projects.get(project) if isinstance(projects, dict) else None
     return entry.get("version") if isinstance(entry, dict) else None
+
+
+def telluride_downloads(build: int) -> list[str]:
+    """The file names frostwire.com links for Telluride build `build`: one archive per platform
+    holding plain `telluride` since build 54, the bare platform-named programs before."""
+    if build >= 54:
+        return [
+            "telluride_windows.x86_64.zip",
+            "telluride_macos.arm64.zip",
+            "telluride_macos.x86_64.zip",
+            "telluride_linux.arm64.tar.gz",
+            "telluride_linux.x86_64.tar.gz",
+        ]
+    return [
+        "telluride.exe",
+        "telluride_macos.arm64",
+        "telluride_macos.x86_64",
+        "telluride_linux.arm64",
+        "telluride_linux.x86_64",
+    ]
+
+
+def downloads_page_problems(html: str, build: int) -> list[str]:
+    """What the frostwire.com/downloads page lacks to serve Telluride build `build`: its Telluride
+    heading must name the build, and every download of the build must be listed. Empty when good."""
+    problems = []
+    heading = re.search(r"Telluride CLI\s*<small>\s*Build\s+(\d+)\s*</small>", html)
+    if heading is None:
+        problems.append("no Telluride CLI heading with a build number")
+    elif int(heading.group(1)) != build:
+        problems.append(f"the Telluride heading says build {heading.group(1)}, not {build}")
+    for name in telluride_downloads(build):
+        if not re.search(r"[>/\s]" + re.escape(name) + r"[<\s\"]", html):
+            problems.append(f"no {name}")
+    return problems
 
 
 def gh_runs(repo: str, workflow: str, sha: str) -> list[dict]:
@@ -119,9 +157,18 @@ def main(argv: list[str] | None = None) -> int:
     docs.add_argument("version")
     docs.add_argument("--project", default="telluride")
     docs.add_argument("--timeout", type=int, default=2400)
+    website = sub.add_parser("website", help="a saved frostwire.com/downloads page shows a build")
+    website.add_argument("build", type=int)
+    website.add_argument("page")
     args = parser.parse_args(argv)
     if args.command == "ci":
         return wait_ci(args.repo, args.sha, args.workflow, args.timeout)
+    if args.command == "website":
+        with open(args.page, encoding="utf-8", errors="replace") as f:
+            problems = downloads_page_problems(f.read(), args.build)
+        for line in problems:
+            print(f"release: frostwire.com/downloads: {line}", file=sys.stderr)
+        return 1 if problems else 0
     return wait_docs(args.project, args.version, args.timeout)
 
 

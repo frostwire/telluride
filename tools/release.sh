@@ -57,7 +57,10 @@ CLOUD_DIR="${FROSTWIRE_CLOUD_DIR:-$HOME/workspace/frostwire-cloud}"
 WEBSITE_HOST="${WEBSITE_HOST:-ubuntu@virginia1}"
 WEBSITE_CHECKOUT="${WEBSITE_CHECKOUT:-/mnt/ebs/frostwire-files/frostwire-cloud}"
 IDENTITY="${APP_SIGN_IDENTITY:-Developer ID Application: FrostWire, LLC (KET68JTS3L)}"
-ASSETS=(telluride_linux.x86_64 telluride_linux.arm64 telluride_macos.arm64 telluride_macos.x86_64 telluride.exe libtelluride-android.zip SHA256SUMS.txt)
+# The executable is plain `telluride` (`telluride.exe` on Windows) everywhere; the platform is only in
+# the CI artifact name (telluride_<platform>) and in the release archive that holds it.
+PLATFORMS=(linux.x86_64 linux.arm64 macos.arm64 macos.x86_64 windows.x86_64)
+ASSETS=(telluride_linux.x86_64.tar.gz telluride_linux.arm64.tar.gz telluride_macos.arm64.zip telluride_macos.x86_64.zip telluride_windows.x86_64.zip libtelluride-android.zip SHA256SUMS.txt)
 PHASES=(preflight tag build download sign-macos sign-windows assemble draft verify checks publish website crates docs frostwire)
 CRATE=telluride-rs
 FW_DIR="${FROSTWIRE_DIR:-$HOME/workspace/frostwire}"
@@ -192,9 +195,10 @@ phase_build() {
 phase_download() {
   rm -rf "$W/artifacts"
   gh run download "$(run_id)" --repo "$REPO" --dir "$W/artifacts"
-  local a
-  for a in telluride_linux.x86_64 telluride_linux.arm64 telluride_macos.arm64 telluride_macos.x86_64 telluride.exe; do
-    [ -s "$W/artifacts/$a/$a" ] || die "artifact $a is missing from the CI run"
+  local p exe
+  for p in "${PLATFORMS[@]}"; do
+    exe=telluride; [ "$p" = windows.x86_64 ] && exe=telluride.exe
+    [ -s "$W/artifacts/telluride_$p/$exe" ] || die "artifact telluride_$p ($exe) is missing from the CI run"
   done
   # the Android artifact is named libtelluride-android and holds the zip
   mkdir -p "$W/artifacts/libtelluride-android.zip"
@@ -215,28 +219,29 @@ mac_signed() { # output captured first: grep -q closing the pipe early would SIG
 phase_sign_macos() {
   # shellcheck disable=SC1090
   source "$NOTARY_AUTH"   # defines NOTARY_AUTH_ARGS (a keychain profile); prints nothing
-  local arch f out
+  local arch f out name
   for arch in arm64 x86_64; do
-    f="telluride_macos.$arch"
-    out="$W/artifacts/signed-$f"
-    if [ -f "$out/$f" ] && mac_signed "$out/$f"; then say "$f already signed"; continue; fi
-    mkdir -p "$out"; cp "$W/artifacts/$f/$f" "$out/$f"; chmod +x "$out/$f"
-    codesign --force --timestamp --options runtime --entitlements Entitlements.plist -s "$IDENTITY" "$out/$f"
-    ditto -c -k --keepParent "$out/$f" "$W/notarize-$arch.zip"
-    say "notarizing $f (a few minutes)"
+    name="telluride_macos.$arch"
+    out="$W/artifacts/signed-$name"
+    f="$out/telluride"
+    if [ -f "$f" ] && mac_signed "$f"; then say "$name already signed"; continue; fi
+    mkdir -p "$out"; cp "$W/artifacts/$name/telluride" "$f"; chmod +x "$f"
+    codesign --force --timestamp --options runtime --entitlements Entitlements.plist -s "$IDENTITY" "$f"
+    ditto -c -k --keepParent "$f" "$W/notarize-$arch.zip"
+    say "notarizing the $arch telluride (a few minutes)"
     xcrun notarytool submit "$W/notarize-$arch.zip" "${NOTARY_AUTH_ARGS[@]}" --wait --output-format json > "$W/notary-$arch.json"
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="Accepted", d' "$W/notary-$arch.json" \
-      || die "notarization of $f was not accepted (see $W/notary-$arch.json; xcrun notarytool log <id>)"
-    mac_signed "$out/$f" || die "$f: signature check failed after signing"
-    say "$f signed and notarized"
+      || die "notarization of the $arch telluride was not accepted (see $W/notary-$arch.json; xcrun notarytool log <id>)"
+    mac_signed "$f" || die "$f: signature check failed after signing"
+    say "the $arch telluride is signed and notarized"
   done
 }
 
 phase_sign_windows() {
   signer_ok
-  local f="$W/artifacts/signed-telluride.exe/telluride.exe"
+  local f="$W/artifacts/signed-telluride_windows.x86_64/telluride.exe"
   if [ -f "$f" ] && python3 "$SIGNER" --is-signed "$f" >/dev/null 2>&1; then say "telluride.exe already signed"; return 0; fi
-  mkdir -p "$W/artifacts/signed-telluride.exe"; cp "$W/artifacts/telluride.exe/telluride.exe" "$f"
+  mkdir -p "$(dirname "$f")"; cp "$W/artifacts/telluride_windows.x86_64/telluride.exe" "$f"
   say "HUMAN STEP: the DigiCert token must be plugged in; frostwire-tools asks for or reads its password"
   python3 "$SIGNER" --sign "$f"
   python3 "$SIGNER" --is-signed "$f" || die "telluride.exe has no signature after signing"
@@ -245,7 +250,7 @@ phase_sign_windows() {
 
 phase_assemble() {
   rm -rf "$W/dist"
-  python3 tools/assemble_release.py "$W/artifacts" "$W/dist" --require-signed telluride_macos.arm64 --require-signed telluride_macos.x86_64 --require-signed telluride.exe
+  python3 tools/assemble_release.py "$W/artifacts" "$W/dist" --require-signed telluride_macos.arm64.zip --require-signed telluride_macos.x86_64.zip --require-signed telluride_windows.x86_64.zip
   {
     echo "Telluride build $BUILD is out: $(python3 tools/release_summary.py sentence "$BUILD")."
     echo
@@ -255,9 +260,11 @@ phase_assemble() {
     echo
     echo "### Downloads"
     echo
-    echo "- macOS: telluride_macos.arm64 (Apple Silicon) and telluride_macos.x86_64 (Intel), signed and notarized"
-    echo "- Windows: telluride.exe, signed"
-    echo "- Linux: telluride_linux.x86_64 and telluride_linux.arm64"
+    echo "Each download holds one file, the \`telluride\` program (\`telluride.exe\` on Windows):"
+    echo
+    echo "- macOS: telluride_macos.arm64.zip (Apple Silicon) and telluride_macos.x86_64.zip (Intel), signed and notarized"
+    echo "- Windows: telluride_windows.x86_64.zip, signed"
+    echo "- Linux: telluride_linux.x86_64.tar.gz and telluride_linux.arm64.tar.gz"
     echo "- Android: libtelluride-android.zip (libtelluride_jni.so for arm64-v8a and x86_64)"
     echo "- SHA256SUMS.txt lists the checksum of every file"
     echo
@@ -285,16 +292,21 @@ phase_verify() {
   for a in "${ASSETS[@]}"; do [ -s "$work/$a" ] || { say "FAIL missing $a"; fail=1; }; done
   (cd "$work" && grep -v 'SHA256SUMS' SHA256SUMS.txt | shasum -a 256 -c --quiet) || { say "FAIL checksums"; fail=1; }
   for arch in arm64 x86_64; do
-    f="$work/telluride_macos.$arch"
-    [ -f "$f" ] || continue
+    [ -f "$work/telluride_macos.$arch.zip" ] || continue
+    mkdir -p "$work/macos.$arch"; ditto -x -k "$work/telluride_macos.$arch.zip" "$work/macos.$arch"
+    f="$work/macos.$arch/telluride"
+    [ "$(zipinfo -1 "$work/telluride_macos.$arch.zip")" = telluride ] || { say "FAIL telluride_macos.$arch.zip must hold only telluride"; fail=1; }
     mac_signed "$f" || { say "FAIL $arch is not signed by the Developer ID"; fail=1; }
     info="$(codesign -dvv "$f" 2>&1)"
     grep -q 'flags=.*runtime' <<<"$info" || { say "FAIL $arch lacks hardened runtime"; fail=1; }
   done
-  python3 "$SIGNER" --is-signed "$work/telluride.exe" >/dev/null 2>&1 || { say "FAIL telluride.exe is not signed"; fail=1; }
-  if [ "$(uname -m)" = arm64 ]; then
-    chmod +x "$work/telluride_macos.arm64"
-    grep -q 'usage: telluride' <<<"$("$work/telluride_macos.arm64" --help 2>&1)" || { say "FAIL arm64 smoke test"; fail=1; }
+  mkdir -p "$work/windows"; unzip -q "$work/telluride_windows.x86_64.zip" -d "$work/windows" 2>/dev/null || true
+  python3 "$SIGNER" --is-signed "$work/windows/telluride.exe" >/dev/null 2>&1 || { say "FAIL telluride.exe in telluride_windows.x86_64.zip is not signed"; fail=1; }
+  for a in linux.x86_64 linux.arm64; do
+    [ "$(tar -tzf "$work/telluride_$a.tar.gz" 2>/dev/null)" = telluride ] || { say "FAIL telluride_$a.tar.gz must hold only telluride"; fail=1; }
+  done
+  if [ "$(uname -m)" = arm64 ] && [ -x "$work/macos.arm64/telluride" ]; then
+    grep -q 'usage: telluride' <<<"$("$work/macos.arm64/telluride" --help 2>&1)" || { say "FAIL arm64 smoke test"; fail=1; }
   fi
   rm -rf "$work"
   [ "$fail" = 0 ] || die "verify FAILED: nothing was published"

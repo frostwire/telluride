@@ -83,11 +83,8 @@ fi
 
 bin=""
 if [ "$build" = 1 ] || [ ${#checks[@]} -gt 0 ]; then
-  case "$(uname -s)-$(uname -m)" in
-    Darwin-arm64) bin="telluride/telluride_macos.arm64" ;;
-    Darwin-x86_64) bin="telluride/telluride_macos.x86_64" ;;
-    Linux-aarch64) bin="telluride/telluride_linux.arm64" ;;
-    Linux-x86_64) bin="telluride/telluride_linux.x86_64" ;;
+  case "$(uname -s)" in
+    Darwin | Linux) bin="telluride/telluride" ;;
     *) bin="telluride/telluride.exe" ;;
   esac
 fi

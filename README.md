@@ -122,7 +122,7 @@ make clippy        # strict lint: nothing is committed unless this is clean
 make gates         # fmt, clippy, tests, coverage floor: what CI runs
 ```
 
-Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x86_64) are built by `.github/workflows/rs-release.yml` when a `telluride-build-N` tag is pushed. The artifacts are named `telluride_linux.<arch>`, `telluride_macos.<arch>` and `telluride.exe`. macOS and Windows binaries from CI are unsigned; FrostWire signs and notarizes them before release.
+Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x86_64) are built by `.github/workflows/rs-release.yml` when a `telluride-build-N` tag is pushed. The program is always named `telluride` (`telluride.exe` on Windows); each release download is an archive that holds only that file: `telluride_linux.<arch>.tar.gz`, `telluride_macos.<arch>.zip` and `telluride_windows.x86_64.zip`. macOS and Windows binaries from CI are unsigned; FrostWire signs and notarizes them before release.
 
 ### Android
 

@@ -2,9 +2,12 @@
 .DS_Store
 .vs_code
 *~
+# the built program, as FrostWire's desktop build copies it here, and release archives
+/telluride
+telluride*exe
 telluride_macos*
 telluride_linux*
-telluride*exe
+telluride_windows*
 __pycache__/
 *.py[cod]
 target/

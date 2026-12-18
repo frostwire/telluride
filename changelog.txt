@@ -1,3 +1,6 @@
+build 54 - unreleased
+ - update:release downloads are one archive per platform holding only the program, now named plain `telluride` (`telluride.exe` on Windows): telluride_linux.<arch>.tar.gz, telluride_macos.<arch>.zip and telluride_windows.x86_64.zip replace telluride_linux.<arch>, telluride_macos.<arch> and telluride.exe
+
 build 53 - dec/17/2026
  - fix:YouTube extraction now detects `visionos` streams gated past their initial window (HTTP 403 on the final byte) and falls back to `tv_samsung` streams, fixing HTTP 403 download failures on affected sessions
  - fix:cached YouTube sessions now expire after six hours (and legacy sessions without a timestamp refresh once), preventing days-old visitor ids from sticking on the fast path

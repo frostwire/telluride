@@ -236,11 +236,7 @@ class BumpTest(Repos):
     def test_it_checks_urls_with_the_built_binary(self):
         self.telluride_moves()
         # a stand-in binary: prints the banner and, for -m, a tiny JSON answer
-        if os.uname().sysname == "Darwin":
-            name = "telluride_macos." + ("arm64" if os.uname().machine == "arm64" else "x86_64")
-        else:
-            name = "telluride_linux." + ("arm64" if os.uname().machine == "aarch64" else "x86_64")
-        fake = self.fw / "telluride" / name
+        fake = self.fw / "telluride" / "telluride"
         write(
             fake,
             '#!/bin/sh\necho "Telluride Cloud Video Downloader. Build 49"\n'

@@ -27,25 +27,30 @@ jobs:
           - name: linux-x86_64
             os: ubuntu-24.04
             target: x86_64-unknown-linux-musl
-            asset: telluride_linux.x86_64
+            platform: linux.x86_64
+            exe: telluride
             musl: true
           - name: linux-arm64
             os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
-            asset: telluride_linux.arm64
+            platform: linux.arm64
+            exe: telluride
             musl: true
           - name: macos-arm64
             os: macos-15
             target: aarch64-apple-darwin
-            asset: telluride_macos.arm64
+            platform: macos.arm64
+            exe: telluride
           - name: macos-x86_64
             os: macos-15
             target: x86_64-apple-darwin
-            asset: telluride_macos.x86_64
+            platform: macos.x86_64
+            exe: telluride
           - name: windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
-            asset: telluride.exe
+            platform: windows.x86_64
+            exe: telluride.exe
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -70,18 +75,18 @@ jobs:
         run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Collect binary
         run: |
+          # Always plain `telluride` / `telluride.exe`; the platform is in the artifact (and the
+          # release archive) name only. tools/assemble_release.py packs the signed copies.
           mkdir -p dist
-          exe=target/${{ matrix.target }}/release/telluride
-          [ "${{ runner.os }}" = "Windows" ] && exe="$exe.exe"
-          cp "$exe" "dist/${{ matrix.asset }}"
+          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" "dist/${{ matrix.exe }}"
           ls -l dist
       - name: Ad-hoc sign (macOS; the maintainer re-signs with Developer ID)
         if: runner.os == 'macOS'
-        run: codesign --force -s - "dist/${{ matrix.asset }}"
+        run: codesign --force -s - "dist/${{ matrix.exe }}"
       - name: Smoke test (--help, banner build number, direct media metadata)
         # x86_64-apple-darwin runs under Rosetta on the arm64 runner.
         run: |
-          bin="dist/${{ matrix.asset }}"
+          bin="dist/${{ matrix.exe }}"
           chmod +x "$bin"
           # Capture first: `grep -q` closing the pipe early would kill the binary under pipefail.
           help_text="$("$bin" --help)"
@@ -92,12 +97,12 @@ jobs:
           sed -n '/{/,$p' meta.txt | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["formats"][0]["url"].endswith("clip.mp4")'
       - name: Size report
         run: |
-          size=$(wc -c < "dist/${{ matrix.asset }}")
-          echo "### ${{ matrix.asset }}: $size bytes" >> "$GITHUB_STEP_SUMMARY"
+          size=$(wc -c < "dist/${{ matrix.exe }}")
+          echo "### ${{ matrix.platform }} ${{ matrix.exe }}: $size bytes" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}
+          name: telluride_${{ matrix.platform }}
+          path: dist/${{ matrix.exe }}
           if-no-files-found: error
 
   android:

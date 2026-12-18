@@ -167,6 +167,23 @@ fn assert_default_selection_downloads(url: &str) {
             resp.status
         );
         assert_eq!(resp.body.len(), 65536, "{url}: format {}", s.format_id);
+        // Also check the final byte when filesize is known: YouTube's GVS
+        // PO-token rollout answers 206 for the first ~60 s and 403 past it.
+        if let Some(size) = s.filesize.filter(|&n| n > 65536) {
+            let last = size - 1;
+            let mut tail = Request::get(&s.url).header("Range", &format!("bytes={last}-{last}"));
+            for (k, v) in &s.http_headers {
+                tail = tail.header(k, v);
+            }
+            let resp = f.fetch(&tail).expect("tail media request");
+            assert!(
+                matches!(resp.status, 200 | 206),
+                "{url}: format {} tail byte HTTP {}",
+                s.format_id,
+                resp.status
+            );
+            assert_eq!(resp.body.len(), 1, "{url}: format {} tail", s.format_id);
+        }
     }
 }
 

@@ -95,6 +95,25 @@ pub fn player_url_for_id(id: &str) -> String {
     format!("https://www.youtube.com/s/player/{id}/player_es6.vflset/en_US/base.js")
 }
 
+/// The `es6` build URL of player `id` matching the STS family of `sts`:
+/// eight-digit STS values use the `tcl` build, five-digit values use the classic build.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::challenges::player_url_for_sts;
+///
+/// assert!(player_url_for_sts("1ba5f3ca", 20801001).ends_with("/player_es6_tcl.vflset/en_US/base.js"));
+/// assert!(player_url_for_sts("b485e332", 20779).ends_with("/player_es6.vflset/en_US/base.js"));
+/// ```
+pub fn player_url_for_sts(id: &str, sts: u64) -> String {
+    if sts >= 100_000 {
+        format!("https://www.youtube.com/s/player/{id}/player_es6_tcl.vflset/en_US/base.js")
+    } else {
+        player_url_for_id(id)
+    }
+}
+
 /// The id of the current player according to `iframe_api` (a 1 KB script): the
 /// same lookup yt-dlp falls back to when it has no watch page. It is known about 0.2 s after
 /// the request, long before the 1.4 MB watch page arrives, so the player download can start early.
@@ -132,7 +151,7 @@ pub fn needs_download_for_id(cache: &Cache, id: &str) -> bool {
 pub fn needs_player_download(cache: &Cache, player_url: &str) -> bool {
     #[cfg(feature = "js")]
     {
-        match super::ids::player_id(player_url) {
+        match cache_id(player_url) {
             Some(id) => !cache.contains("player", &preprocessed_key(&id)),
             None => false,
         }
@@ -141,6 +160,19 @@ pub fn needs_player_download(cache: &Cache, player_url: &str) -> bool {
     {
         let _ = (cache, player_url);
         false
+    }
+}
+
+/// Cache key prefix for `player_url`: separates eight-digit-STS `tcl` builds
+/// from classic builds of the same player id so solved challenges and
+/// preprocessed players never collide across STS families.
+#[cfg(feature = "js")]
+fn cache_id(player_url: &str) -> Option<String> {
+    let id = super::ids::player_id(player_url)?;
+    if super::ids::is_tcl_player(player_url) {
+        Some(format!("{id}-tcl"))
+    } else {
+        Some(id)
     }
 }
 
@@ -160,9 +192,7 @@ fn preprocessed_key(player_id: &str) -> String {
 pub fn player_candidates(player_url: &str) -> Vec<String> {
     let mut out = vec![player_url.to_string()];
     if let Some(id) = super::ids::player_id(player_url) {
-        let variants: [&str; 4] = if super::ids::player_variant(player_url)
-            .is_some_and(|v| v.contains("_tcl") || v.contains("-tcl"))
-        {
+        let variants: [&str; 4] = if super::ids::is_tcl_player(player_url) {
             [
                 "player_es6_tcl.vflset/en_US/base.js",
                 "tv-player-ias-tcl.vflset/tv-player-ias-tcl.js",
@@ -236,7 +266,7 @@ fn js_solve(
     needs: &Challenges,
 ) -> Solved {
     use crate::js::{ChallengeKind, ChallengeRequest, PlayerInput, Solver};
-    let Some(pid) = super::ids::player_id(player_url) else {
+    let Some(pid) = cache_id(player_url) else {
         return Solved::default();
     };
     let mut solved = Solved::default();

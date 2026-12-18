@@ -255,3 +255,23 @@ fn test_fetch_player_accepts_only_plausible_players() {
     }
     assert!(fetch_player(&RouteFetcher::offline(), "https://h/ok.js").is_none());
 }
+
+#[test]
+fn test_tcl_player_uses_separate_cache_key_from_classic_build() {
+    let (cache, dir) = temp_cache("tcl-cache-iso");
+    let tcl_url = "https://www.youtube.com/s/player/b485e332/player_es6_tcl.vflset/en_US/base.js";
+    let needs = collect_challenges(&[cipher_response(&sig_input())]);
+    let f = RouteFetcher::new().get("player_es6_tcl.vflset", 200, real_player_js());
+    let solved = solve(&f, &cache, tcl_url, None, &needs);
+    assert!(solved.n.contains_key("6Qzc4YbjAkbUXXrn4"));
+    assert!(dir
+        .join(format!(
+            "youtube/player/b485e332-tcl-ejs{}.json",
+            telluride::js::SOLVER_VERSION
+        ))
+        .is_file());
+    // Classic build of the same player id still sees a cold cache (no cross-family collision).
+    assert!(needs_player_download(&cache, PLAYER_URL));
+    assert!(!needs_player_download(&cache, tcl_url));
+    let _ = std::fs::remove_dir_all(dir);
+}

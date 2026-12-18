@@ -319,6 +319,20 @@ pub fn player_variant(player_url: &str) -> Option<String> {
     (end > 0).then(|| rest[..end].to_string())
 }
 
+/// True when `player_url` names an eight-digit-STS `tcl` player build.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::extractor::youtube::ids::is_tcl_player;
+///
+/// assert!(is_tcl_player("https://www.youtube.com/s/player/1ba5f3ca/player_es6_tcl.vflset/en_US/base.js"));
+/// assert!(!is_tcl_player("https://www.youtube.com/s/player/b485e332/player_es6.vflset/en_US/base.js"));
+/// ```
+pub fn is_tcl_player(player_url: &str) -> bool {
+    player_variant(player_url).is_some_and(|v| v.contains("_tcl") || v.contains("-tcl"))
+}
+
 /// The `signatureTimestamp` (`sts`) a player script declares: five digits for the classic builds, eight for the `tcl` ones, that tell the
 /// `player` API which player the signature cipher in its answer must match.
 ///

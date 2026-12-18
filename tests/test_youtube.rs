@@ -908,6 +908,138 @@ mod fast {
         );
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    #[test]
+    fn test_fast_path_declines_expired_session_and_refreshes_visitor_data() {
+        let (cache, dir) = temp_cache("fast-expired");
+        // Seed a session whose saved_at is older than SESSION_TTL_SECS.
+        cache.store(
+            "session",
+            "youtube",
+            &json!({
+                "players": [{"id": "b485e332", "sts": 20779}],
+                "visitor_data": "STALE_VISITOR_DATA",
+                "saved_at": 1_000_000u64,
+            }),
+        );
+        let f = fetcher_with_web();
+        let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+        assert_eq!(
+            gets(&f, "/watch?v="),
+            1,
+            "expired session must fall back to full_path"
+        );
+        assert!(!info.formats.is_empty());
+        let saved: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("youtube/session/youtube.json")).unwrap(),
+        )
+        .unwrap();
+        assert_ne!(saved["visitor_data"], "STALE_VISITOR_DATA");
+        assert!(saved["saved_at"].as_u64().unwrap_or(0) > 1_000_000);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_fast_path_declines_legacy_session_without_saved_at() {
+        let (cache, dir) = temp_cache("fast-legacy");
+        // Pre-fix Build 49-52 session files carry no saved_at timestamp.
+        cache.store(
+            "session",
+            "youtube",
+            &json!({
+                "players": [{"id": "b485e332", "sts": 20779}],
+                "visitor_data": "LEGACY_VISITOR_DATA",
+            }),
+        );
+        let f = fetcher_with_web();
+        extract_video(&f, VIDEO_ID, &cache).unwrap();
+        assert_eq!(
+            gets(&f, "/watch?v="),
+            1,
+            "legacy session without saved_at must refresh once"
+        );
+        let saved: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("youtube/session/youtube.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(saved["saved_at"].as_u64().is_some());
+        assert_ne!(saved["visitor_data"], "LEGACY_VISITOR_DATA");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_tcl_watch_page_does_not_reuse_classic_iframe_prefetch_and_persists_tcl_url() {
+        let (cache, dir) = temp_cache("fast-tcl");
+        let tcl_html = page()
+            .replace("player_es6.vflset", "player_es6_tcl.vflset")
+            .replace("20779", "20801001");
+        let f = RouteFetcher::new()
+            .get("/watch?v=", 200, tcl_html)
+            .get(
+                "/iframe_api",
+                200,
+                "var x='https:\\/\\/www.youtube.com\\/s\\/player\\/b485e332\\/www-widgetapi.js'",
+            )
+            // Classic es6 build returns garbage; tcl build returns the real player.
+            .get(
+                "player_es6.vflset",
+                200,
+                "x".repeat(3000) + "_yt_player wrong classic build",
+            )
+            .get("player_es6_tcl.vflset", 200, real_player_js())
+            .post(
+                "/youtubei/v1/player",
+                "TVHTML5",
+                200,
+                fixture("youtube/player_tv_samsung_jNQXAC9IVRw.json"),
+            )
+            .post(
+                "/youtubei/v1/player",
+                "VISIONOS",
+                200,
+                fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+            );
+        let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+        assert!(
+            info.formats.iter().any(|fmt| fmt.format_id == "18"),
+            "tcl player solved format 18"
+        );
+        let saved: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("youtube/session/youtube.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(saved["players"][0]["sts"], 20801001);
+        assert!(saved["players"][0]["url"]
+            .as_str()
+            .unwrap()
+            .contains("player_es6_tcl.vflset"));
+
+        // Second run uses fast_path and the cached tcl player (no watch page, no player download).
+        let second = RouteFetcher::new()
+            .post(
+                "/youtubei/v1/player",
+                "\"clientName\":\"WEB\"",
+                200,
+                web_body(),
+            )
+            .post(
+                "/youtubei/v1/player",
+                "TVHTML5",
+                200,
+                fixture("youtube/player_tv_samsung_jNQXAC9IVRw.json"),
+            )
+            .post(
+                "/youtubei/v1/player",
+                "VISIONOS",
+                200,
+                fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+            );
+        let b = extract_video(&second, VIDEO_ID, &cache).unwrap();
+        assert_eq!(gets(&second, "/watch?v="), 0);
+        assert_eq!(player_downloads(&second), 0);
+        assert!(b.formats.iter().any(|fmt| fmt.format_id == "18"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 // ---- client ordering and unreachable tv_samsung extras ---------------------------
@@ -987,14 +1119,59 @@ fn test_a_taller_tv_format_that_keeps_answering_403_is_dropped_so_best_is_downlo
 }
 
 #[test]
-fn test_a_tv_format_that_is_not_taller_costs_no_probe() {
-    let f = full_fetcher();
+fn test_a_tv_format_that_is_not_taller_costs_no_tv_probe() {
+    let f = full_fetcher().get("c=VISIONOS", 206, "x");
     let _ = extract_video(&f, VIDEO_ID, &Cache::disabled()).unwrap();
     assert!(
         f.urls()
             .iter()
-            .all(|u| !u.contains("googlevideo.com/videoplayback")),
-        "no media request: {:?}",
+            .all(|u| !(u.contains("googlevideo.com/videoplayback") && u.contains("c=TVHTML5"))),
+        "no tv_samsung media probe when visionos is healthy and tv is not taller: {:?}",
         f.urls()
     );
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn test_visionos_tail_403_falls_back_to_tv_samsung_formats() {
+    let (cache, dir) = temp_cache("visionos-tail-403");
+    let f = full_fetcher()
+        .get("c=VISIONOS", 403, "")
+        .get("c=TVHTML5", 206, "x");
+    let info = extract_video(&f, VIDEO_ID, &cache).unwrap();
+    assert!(!info.formats.is_empty());
+    assert!(
+        info.formats.iter().all(|fmt| fmt.url.contains("c=TVHTML5")),
+        "all formats switched to tv_samsung when visionos tail returned 403: {:?}",
+        info.formats
+            .iter()
+            .map(|fmt| (&fmt.format_id, &fmt.url))
+            .collect::<Vec<_>>()
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_visionos_tail_403_without_tv_formats_keeps_visionos() {
+    let f = RouteFetcher::new()
+        .get("/watch?v=", 200, page())
+        .post(
+            "/youtubei/v1/player",
+            "TVHTML5",
+            200,
+            fixture("youtube/player_error_bot_check.json"),
+        )
+        .post(
+            "/youtubei/v1/player",
+            "VISIONOS",
+            200,
+            fixture("youtube/player_visionos_jNQXAC9IVRw.json"),
+        )
+        .get("c=VISIONOS", 403, "");
+    let info = extract_video(&f, VIDEO_ID, &Cache::disabled()).unwrap();
+    assert!(!info.formats.is_empty());
+    assert!(info
+        .formats
+        .iter()
+        .all(|fmt| fmt.url.contains("c=VISIONOS")));
 }

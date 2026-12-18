@@ -291,14 +291,52 @@ pub fn extract_video(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Re
     full_path(fetcher, video_id, cache)
 }
 
-/// What earlier runs learned: the players seen, newest first (`(id, sts)`),
-/// and the visitor id the video website issued with the watch page. The visitor id is
-/// what keeps `visionos` out of bot checks, and it stays valid for days.
+/// Maximum age in seconds of a cached YouTube session (`visitor_data`, `sts`,
+/// player URL) before [`extract_video`] declines the fast path and refreshes
+/// from the watch page.
+///
+/// The video website still answers 200 to the player API (and 206 to 1-byte
+/// range probes) for a days-old `visitor_data`, while rejecting real media
+/// downloads of the minted `visionos` URLs with HTTP 403. Expiring the session
+/// after six hours keeps repeat queries fast without wedging downloads on a
+/// stale visitor id.
+pub const SESSION_TTL_SECS: u64 = 6 * 3600;
+
+/// Current wall-clock time as seconds since the Unix epoch (0 if before epoch).
+fn now_epoch_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// One remembered player build in [`Session`].
+struct SessionPlayer {
+    /// Eight-hex-digit player id.
+    id: String,
+    /// Signature timestamp (`sts`) of this build.
+    sts: u64,
+    /// Validated absolute URL of this player build (preserves `tcl` vs classic).
+    url: Option<String>,
+}
+
+/// What earlier runs learned: the players seen, newest first, the visitor id
+/// the video website issued with the watch page, and when it was saved.
 struct Session {
-    /// `(player id, signature timestamp)`, newest first, at most four.
-    players: Vec<(String, u64)>,
+    /// Recent players, newest first, at most four.
+    players: Vec<SessionPlayer>,
     /// `VISITOR_DATA` of the last watch page.
     visitor_data: Option<String>,
+    /// Unix timestamp (seconds) when this session was stored.
+    saved_at: Option<u64>,
+}
+
+impl Session {
+    /// True when this session carries a recent `saved_at` within [`SESSION_TTL_SECS`].
+    /// Legacy sessions without `saved_at` count as expired so they refresh once.
+    fn is_fresh(&self, now: u64) -> bool {
+        self.saved_at
+            .is_some_and(|t| t <= now.saturating_add(300) && now.saturating_sub(t) < SESSION_TTL_SECS)
+    }
 }
 
 /// Reads the remembered session; any corruption reads as an empty one.
@@ -310,10 +348,15 @@ fn load_session(cache: &Cache) -> Session {
         .into_iter()
         .flatten()
         .filter_map(|p| {
-            Some((
-                p.get("id")?.as_str()?.to_string(),
-                jv::as_u64(p.get("sts")?)?,
-            ))
+            let url = p
+                .get("url")
+                .and_then(Value::as_str)
+                .and_then(page::absolute_youtube_url);
+            Some(SessionPlayer {
+                id: p.get("id")?.as_str()?.to_string(),
+                sts: jv::as_u64(p.get("sts")?)?,
+                url,
+            })
         })
         .collect();
     Session {
@@ -322,6 +365,7 @@ fn load_session(cache: &Cache) -> Session {
             .get("visitor_data")
             .and_then(Value::as_str)
             .map(str::to_string),
+        saved_at: v.get("saved_at").and_then(jv::as_u64),
     }
 }
 
@@ -331,19 +375,31 @@ fn store_session(cache: &Cache, page: &page::WatchPage) {
     let (Some(id), Some(sts)) = (id, page.sts) else {
         return;
     };
+    let now = now_epoch_secs();
     let old = load_session(cache);
-    let mut players = vec![(id.clone(), sts)];
-    players.extend(old.players.into_iter().filter(|(i, _)| *i != id));
+    let old_fresh = old.is_fresh(now);
+    let mut players = vec![SessionPlayer {
+        id: id.clone(),
+        sts,
+        url: page.player_url.clone(),
+    }];
+    players.extend(old.players.into_iter().filter(|p| p.id != id));
     players.truncate(4);
     let list: Vec<Value> = players
         .iter()
-        .map(|(id, sts)| serde_json::json!({"id": id, "sts": sts}))
+        .map(|p| match &p.url {
+            Some(u) => serde_json::json!({"id": p.id, "sts": p.sts, "url": u}),
+            None => serde_json::json!({"id": p.id, "sts": p.sts}),
+        })
         .collect();
-    let visitor = page.visitor_data.clone().or(old.visitor_data);
+    let visitor = page
+        .visitor_data
+        .clone()
+        .or_else(|| old_fresh.then_some(old.visitor_data).flatten());
     cache.store(
         "session",
         "youtube",
-        &serde_json::json!({ "players": list, "visitor_data": visitor }),
+        &serde_json::json!({ "players": list, "visitor_data": visitor, "saved_at": now }),
     );
 }
 
@@ -353,17 +409,25 @@ fn store_session(cache: &Cache, page: &page::WatchPage) {
 /// remembered from the last full run. The `n` challenges are solved with that
 /// same remembered player, which is the one the `sts` we send names.
 ///
-/// Returns `None` whenever anything is unusual (a rotated player shows up as
-/// a "page needs to be reloaded" answer to the stale `sts`, a missing or
-/// failed answer, live, no formats) so [`full_path`] decides and words errors.
+/// Returns `None` whenever the session is missing or older than
+/// [`SESSION_TTL_SECS`], or whenever anything is unusual (a rotated player
+/// shows up as a "page needs to be reloaded" answer to the stale `sts`, a
+/// missing or failed answer, live, no formats) so [`full_path`] refreshes the
+/// session, decides and words errors.
 fn fast_path(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Option<Info> {
     let session = load_session(cache);
+    if !session.is_fresh(now_epoch_secs()) {
+        return None;
+    }
     let visitor_data = session.visitor_data?;
-    let (player_id, sts) = session.players.into_iter().next()?;
+    let player = session.players.into_iter().next()?;
+    let player_url = player
+        .url
+        .unwrap_or_else(|| challenges::player_url_for_sts(&player.id, player.sts));
     let page = page::WatchPage {
-        sts: Some(sts),
+        sts: Some(player.sts),
         visitor_data: Some(visitor_data),
-        player_url: Some(challenges::player_url_for_id(&player_id)),
+        player_url: Some(player_url),
         ..page::WatchPage::default()
     };
     let wanted: Vec<Client> = clients::STREAM_CLIENTS
@@ -437,7 +501,11 @@ fn first_round(fetcher: &dyn Fetcher, video_id: &str, cache: &Cache) -> Result<F
         }
         let page = page::parse_watch_page(&resp.text());
         let page_id = page.player_url.as_deref().and_then(ids::player_id);
-        let early_is_ours = early.as_ref().is_some_and(|(id, _)| Some(id) == page_id.as_ref());
+        let page_is_tcl = page.player_url.as_deref().is_some_and(ids::is_tcl_player);
+        let early_is_ours = !page_is_tcl
+            && early
+                .as_ref()
+                .is_some_and(|(id, _)| Some(id) == page_id.as_ref());
         let own = (!early_is_ours)
             .then(|| page.player_url.clone())
             .flatten()
@@ -518,6 +586,12 @@ fn fallback_clients(page: &page::WatchPage, responses: &[ClientResponse]) -> Vec
 }
 
 /// Solves the challenges of `responses` and builds the format list.
+///
+/// When `visionos` is paired with another client (`tv_samsung`) and its tail
+/// byte answers HTTP 403 (YouTube's GVS PO-token rollout serves only the first
+/// ~60 s of `visionos` streams while rejecting the rest with 403), rebuilds
+/// the list from the non-`visionos` clients and waits out `tv_samsung`'s brief
+/// post-minting warm-up so downloads succeed to EOF.
 fn build(
     fetcher: &dyn Fetcher,
     cache: &Cache,
@@ -532,7 +606,58 @@ fn build(
         _ => formats::Solved::default(),
     };
     let built = formats::build_formats(responses, &solved, duration);
+    if has_non_visionos(responses) && visionos_tail_forbidden(fetcher, &built) {
+        let alt_responses: Vec<ClientResponse> = responses
+            .iter()
+            .filter(|r| r.client != clients::VISIONOS.name)
+            .cloned()
+            .collect();
+        let alt = formats::build_formats(&alt_responses, &solved, duration);
+        if !alt.is_empty() && wait_for_best_stream(fetcher, &alt) {
+            return alt;
+        }
+    }
     drop_unreachable_extras(fetcher, built)
+}
+
+/// True when `responses` contains at least one client besides `visionos`.
+fn has_non_visionos(responses: &[ClientResponse]) -> bool {
+    responses
+        .iter()
+        .any(|r| r.client != clients::VISIONOS.name)
+}
+
+/// Known byte length of `f`: `filesize`, or the URL's `clen` query parameter.
+fn content_length(f: &crate::model::Format) -> Option<u64> {
+    f.filesize
+        .or_else(|| formats::query_value(&f.url, "clen").and_then(|s| s.parse().ok()))
+}
+
+/// Probes the final byte of the best `visionos` format; returns `true` only on
+/// an explicit HTTP 403. Network errors and 200/206 leave `visionos` intact.
+fn visionos_tail_forbidden(fetcher: &dyn Fetcher, formats: &[crate::model::Format]) -> bool {
+    let probe = formats
+        .iter()
+        .filter(|f| {
+            formats::query_value(&f.url, "c").as_deref() == Some("VISIONOS")
+                && content_length(f).is_some_and(|n| n > 1)
+        })
+        .max_by_key(|f| (f.has_video(), f.height.unwrap_or(0), content_length(f).unwrap_or(0)));
+    let Some(f) = probe else {
+        return false;
+    };
+    let last = content_length(f).unwrap_or(1) - 1;
+    let req = crate::http::Request::get(&f.url).header("Range", &format!("bytes={last}-{last}"));
+    matches!(fetcher.open(&req), Ok(stream) if stream.status == 403)
+}
+
+/// Waits for the best stream in `formats` to become reachable (covering
+/// `tv_samsung`'s ~2.5 s post-minting 403 window).
+fn wait_for_best_stream(fetcher: &dyn Fetcher, formats: &[crate::model::Format]) -> bool {
+    let probe = formats
+        .iter()
+        .max_by_key(|f| (f.has_video(), f.height.unwrap_or(0), content_length(f).unwrap_or(0)));
+    probe.is_some_and(|f| wait_until_reachable(fetcher, &f.url, content_length(f)))
 }
 
 /// `tv_samsung` URLs answer 403 for about 2.5 s after the player call that
@@ -562,7 +687,7 @@ fn drop_unreachable_extras(
     let Some(probe) = tallest_extra else {
         return formats;
     };
-    if wait_until_reachable(fetcher, &probe.url) {
+    if wait_until_reachable(fetcher, &probe.url, content_length(probe)) {
         return formats;
     }
     formats
@@ -571,10 +696,15 @@ fn drop_unreachable_extras(
         .collect()
 }
 
-/// Polls `url` with a one-byte `Range` request for up to ~3 s while it answers 403.
-fn wait_until_reachable(fetcher: &dyn Fetcher, url: &str) -> bool {
+/// Polls `url` with a one-byte `Range` request (the final byte when `len` > 1,
+/// else byte 0) for up to ~3 s while it answers 403.
+fn wait_until_reachable(fetcher: &dyn Fetcher, url: &str, len: Option<u64>) -> bool {
+    let range = match len.filter(|&n| n > 1) {
+        Some(n) => format!("bytes={}-{}", n - 1, n - 1),
+        None => "bytes=0-0".to_string(),
+    };
     for attempt in 0..6 {
-        let req = crate::http::Request::get(url).header("Range", "bytes=0-0");
+        let req = crate::http::Request::get(url).header("Range", &range);
         match fetcher.open(&req) {
             Ok(stream) if matches!(stream.status, 200 | 206) => return true,
             Ok(stream) if stream.status != 403 => return false,

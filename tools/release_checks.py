@@ -21,7 +21,6 @@ import re
 import subprocess
 import sys
 import time
-import urllib.request
 
 DOCS_STATE = "https://docs.frostwire.com/state.json"
 USER_AGENT = "telluride-release (https://github.com/frostwire/telluride)"
@@ -106,9 +105,17 @@ def gh_runs(repo: str, workflow: str, sha: str) -> list[dict]:
 
 
 def fetch_docs_state() -> dict:
-    request = urllib.request.Request(DOCS_STATE, headers={"User-Agent": USER_AGENT, "Cache-Control": "no-cache"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+    """docs.frostwire.com's state.json, through curl: it trusts the system's certificates, which a
+    python.org Python on macOS does not until its "Install Certificates" step has run."""
+    done = subprocess.run(
+        ["curl", "-fsSL", "--max-time", "30", "-A", USER_AGENT, "-H", "Cache-Control: no-cache", DOCS_STATE],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise OSError(f"curl exit {done.returncode}: {done.stderr.strip()}")
+    return json.loads(done.stdout)
 
 
 def wait_ci(repo: str, sha: str, workflows: list[str], timeout: int, interval: int = 30) -> int:

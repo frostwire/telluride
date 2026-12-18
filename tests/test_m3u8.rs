@@ -256,11 +256,14 @@ fn test_attribute_scanner_matches_yt_dlp_quirks() {
     let a = parse_attributes(r#"#EXT-X-MEDIA:TYPE=AUDIO,NAME="a,b",DEFAULT=YES,URI="x.m3u8""#);
     assert_eq!(a["NAME"], "a,b");
     assert_eq!(a["TYPE"], "AUDIO");
-    // Empty quoted values, unterminated quotes and junk are skipped.
-    let a = parse_attributes(r#"A="",B=2,C="open,D=4"#);
-    assert_eq!(a.get("A"), None);
+    // Empty quoted values are preserved (yt-dlp 289541701); unquoted empty values,
+    // unterminated quotes and junk are skipped.
+    let a = parse_attributes(r#"A="",B=2,EMPTY=,C="open,D=4,TAIL="""#);
+    assert_eq!(a.get("A"), Some(&""));
     assert_eq!(a["B"], "2");
+    assert_eq!(a.get("EMPTY"), None);
     assert_eq!(a.get("C"), None);
+    assert_eq!(a.get("TAIL"), Some(&""));
     // Lower-case keys are not keys; duplicates: last wins.
     let a = parse_attributes("foo=1,K=1,K=2");
     assert_eq!(a.len(), 1);

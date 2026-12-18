@@ -162,8 +162,8 @@ pub fn is_media_playlist(text: &str) -> bool {
 /// `parse_m3u8_attributes` does: a regex scan over the whole line, so junk
 /// before, between or after pairs is skipped. Later keys win. Keys are
 /// upper-case letters, digits and `-`; an unquoted value ends at `,`; a quoted
-/// value may contain commas but not quotes, and may not be empty. Malformed
-/// pairs are skipped, never an error.
+/// value may contain commas (or be empty, per yt-dlp 289541701) but not quotes.
+/// Malformed pairs are skipped, never an error.
 ///
 /// ```
 /// use telluride::formats::m3u8::parse_attributes;
@@ -192,7 +192,7 @@ fn is_key_byte(c: u8) -> bool {
     c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'-'
 }
 
-/// Tries `[A-Z0-9-]+=("[^"]+"|[^",]+)(,|$)` at `start`. On failure returns
+/// Tries `[A-Z0-9-]+=("[^"]*"|[^",]+)(,|$)` at `start`. On failure returns
 /// where scanning may resume (every start inside the key run fails alike).
 fn attribute_at(line: &str, start: usize) -> std::result::Result<(&str, &str, usize), usize> {
     let b = line.as_bytes();
@@ -206,9 +206,6 @@ fn attribute_at(line: &str, start: usize) -> std::result::Result<(&str, &str, us
     let v = j + 1;
     let (value_end, value_start, after) = if b.get(v) == Some(&b'"') {
         let close = line[v + 1..].find('"').map(|p| v + 1 + p).ok_or(j)?;
-        if close == v + 1 {
-            return Err(j);
-        }
         (close, v + 1, close + 1)
     } else {
         let end = b[v.min(b.len())..]

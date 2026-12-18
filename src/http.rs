@@ -60,7 +60,7 @@ use std::time::Duration;
 /// FrostWire sends on its own media requests.
 pub const USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
-     Chrome/133.0.0.0 Safari/537.36";
+     Chrome/153.0.0.0 Safari/537.36";
 
 /// yt-dlp's `std_headers`: what it sends with every request, and puts in the
 /// `http_headers` of every format. FrostWire copies the allow-listed ones

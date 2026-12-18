@@ -66,7 +66,7 @@ ALLOWED_HEADERS = {
 }
 VIDEO_CONTAINERS = {"mp4", "m4v", "webm", "mkv", "mov", "flv", "3gp", "avi", "ts"}
 AUDIO_CONTAINERS = {"mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"}
-FALLBACK_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
+FALLBACK_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36"
 
 
 # ---------------------------------------------------------------------------------------------

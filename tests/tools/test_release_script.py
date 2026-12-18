@@ -44,6 +44,14 @@ class ReleaseScriptTest(unittest.TestCase):
         self.assertLess(r.stdout.index("website"), r.stdout.index("crates"))
         self.assertLess(r.stdout.index("crates"), r.stdout.index("frostwire"))
 
+    def test_nothing_is_published_before_the_tagged_commit_passed_ci(self):
+        phases = [line.split()[0] for line in run("9999").stdout.splitlines() if line.startswith("  ")]
+        self.assertLess(phases.index("verify"), phases.index("checks"))
+        self.assertLess(phases.index("checks"), phases.index("publish"))
+        # the docs are rebuilt once the crate they document is out, before FrostWire moves
+        self.assertLess(phases.index("crates"), phases.index("docs"))
+        self.assertLess(phases.index("docs"), phases.index("frostwire"))
+
     def test_unknown_phase_is_rejected(self):
         r = run("9999", "--go", "--from", "frobnicate")
         self.assertNotEqual(r.returncode, 0)

@@ -13,7 +13,7 @@ Same model as FrostWire's `./release`: **CI builds, the maintainer's Mac signs.*
 ## Before
 
 1. Land the work; run `telluride-extractor-sync`, `tools/gates.sh`, `cargo test -- --ignored` (live smoke) on a few URLs.
-2. `Cargo.toml` major version == build number N (pinned by a test); add the dated entry `build N - mon/dd/yyyy` to `changelog.txt`; push master (HEAD must equal origin/master).
+2. `Cargo.toml` major version == build number N (pinned by a test); add the dated entry `build N - mon/dd/yyyy` to `changelog.txt`; write `release/summary.txt` as one line `build N: what changes for users` (plain words, no site names, lower case first word, no final period, short enough for the tweet: `tools/release_summary.py check N`); push master (HEAD must equal origin/master).
 3. Plug in the DigiCert USB token (the Windows phase needs it; frostwire-tools reads its password, this repo never sees it).
 
 ## Run it
@@ -27,23 +27,25 @@ Phases, recorded in `.release/N/done` (git-ignored, with the downloads, signed f
 
 | phase | what |
 |---|---|
-| preflight | gh login, clean master == origin/master, version/changelog, Developer ID identity, notary credentials, token, website checkout |
+| preflight | gh login, clean master == origin/master, version/changelog, `release/summary.txt` for this build, Developer ID identity, notary credentials, token, website checkout |
 | tag | tag `telluride-build-N`, push it (that starts CI). An existing tag is reused while `src/`, `Cargo.*`, `build.rs`, `jni/` are unchanged since it; it is never moved |
 | build | waits for the CI run; a failed or cancelled run has its failed jobs re-run |
-| download | the unsigned artifacts of that run |
+| download | the unsigned artifacts of that run, and the `release-card` artifact (CI renders `card.png` and `tweet.txt` from `release/summary.txt`) into `.release/N/` |
 | sign-macos | `codesign --options runtime --timestamp --entitlements Entitlements.plist` with the Developer ID, then `notarytool` (frostwire-tools `notarytool-auth.sh`, a keychain profile) and a signature check, both architectures |
 | sign-windows | frostwire-tools `release.py --sign` (jsign + SafeNet PKCS#11), then `--is-signed` |
 | assemble | `tools/assemble_release.py` (refuses unsigned macOS/Windows files), SHA256SUMS, release notes and a blog post draft from the changelog entry |
 | draft | creates or updates the DRAFT GitHub release |
 | verify | checksums, codesign + hardened runtime, Authenticode, smoke test |
+| checks | waits for `rs-ci.yml` and `rs-fuzz.yml` on the tagged commit (`tools/release_checks.py ci`); a failure stops the release before anything is public |
 | publish | publishes the draft as latest |
 | website | sets `$TELLURIDE_BUILD` in `frostwire-cloud` `com/frostwire/www/includes/config.php`, commits, pushes, fast-forwards the checkout on virginia1, checks `/downloads` |
 | crates | `cargo publish --locked` of `telluride-rs` N.0.0 from the tagged commit, in a clean target dir, then waits until crates.io lists it |
-| frostwire | FrostWire's `telluride` submodule to the tag: commit, `./gradlew buildTelluride`, push to origin and gubatron |
+| docs | starts frostwire-cloud's `docs.yml` for `telluride` and waits until docs.frostwire.com serves N.0.0 (`tools/release_checks.py docs`) |
+| frostwire | starts FrostWire's `telluride-bump.yml` workflow and waits for it: in CI it moves the `telluride` submodule, sets the fw CLI's `telluride-rs` to N.0.0, writes the Desktop, Android and CLI changelog lines from the summary, runs the CLI gates, pushes to master and runs master's CI. Then `gubatron/master` is fast-forwarded; the local FrostWire checkout is never changed |
 
-Recovering: a failure stops the run with the reason; fix it and run the same command again (done phases are skipped). `--from P` re-does P and everything after; `--only P` runs one phase; `tools/release.sh status N` shows the state. Publish, website, crates and frostwire only run after verify passed.
+Recovering: a failure stops the run with the reason; fix it and run the same command again (done phases are skipped). `--from P` re-does P and everything after; `--only P` runs one phase; `tools/release.sh status N` shows the state. Publish, website, crates, docs and frostwire only run after verify and checks passed.
 
-The one step goes all the way (maintainer's decision, 2026-12-10): after `website`, the `crates` phase publishes `telluride-rs` N.0.0 from the tagged commit (cargo's stored `cargo login`, or `$CARGO_REGISTRY_TOKEN`; it skips when crates.io already lists the version, and a re-publish needs a new version, never reuse N.0.0), and the `frostwire` phase points FrostWire's `telluride` submodule at the tag with `tools/bump_frostwire.sh --commit --build --push` (also pushed to the `gubatron` remote; skipped when FrostWire already points there). Still by hand: FrostWire's changelog line for the new Telluride build, and the blog post on blog.frostwire.com from `.release/N/blog-post.md`. `tools/release.sh bump` and `tools/release.sh crates N --go` stay for doing either step alone.
+The one step goes all the way (maintainer's decision, 2026-12-10): after `website`, the `crates` phase publishes `telluride-rs` N.0.0 from the tagged commit (cargo's stored `cargo login`, or `$CARGO_REGISTRY_TOKEN`; it skips when crates.io already lists the version, and a re-publish needs a new version, never reuse N.0.0), the `docs` phase rebuilds docs.frostwire.com, and the `frostwire` phase hands FrostWire's update to its `telluride-bump.yml` workflow (skipped when FrostWire already points at the tag). A Desktop or Android changelog whose top version is already released stops that workflow before it pushes: start the next version, then run `tools/release.sh N --go` again. Still by hand: posting `.release/N/tweet.txt` with `.release/N/card.png` on X as @frostwire (check the signed-in account first), and the blog post on blog.frostwire.com from `.release/N/blog-post.md`. `tools/release.sh bump` and `tools/release.sh crates N --go` stay for doing either step alone.
 
 ## Machine setup (once)
 

@@ -6,7 +6,7 @@ name: telluride-rs release
 # the macOS binaries, signs telluride.exe with the DigiCert token, creates the GitHub release with the
 # signed files and a blog post draft, publishes it and updates frostwire.com. This workflow builds
 # linux x86_64/arm64, macOS arm64/x86_64, windows x86_64 and the Android JNI zip, smoke-tests each, and
-# uploads them as artifacts. It never creates a release and holds no signing secrets.
+# uploads them as artifacts, with the announcement card and tweet made from release/summary.txt. It never creates a release and holds no signing secrets.
 
 on:
   workflow_dispatch:
@@ -143,3 +143,21 @@ jobs:
           tag_build="${GITHUB_REF_NAME#telluride-build-}"
           crate_major="$(sed -n 's/^version = "\([0-9]*\)\..*/\1/p' Cargo.toml | head -1)"
           [ "$tag_build" = "$crate_major" ] || { echo "tag build $tag_build != Cargo.toml major $crate_major"; exit 1; }
+
+  card:
+    name: announcement card and tweet (from release/summary.txt)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Render the card and write the tweet
+        run: |
+          build="$(sed -n 's/^version = "\([0-9]*\)\..*/\1/p' Cargo.toml | head -1)"
+          mkdir -p card
+          python3 tools/release_summary.py tweet "$build" > card/tweet.txt
+          python3 tools/release_summary.py card "$build" --out card/card.png --html card/card.html
+          cat card/tweet.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-card
+          path: card/
+          if-no-files-found: error

@@ -1,0 +1,1 @@
+build 53: when a video website refuses the end of a stream, downloads switch to one that finishes, and saved sessions refresh every 6 hours

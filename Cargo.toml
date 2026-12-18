@@ -21,6 +21,7 @@ exclude = [
     "/health",
     "/jni",
     "/logo",
+    "/release",
     "/skills",
     "/tests",
     "/tools",

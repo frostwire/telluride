@@ -22,12 +22,22 @@
 #   assemble      checksums, release notes and a blog post draft (.release/N/blog-post.md)
 #   draft         create (or update) the DRAFT GitHub release with the signed files
 #   verify        checksums, codesign, Authenticode, smoke test of the draft's files
+#   checks        CI (rs-ci.yml) and fuzzing (rs-fuzz.yml) passed on the tagged commit (waits while they run):
+#                 nothing is published before the tests of that exact commit are green
 #   publish       publish the draft as the latest release
 #   website       point frostwire.com at the build ($TELLURIDE_BUILD in frostwire-cloud), push, deploy to virginia1
 #   crates        publish telluride-rs N.0.0 to crates.io from the tagged commit (cargo's stored login, or
 #                 $CARGO_REGISTRY_TOKEN), then wait until crates.io lists it
-#   frostwire     point FrostWire's telluride submodule at the tag (tools/bump_frostwire.sh: commit, build,
-#                 push to origin and gubatron); $FROSTWIRE_DIR, default ~/workspace/frostwire
+#   docs          rebuild docs.frostwire.com/telluride (frostwire-cloud's docs.yml) and wait until it serves N.0.0
+#   frostwire     run FrostWire's Telluride bump workflow (frostwire/frostwire .github/workflows/telluride-bump.yml):
+#                 in CI it moves the telluride submodule (Desktop, Android), sets the fw CLI's telluride-rs to
+#                 N.0.0, writes the Desktop, Android and CLI changelog lines from release/summary.txt, runs the
+#                 CLI gates, pushes to master and runs master's CI; then gubatron/master is fast-forwarded.
+#                 $FROSTWIRE_DIR (default ~/workspace/frostwire) is only read and used for that push.
+#
+# release/summary.txt holds the one sentence for users (`build N: what changes`, no site names), written
+# before tagging: the tweet, the announcement card (built by CI next to the binaries), the release notes'
+# first line and FrostWire's changelog lines are all made from it (tools/release_summary.py).
 #
 # Nothing outside this checkout changes without --go. The signing secrets never touch this repository or GitHub:
 # macOS uses the Developer ID in the login keychain and the notarytool credentials of frostwire-tools
@@ -48,9 +58,11 @@ WEBSITE_HOST="${WEBSITE_HOST:-ubuntu@virginia1}"
 WEBSITE_CHECKOUT="${WEBSITE_CHECKOUT:-/mnt/ebs/frostwire-files/frostwire-cloud}"
 IDENTITY="${APP_SIGN_IDENTITY:-Developer ID Application: FrostWire, LLC (KET68JTS3L)}"
 ASSETS=(telluride_linux.x86_64 telluride_linux.arm64 telluride_macos.arm64 telluride_macos.x86_64 telluride.exe libtelluride-android.zip SHA256SUMS.txt)
-PHASES=(preflight tag build download sign-macos sign-windows assemble draft verify publish website crates frostwire)
+PHASES=(preflight tag build download sign-macos sign-windows assemble draft verify checks publish website crates docs frostwire)
 CRATE=telluride-rs
 FW_DIR="${FROSTWIRE_DIR:-$HOME/workspace/frostwire}"
+FW_REPO="${FROSTWIRE_REPO:-frostwire/frostwire}"
+DOCS_REPO="${FROSTWIRE_DOCS_REPO:-frostwire/frostwire-cloud}"
 
 die() { echo "release: $*" >&2; exit 1; }
 say() { echo "release: $*"; }
@@ -119,10 +131,11 @@ phase_preflight() {
   [ -z "$(git status --porcelain --untracked-files=no)" ] || die "tracked files have uncommitted changes"
   [ "$(cargo_major)" = "$BUILD" ] || die "Cargo.toml major version $(cargo_major) != build $BUILD"
   grep -q "^build $BUILD - [a-z]*/[0-9]*/[0-9]*" changelog.txt || die "changelog.txt has no dated 'build $BUILD - mon/dd/yyyy' entry"
+  python3 tools/release_summary.py check "$BUILD" >/dev/null || die "release/summary.txt is not ready for build $BUILD (see above)"
   git fetch -q origin master
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || die "HEAD is not origin/master: push (or pull) first"
   [ "$(uname)" = Darwin ] || die "signing needs a Mac"
-  security find-identity -v -p codesigning 2>/dev/null | grep -q "$IDENTITY" || die "Developer ID identity not in the keychain: $IDENTITY"
+  grep -q "$IDENTITY" <<<"$(security find-identity -v -p codesigning 2>/dev/null)" || die "Developer ID identity not in the keychain: $IDENTITY"
   [ -f "$NOTARY_AUTH" ] || die "$NOTARY_AUTH not found (frostwire-tools): macOS notarization has no credentials"
   signer_ok
   if python3 "$SIGNER" --check-token >/dev/null 2>&1; then say "DigiCert token reachable"; else say "WARNING: the DigiCert token is not reachable: plug it in before the sign-windows phase"; fi
@@ -186,6 +199,11 @@ phase_download() {
   # the Android artifact is named libtelluride-android and holds the zip
   mkdir -p "$W/artifacts/libtelluride-android.zip"
   cp "$W/artifacts/libtelluride-android/libtelluride-android.zip" "$W/artifacts/libtelluride-android.zip/libtelluride-android.zip"
+  # the announcement, made by CI from release/summary.txt; not a release asset
+  [ -s "$W/artifacts/release-card/card.png" ] || die "the release-card artifact (card.png) is missing from the CI run"
+  cp "$W/artifacts/release-card/card.png" "$W/card.png"
+  cp "$W/artifacts/release-card/tweet.txt" "$W/tweet.txt"
+  rm -rf "$W/artifacts/release-card"
   say "downloaded the artifacts of run $(run_id)"
 }
 
@@ -229,7 +247,9 @@ phase_assemble() {
   rm -rf "$W/dist"
   python3 tools/assemble_release.py "$W/artifacts" "$W/dist" --require-signed telluride_macos.arm64 --require-signed telluride_macos.x86_64 --require-signed telluride.exe
   {
-    echo "Telluride build $BUILD is out: FrostWire's media extractor and downloader, as one small native program."
+    echo "Telluride build $BUILD is out: $(python3 tools/release_summary.py sentence "$BUILD")."
+    echo
+    echo "Telluride is FrostWire's media extractor and downloader, as one small native program."
     echo
     changelog_bullets
     echo
@@ -274,11 +294,17 @@ phase_verify() {
   python3 "$SIGNER" --is-signed "$work/telluride.exe" >/dev/null 2>&1 || { say "FAIL telluride.exe is not signed"; fail=1; }
   if [ "$(uname -m)" = arm64 ]; then
     chmod +x "$work/telluride_macos.arm64"
-    "$work/telluride_macos.arm64" --help 2>&1 | grep -q 'usage: telluride' || { say "FAIL arm64 smoke test"; fail=1; }
+    grep -q 'usage: telluride' <<<"$("$work/telluride_macos.arm64" --help 2>&1)" || { say "FAIL arm64 smoke test"; fail=1; }
   fi
   rm -rf "$work"
   [ "$fail" = 0 ] || die "verify FAILED: nothing was published"
   say "verify: all good"
+}
+
+phase_checks() {
+  local tagged; tagged="$(git rev-parse "$TAG^{commit}")"
+  python3 tools/release_checks.py ci "$tagged" --repo "$REPO" --workflow rs-ci.yml --workflow rs-fuzz.yml \
+    || die "CI or fuzzing is not green on $TAG ($tagged): nothing was published; fix, then run this command again"
 }
 
 phase_publish() {
@@ -292,7 +318,7 @@ phase_publish() {
 }
 
 phase_website() {
-  local cfg="com/frostwire/www/includes/config.php" cur ok=0 i
+  local cfg="com/frostwire/www/includes/config.php" cur ok=0
   git -C "$CLOUD_DIR" fetch -q origin
   git -C "$CLOUD_DIR" merge --ff-only -q origin/master
   cur="$(sed -n "s/^\$TELLURIDE_BUILD = '\([0-9]*\)';.*/\1/p" "$CLOUD_DIR/$cfg")"
@@ -309,7 +335,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
     say "frostwire-cloud already serves build $BUILD"
   fi
   ssh "$WEBSITE_HOST" "cd $WEBSITE_CHECKOUT && git fetch -q origin && git merge --ff-only origin/master | tail -1"
-  for i in 1 2 3; do
+  for _ in 1 2 3; do
     # to a file first: grep -q closing the pipe early makes curl fail under pipefail
     curl -fsS https://www.frostwire.com/downloads -o "$W/downloads.html" && grep -q "Build $BUILD from release" "$W/downloads.html" && { ok=1; break; }
     sleep 3
@@ -333,7 +359,7 @@ crate_listed() { # crates.io has $CRATE $BUILD.0.0
 phase_crates() {
   if crate_listed; then say "crates.io already has $CRATE $BUILD.0.0"; return 0; fi
   [ "$(release_state)" = published ] || die "release $TAG is not published: the crate follows the release"
-  local tagged t i
+  local tagged t
   tagged="$(git rev-parse "$TAG^{commit}")"
   [ "$(git rev-parse HEAD)" = "$tagged" ] \
     || die "HEAD is not $TAG: the crate is published from the tagged commit (git checkout $TAG, then run again)"
@@ -343,27 +369,52 @@ phase_crates() {
   t="$(mktemp -d)"
   CARGO_TARGET_DIR="$t" cargo publish --locked || { rm -rf "$t"; die "cargo publish failed"; }
   rm -rf "$t"
-  for i in 1 2 3 4 5 6 7 8 9 10; do crate_listed && break; sleep 6; done
+  for _ in 1 2 3 4 5 6 7 8 9 10; do crate_listed && break; sleep 6; done
   crate_listed || die "crates.io does not list $CRATE $BUILD.0.0 yet: check https://crates.io/crates/$CRATE"
   say "crates.io: $CRATE $BUILD.0.0 published"
 }
 
+phase_docs() {
+  gh workflow run docs.yml --repo "$DOCS_REPO" --ref master -f project=telluride
+  python3 tools/release_checks.py docs "$BUILD.0.0" --project telluride \
+    || die "docs.frostwire.com does not serve telluride $BUILD.0.0: gh run list --repo $DOCS_REPO --workflow docs.yml"
+}
+
+fw_pointer() { git -C "$FW_DIR" fetch -q origin && git -C "$FW_DIR" ls-tree origin/master telluride | awk '{print $3}'; }
+
 phase_frostwire() {
-  local tagged pointer
+  local tagged sentence start id=""
   tagged="$(git rev-parse "$TAG^{commit}")"
-  git -C "$FW_DIR" fetch -q origin
-  pointer="$(git -C "$FW_DIR" ls-tree origin/master telluride | awk '{print $3}')"
-  if [ "$pointer" = "$tagged" ]; then say "FrostWire already points at $TAG"; return 0; fi
-  git -C "$FW_DIR" merge --ff-only -q origin/master || die "FrostWire's master cannot fast-forward to origin/master"
-  tools/bump_frostwire.sh --ref "$tagged" --commit --build --push
-  if git -C "$FW_DIR" remote | grep -qx gubatron; then git -C "$FW_DIR" push -q gubatron master; fi
-  say "FrostWire's telluride submodule points at $TAG (add the Telluride $BUILD line to FrostWire's changelog)"
+  if [ "$(fw_pointer)" = "$tagged" ]; then
+    say "FrostWire already points at $TAG"
+  else
+    sentence="$(python3 tools/release_summary.py sentence "$BUILD")" || die "release/summary.txt is not ready for build $BUILD"
+    start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    gh workflow run telluride-bump.yml --repo "$FW_REPO" --ref master -f build="$BUILD" -f summary="$sentence"
+    for _ in $(seq 1 30); do
+      id="$(gh run list --repo "$FW_REPO" --workflow telluride-bump.yml --event workflow_dispatch --limit 5 \
+        --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$start\")] | last | .databaseId // empty")"
+      [ -n "$id" ] && break
+      sleep 10
+    done
+    [ -n "$id" ] || die "FrostWire's Telluride bump workflow did not start: gh run list --repo $FW_REPO --workflow telluride-bump.yml"
+    say "FrostWire's Telluride bump is running: https://github.com/$FW_REPO/actions/runs/$id"
+    gh run watch "$id" --repo "$FW_REPO" --interval 30 --exit-status >/dev/null \
+      || die "FrostWire's Telluride bump failed: gh run view $id --repo $FW_REPO --log-failed"
+    [ "$(fw_pointer)" = "$tagged" ] || die "FrostWire's master does not point at $TAG after the bump workflow"
+  fi
+  # the maintainer's mirror follows origin; the local checkout is not touched (other sessions work in it)
+  if grep -qx gubatron <<<"$(git -C "$FW_DIR" remote)"; then
+    git -C "$FW_DIR" push -q gubatron refs/remotes/origin/master:refs/heads/master \
+      || say "WARNING: gubatron/master did not fast-forward to origin/master: push it by hand"
+  fi
+  say "FrostWire uses $TAG: submodule, fw CLI and changelogs, with master's CI green"
 }
 
 show_state() {
   local p mark
   say "build $BUILD ($TAG), state in $W/done"
-  for p in "${PHASES[@]}"; do if is_done "$p"; then mark=done; else mark=todo; fi; printf '  %-13s %s\n' "$p" "$mark"; done
+  for p in "${PHASES[@]}"; do if is_done "$p"; then mark="done"; else mark="todo"; fi; printf '  %-13s %s\n' "$p" "$mark"; done
 }
 
 cmd_run() {
@@ -372,7 +423,7 @@ cmd_run() {
   [ -z "$ONLY" ] || valid_phase "$ONLY" || die "unknown phase $ONLY"
   if [ "$GO" = 0 ]; then
     show_state
-    say "dry run: add --go to run the todo phases (it publishes the release, updates frostwire.com, publishes the crate and moves FrostWire)"
+    say "dry run: add --go to run the todo phases (it publishes the release once CI is green, updates frostwire.com, publishes the crate, rebuilds the docs and moves FrostWire)"
     return 0
   fi
   [ -z "$FROM" ] || forget_from "$FROM"
@@ -388,7 +439,7 @@ cmd_run() {
     [ "$p" = preflight ] || mark_done "$p"
   done
   say "all requested phases done for build $BUILD"
-  say "left by hand: the Telluride $BUILD line in FrostWire's changelog, and the blog post from .release/$BUILD/blog-post.md"
+  say "left by hand: post .release/$BUILD/tweet.txt with .release/$BUILD/card.png on X as @frostwire, and the blog post from .release/$BUILD/blog-post.md"
 }
 
 cmd_status() { parse "$@"; need_build status; show_state; }

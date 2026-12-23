@@ -246,5 +246,22 @@ class UrlListTest(unittest.TestCase):
         self.assertIn("a \\| b", md)
 
 
+class PageFactsTest(unittest.TestCase):
+    def test_a_wall_is_reported_with_its_notice_and_no_title(self):
+        body = (
+            "<html><head><title>Some video name</title><script>var playervars = 1;</script></head>"
+            "<body><div id='watch-container'></div><p>You must verify your age to continue.</p></body></html>"
+        )
+        facts = hc.page_facts(200, "https://example.com/wall", body)
+        self.assertEqual(facts["status"], 200)
+        self.assertEqual(facts["final_url"], "https://example.com/wall")
+        self.assertEqual(facts["markers"], ["playervars", "watch-container"])
+        self.assertIn("verify your age", facts["notice"])
+        self.assertNotIn("Some video name", facts["notice"])
+
+    def test_an_ordinary_page_has_no_notice(self):
+        self.assertIsNone(hc.page_facts(200, "https://example.com/", "<p>hello</p>")["notice"])
+
+
 if __name__ == "__main__":
     unittest.main()

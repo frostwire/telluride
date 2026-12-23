@@ -452,6 +452,62 @@ def passed_checks(row, info, out, prober):
 
 
 # ---------------------------------------------------------------------------------------------
+# Evidence for a failing row
+# ---------------------------------------------------------------------------------------------
+
+# The headers telluride itself sends for a page (http::std_headers plus the age-gate cookies of
+# the extractors that need them): the point is to see what telluride was answered, not to try
+# a different client.
+PAGE_HEADERS = {
+    "User-Agent": FALLBACK_UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-us,en;q=0.5",
+    "Sec-Fetch-Mode": "navigate",
+    "Cookie": "age_verified=1; accessAgeDisclaimerPH=1; accessPH=1; platform=pc",
+}
+PAGE_MARKERS = ("playervars", "mediaDefinition", "watch-container", "flashvars", "geoBlocked", "RNKEY")
+# strongest first; a bare "your region" or "captcha" is in every page's cookie and sign-up text
+NOTICE_RES = tuple(
+    re.compile(p, re.I)
+    for p in (
+        r"elected officials|verify your age|age[ -]verification",
+        r"not available in your|blocked in your|unavailable in your",
+        r"access denied|unusual traffic|are you (?:a )?human",
+    )
+)
+
+
+def page_facts(status, final_url, body):
+    """What a page answered, small enough for a CI log: status, where the redirects ended, size,
+    which player markers it has, and the text around a wall notice. No titles or other content."""
+    text = re.sub(r"(?is)<(script|style|title)\b.*?</\1\s*>", " ", body)
+    text = " ".join(re.sub(r"<[^>]*>", " ", text).split())
+    notice = next((m for m in (r.search(text) for r in NOTICE_RES) if m), None)
+    return {
+        "status": status,
+        "final_url": final_url,
+        "bytes": len(body),
+        "markers": [m for m in PAGE_MARKERS if m in body],
+        "notice": text[max(0, notice.start() - 80) : notice.end() + 160] if notice else None,
+    }
+
+
+def page_evidence(url, timeout=25):
+    """page_facts for a live GET of `url`, or the reason there was no answer."""
+    req = urllib.request.Request(url, headers=PAGE_HEADERS)
+    try:
+        try:
+            resp = urllib.request.urlopen(req, timeout=timeout, context=ssl_context())
+        except urllib.error.HTTPError as e:
+            resp = e
+        with resp:
+            body = resp.read(4_000_000).decode("utf-8", errors="replace")
+            return page_facts(resp.getcode(), resp.geturl(), body)
+    except Exception as e:  # evidence only: never turns a report into a crash
+        return {"status": None, "error": str(e)[:200]}
+
+
+# ---------------------------------------------------------------------------------------------
 # Driver
 # ---------------------------------------------------------------------------------------------
 
@@ -556,6 +612,11 @@ def main(argv=None):
 
     table = markdown(reports)
     sys.stdout.write(table)
+    # the log and the JSON artifact only: the issue body is public and carries no URLs
+    for r in reports:
+        if r["verdict"] == "FAIL":
+            r["evidence"] = page_evidence(r["url"])
+            print(f"evidence {r['extractor_key']} {r['url']}: {json.dumps(r['evidence'])}", file=sys.stderr)
     if args.md:
         with open(args.md, "w", encoding="utf-8") as f:
             f.write(table)

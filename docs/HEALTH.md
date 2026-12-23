@@ -25,6 +25,11 @@ answer is a failure (some social media posts today), `UNEXPECTED_PASS` when such
 row starts working (change its `expect` to `ok`). `expect=blocked-ci` marks a row that works from
 a home connection but is blocked from CI's datacenter IPs; `ci=skip` keeps a row out of CI.
 
+For every FAIL row the script also fetches the page once, with the headers telluride sends, and
+prints the status, the redirect target, the player markers found and the text of a wall notice to
+the log (and the JSON report, never the issue). That is what tells a site change from a wall that
+only CI's address gets.
+
 `.github/workflows/rs-health.yml` runs it daily and opens (or updates) one issue labelled
 `extractor-health`, closing it when every row passes. A new extractor is not done until it has a
 row; a fixed extractor keeps its row, so a regression comes back as a FAIL.

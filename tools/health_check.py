@@ -490,6 +490,12 @@ def page_facts(status, final_url, body):
         "bytes": len(body),
         "markers": [m for m in PAGE_MARKERS if m in body],
         "watch_links": len(re.findall(r"""href=["']/watch/\d""", body)),
+        "link_classes": sorted(
+            {
+                " ".join((re.search(r"""\bclass=["']([^"']*)""", tag) or ["", "(none)"])[1].split())
+                for tag in re.findall(r"""<a\b[^>]*\bhref=["']/watch/\d[^>]*>""", body)
+            }
+        )[:8],
         "notice": text[max(0, notice.start() - 80) : notice.end() + 160] if notice else None,
         "notice_html": " ".join(markup[max(0, raw.start() - 300) : raw.end() + 100].split()) if raw else None,
     }

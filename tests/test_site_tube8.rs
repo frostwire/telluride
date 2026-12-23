@@ -1,7 +1,7 @@
 //! Tube8 extractor: matching, extraction through the engine's `/media/...` endpoints, failures.
 
 mod common;
-use common::MockFetcher;
+use common::{fixture, MockFetcher};
 use telluride::error::Error;
 use telluride::extractor::tube8::{video_id, EXTRACTOR};
 use telluride::extractor::{extract, Context, Extractor};
@@ -115,4 +115,16 @@ fn test_a_page_without_media_is_an_extractor_error() {
         Err(Error::Extractor { .. }) => {}
         other => panic!("{other:?}"),
     }
+}
+
+/// The sibling engine's area wall says so, not "no media".
+#[test]
+fn test_tube8_area_wall_is_a_geo_error() {
+    let walled = MockFetcher::new().page(PAGE, &fixture("sites/youporn/area_blocked.html"));
+    let ctx = Context {
+        fetcher: &walled,
+        max_entries: 50,
+    };
+    let e = extract(&ctx, PAGE).unwrap_err().to_string();
+    assert!(e.contains("due to geo restriction"), "{e}");
 }

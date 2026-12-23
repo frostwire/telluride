@@ -1,3 +1,6 @@
+build 55 - unreleased
+ - fix:video sites that refuse your region now say the video is not available from your location, instead of reporting a failed extraction
+
 build 54 - dec/18/2026
  - update:release downloads are one archive per platform holding only the program, now named plain `telluride` (`telluride.exe` on Windows): telluride_linux.<arch>.tar.gz, telluride_macos.<arch>.zip and telluride_windows.x86_64.zip replace telluride_linux.<arch>, telluride_macos.<arch> and telluride.exe
 

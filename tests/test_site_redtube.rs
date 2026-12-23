@@ -220,3 +220,11 @@ fn test_redtube_live_front_page_video() {
     assert!(!i.title.is_empty());
     assert!(!i.formats.is_empty());
 }
+
+/// The same company's wall, as recorded on its sibling: not observed on this site itself.
+#[test]
+fn test_redtube_area_wall_is_a_geo_error() {
+    let walled = MockFetcher::new().page(PAGE, &fixture("sites/youporn/area_blocked.html"));
+    let e = video(&walled, PAGE).unwrap_err().to_string();
+    assert!(e.contains("due to geo restriction"), "{e}");
+}

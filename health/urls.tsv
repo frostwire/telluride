@@ -56,9 +56,9 @@ XVideos	https://www.xvideos.com/video.olutcti3fd3/is_she_hot_or_what_carwash_mil
 XNXX	https://www.xnxx.com/video-55awb78/skyrim_test_video	video	blocked-ci		
 XHamster	https://xhamster.com/videos/she-came-so-hard-her-head-turned-red-xhRHeMK	video	blocked-ci	pasted: plain MP4 links 403, HLS only	
 XHamster	https://xhamster.com/videos/a-beautiful-amateur-couple-shares-incredible-sexual-energy-in-their-passionate-morning-sex-best-of-hottiestwo-xhj2XMX	video	blocked-ci	pasted	
-YouPorn	https://www.youporn.com/watch/189122931/	video	ok	pasted: plain MP4 links 410, HLS only	
-YouPorn	https://www.youporn.com/watch/234056491/	video	ok	pasted	
-YouPorn	https://www.youporn.com/category/popular-with-women/popular/	playlist	ok	category listing	
+YouPorn	https://www.youporn.com/watch/189122931/	video	blocked-ci	pasted: plain MP4 links 410, HLS only; CI runners in some areas get HTTP 200 with a not-available-in-your-area wall instead of the player	
+YouPorn	https://www.youporn.com/watch/234056491/	video	blocked-ci	pasted; same area wall on CI runners	
+YouPorn	https://www.youporn.com/category/popular-with-women/popular/	playlist	blocked-ci	category listing; where the area wall applies, the cards come without title links	
 PornHub	https://www.pornhub.com/view_video.php?viewkey=69ff811577a2d	video	ok	pasted: its '(audio)' row once downloaded video	
 RedTube	https://www.redtube.com/38864951	video	ok		
 Generic	https://www.justporn.com/video/21670/juniper-ren-blows-and-gets-plowed-by-an-older-man/	video	ok	pasted: KVS player (src/kvs.rs); the page contentUrl redirects to an ip-limit video	run

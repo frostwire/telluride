@@ -376,6 +376,33 @@ pub fn truncate_string(s: &str, left: usize) -> String {
     }
 }
 
+/// The geo-restriction error for a page that shows a "not available in your area" wall
+/// instead of its player: some video sites answer HTTP 200 with that notice to the regions
+/// they refuse. Ask only after extraction has failed, so a mention of the phrase on a page
+/// that plays can never break it.
+///
+/// # Examples
+///
+/// ```
+/// use telluride::scrape::area_wall;
+///
+/// let page = "<p> This content is not available in your area </p>";
+/// assert!(area_wall(page, "Example", "42").is_some());
+/// assert!(area_wall("<p>Hello</p>", "Example", "42").is_none());
+/// ```
+pub fn area_wall(page: &str, key: &'static str, id: &str) -> Option<Error> {
+    crate::re!(r">\s*This content is not available in your area\s*<")
+        .is_match(page)
+        .then(|| {
+            Error::extractor(
+                key,
+                format!(
+                    "{id}: This video is not available from your location due to geo restriction"
+                ),
+            )
+        })
+}
+
 /// yt-dlp's `clean_html`: `<br>` and paragraph ends become newlines, other
 /// tags vanish, entities are decoded, whitespace around lines is trimmed. For turning a
 /// description's HTML into the plain text FrostWire shows.

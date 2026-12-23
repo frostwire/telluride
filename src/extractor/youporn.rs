@@ -52,7 +52,8 @@
 //!
 //! # Failures
 //!
-//! `YouPorn says: MESSAGE` or `Video unavailable`, `Unable to extract player
+//! `YouPorn says: MESSAGE` or `Video unavailable`, a geo-restriction error (the
+//! "not available in your area" wall), `Unable to extract player
 //! vars`, `Unable to extract title`, `No video formats found`; the first
 //! listing page failing is an HTTP error, a later one just ends the listing.
 //! When the site changes check `playervars` and the link class first.
@@ -63,7 +64,7 @@ use crate::html;
 use crate::http::{get_ok, Request};
 use crate::model::{Entry, Extracted, Info, Playlist};
 use crate::scrape::{
-    clean_html, finish, format_from_url, hls_formats_with, json_array, new_info, search_json,
+    area_wall, clean_html, finish, format_from_url, hls_formats_with, json_array, new_info, search_json,
     text_date, url_or_none,
 };
 use crate::url::Url;
@@ -223,7 +224,10 @@ fn extract_video(ctx: &Context<'_>, url: &Url, id: &str) -> Result<Extracted> {
     }
 
     let player = search_json(&page, crate::re!(r"\bplayervars\s*:\s*"))
-        .ok_or_else(|| Error::extractor(KEY, "Unable to extract player vars"))?;
+        .ok_or_else(|| {
+            area_wall(&page, KEY, id)
+                .unwrap_or_else(|| Error::extractor(KEY, "Unable to extract player vars"))
+        })?;
     let definitions: Vec<Value> = player
         .get("mediaDefinitions")
         .and_then(Value::as_array)

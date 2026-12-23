@@ -46,7 +46,7 @@ use crate::html;
 use crate::http::{get_ok, Request};
 use crate::model::{Extracted, Info};
 use crate::scrape::{
-    clean_html, determine_ext, finish, format_from_url, hls_formats_with, json_array, new_info,
+    area_wall, clean_html, determine_ext, finish, format_from_url, hls_formats_with, json_array, new_info,
     search_json, text_date, url_or_none,
 };
 use crate::url::Url;
@@ -180,7 +180,10 @@ impl Extractor for RedTube {
         };
         let title = ld_str("name")
             .or_else(|| page_title(&page))
-            .ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
+            .ok_or_else(|| {
+                area_wall(&page, KEY, &id)
+                    .unwrap_or_else(|| Error::extractor(KEY, "Unable to extract title"))
+            })?;
 
         let mut formats = Vec::new();
         if let Some(Value::Object(sources)) =

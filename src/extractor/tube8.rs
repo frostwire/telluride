@@ -44,7 +44,7 @@ use crate::html;
 use crate::http::{get_ok, Request};
 use crate::model::{Extracted, Info};
 use crate::scrape::{
-    finish, format_from_url, hls_formats_with, json_array, new_info, search_json, url_or_none,
+    area_wall, finish, format_from_url, hls_formats_with, json_array, new_info, search_json, url_or_none,
 };
 use crate::url::Url;
 use serde_json::Value;
@@ -99,7 +99,11 @@ fn extract_video(ctx: &Context<'_>, url: &Url, id: &str) -> Result<Extracted> {
     let page = get_ok(ctx.fetcher, &page_request(&url.to_string()))?.text();
     let definitions = search_json(&page, crate::re!(r#""mediaDefinitions"\s*:\s*"#))
         .and_then(|v| v.as_array().cloned())
-        .ok_or_else(|| Error::extractor(KEY, "Video unavailable: no media on the page"))?;
+        .ok_or_else(|| {
+            area_wall(&page, KEY, id).unwrap_or_else(|| {
+                Error::extractor(KEY, "Video unavailable: no media on the page")
+            })
+        })?;
     let endpoint = |kind: &str| -> Option<String> {
         definitions
             .iter()

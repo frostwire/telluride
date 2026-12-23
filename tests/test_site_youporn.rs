@@ -385,3 +385,14 @@ fn test_youporn_live_front_page_video() {
     assert!(!i.title.is_empty());
     assert!(!i.formats.is_empty());
 }
+
+/// The wall a CI runner was answered with (HTTP 200, player removed).
+#[test]
+fn test_youporn_area_wall_is_a_geo_error() {
+    let walled = MockFetcher::new().page(PAGE, &fixture("sites/youporn/area_blocked.html"));
+    let e = video(&walled, PAGE).unwrap_err().to_string();
+    assert!(
+        e.contains("505835: This video is not available from your location due to geo restriction"),
+        "{e}"
+    );
+}

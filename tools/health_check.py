@@ -490,6 +490,13 @@ def page_facts(status, final_url, body):
         "bytes": len(body),
         "markers": [m for m in PAGE_MARKERS if m in body],
         "watch_links": len(re.findall(r"""href=["']/watch/\d""", body)),
+        # tag and classes of whatever carries a title, never its text
+        "title_elements": sorted(
+            {
+                f"{tag} {' '.join(classes.split())}"
+                for tag, classes in re.findall(r"""<(\w+)\b[^>]*\bclass=["']([^"']*video-title[^"']*)""", body)
+            }
+        )[:8],
         "link_classes": sorted(
             {
                 " ".join((re.search(r"""\bclass=["']([^"']*)""", tag) or ["", "(none)"])[1].split())

@@ -465,7 +465,7 @@ PAGE_HEADERS = {
     "Sec-Fetch-Mode": "navigate",
     "Cookie": "age_verified=1; accessAgeDisclaimerPH=1; accessPH=1; platform=pc",
 }
-PAGE_MARKERS = ("playervars", "mediaDefinition", "watch-container", "flashvars", "geoBlocked", "RNKEY")
+PAGE_MARKERS = ("playervars", "mediaDefinition", "watch-container", "flashvars", "geoBlocked", "RNKEY", "video-title", "mainContent")
 # strongest first; a bare "your region" or "captcha" is in every page's cookie and sign-up text
 NOTICE_RES = tuple(
     re.compile(p, re.I)
@@ -480,15 +480,18 @@ NOTICE_RES = tuple(
 def page_facts(status, final_url, body):
     """What a page answered, small enough for a CI log: status, where the redirects ended, size,
     which player markers it has, and the text around a wall notice. No titles or other content."""
-    text = re.sub(r"(?is)<(script|style|title)\b.*?</\1\s*>", " ", body)
-    text = " ".join(re.sub(r"<[^>]*>", " ", text).split())
+    markup = re.sub(r"(?is)<(script|style|title)\b.*?</\1\s*>", " ", body)
+    text = " ".join(re.sub(r"<[^>]*>", " ", markup).split())
     notice = next((m for m in (r.search(text) for r in NOTICE_RES) if m), None)
+    raw = next((m for m in (r.search(markup) for r in NOTICE_RES) if m), None)
     return {
         "status": status,
         "final_url": final_url,
         "bytes": len(body),
         "markers": [m for m in PAGE_MARKERS if m in body],
+        "watch_links": len(re.findall(r"""href=["']/watch/\d""", body)),
         "notice": text[max(0, notice.start() - 80) : notice.end() + 160] if notice else None,
+        "notice_html": " ".join(markup[max(0, raw.start() - 300) : raw.end() + 100].split()) if raw else None,
     }
 
 

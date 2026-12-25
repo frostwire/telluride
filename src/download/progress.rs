@@ -232,7 +232,7 @@ pub fn render_downloading(s: &Snapshot) -> String {
 /// );
 /// ```
 pub fn render_finished(total: u64, elapsed_secs: f64) -> String {
-    let speed = (elapsed_secs > 0.0).then(|| total as f64 / elapsed_secs);
+    let speed = (elapsed_secs > 0.0).then_some(total as f64 / elapsed_secs);
     let mut line = format!("[download] 100% of {:>10}", format_bytes(total as f64));
     line.push_str(&format!(
         " in {}",
@@ -314,7 +314,7 @@ impl<'a> Reporter<'a> {
     fn snapshot(&self, downloaded: u64, total: Option<u64>, estimate: Option<u64>) -> Snapshot {
         let elapsed = self.started.elapsed().as_secs_f64();
         let fresh = downloaded.saturating_sub(self.base);
-        let speed = (fresh > 0 && elapsed >= 0.001).then(|| fresh as f64 / elapsed);
+        let speed = (fresh > 0 && elapsed >= 0.001).then_some(fresh as f64 / elapsed);
         let eta = match (speed, total.or(estimate)) {
             (Some(v), Some(t)) if v > 0.0 => Some((t.saturating_sub(downloaded) as f64 / v) as u64),
             _ => None,

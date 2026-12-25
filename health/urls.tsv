@@ -52,7 +52,7 @@ Reddit	https://v.redd.it/zv89llsvexdz	video	ok	bare v.redd.it links need no logi
 Facebook	https://www.facebook.com/watch/?v=647537299265662	video	ok		
 Facebook	https://www.facebook.com/cnn/videos/10155529876156509/	video	ok		
 TikTok	https://www.tiktok.com/@_/video/7106594312292453675	video	ok		
-XVideos	https://www.xvideos.com/video.olutcti3fd3/is_she_hot_or_what_carwash_milf	video	ok	pasted by the maintainer (empty result list, fixed in FrostWire d30386143)	
+XVideos	https://www.xvideos.com/video.olutcti3fd3/is_she_hot_or_what_carwash_milf	video	blocked-ci	pasted by the maintainer (empty result list, fixed in FrostWire d30386143); some CI runners get a page without the player (2026-12-25)	
 XNXX	https://www.xnxx.com/video-55awb78/skyrim_test_video	video	blocked-ci		
 XHamster	https://xhamster.com/videos/she-came-so-hard-her-head-turned-red-xhRHeMK	video	blocked-ci	pasted: plain MP4 links 403, HLS only	
 XHamster	https://xhamster.com/videos/a-beautiful-amateur-couple-shares-incredible-sexual-energy-in-their-passionate-morning-sex-best-of-hottiestwo-xhj2XMX	video	blocked-ci	pasted	
@@ -60,5 +60,5 @@ YouPorn	https://www.youporn.com/watch/189122931/	video	blocked-ci	pasted: plain 
 YouPorn	https://www.youporn.com/watch/234056491/	video	blocked-ci	pasted; same area wall on CI runners	
 YouPorn	https://www.youporn.com/category/popular-with-women/popular/	playlist	blocked-ci	category listing; where the area wall applies, the cards come without title links	
 PornHub	https://www.pornhub.com/view_video.php?viewkey=69ff811577a2d	video	ok	pasted: its '(audio)' row once downloaded video	
-RedTube	https://www.redtube.com/38864951	video	ok		
+RedTube	https://www.redtube.com/38864951	video	blocked-ci	CI runners now and then get HTTP 403 for the page (2026-12-25), and the next request is answered	
 Generic	https://www.justporn.com/video/21670/juniper-ren-blows-and-gets-plowed-by-an-older-man/	video	ok	pasted: KVS player (src/kvs.rs); the page contentUrl redirects to an ip-limit video	run

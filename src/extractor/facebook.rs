@@ -751,8 +751,9 @@ fn extract_video(ctx: &Context<'_>, url: &Url, video_id: &str) -> Result<Extract
 
 /// Follows a short or share link with a GET and extracts the page it leads to.
 fn extract_redirect(ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
-    // Facebook answers HEAD with 400, so follow the redirect with a GET.
-    let resp = get_ok(ctx.fetcher, &Request::get(url.to_string()))?;
+    // Facebook answers HEAD with 400, so follow the redirect with a GET. It also answers 400 to a
+    // browser's User-Agent without the other headers a browser sends (Sec-Fetch-Mode).
+    let resp = get_ok(ctx.fetcher, &Request::page(url.to_string()))?;
     let target = Url::parse(&resp.final_url)?;
     if classify(&target) == Some(Target::Redirect) || classify(&target).is_none() {
         return Err(Error::Unsupported(resp.final_url));

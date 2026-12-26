@@ -342,6 +342,14 @@ fn test_facebook_plugin_embed_and_share_links_delegate() {
         let f = recorded(CNN, "video_10155529876156509").redirect(share, CNN);
         let i = video(&f, share).unwrap();
         assert_eq!(i.id, "10155529876156509", "{share}");
+        // without it, a browser's User-Agent gets a 400 instead of the redirect
+        let sent = f.request_headers(share);
+        assert_eq!(sent.len(), 1, "{share}");
+        assert_eq!(
+            sent[0].get("Sec-Fetch-Mode").map(String::as_str),
+            Some("navigate"),
+            "{share}"
+        );
     }
     // a share link that goes nowhere must not loop
     let f = MockFetcher::new().page("https://fb.watch/abc/", "<html></html>");

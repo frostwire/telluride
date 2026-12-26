@@ -657,7 +657,7 @@ dependencies = [
 
 [[package]]
 name = "telluride-rs"
-version = "54.0.0"
+version = "55.0.0"
 dependencies = [
  "aes",
  "cbc",

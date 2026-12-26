@@ -1,5 +1,5 @@
-build 55 - unreleased
- - fix:Facebook share links (the ones the Share button copies) work again; Facebook refused them with an error 400
+build 55 - dec/26/2026
+ - fix:links copied with the Share button of a big social media website work again; the website refused them with an error 400
  - fix:video sites that refuse your region now say the video is not available from your location, instead of reporting a failed extraction
 
 build 54 - dec/18/2026

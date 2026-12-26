@@ -1,1 +1,1 @@
-build 54: the program is simply named telluride on every system, and each download is one small archive holding only it
+build 55: video links copied with a social media website's Share button work again, and videos blocked in your region now say so

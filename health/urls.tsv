@@ -62,4 +62,4 @@ YouPorn	https://www.youporn.com/watch/234056491/	video	blocked-ci	pasted; same a
 YouPorn	https://www.youporn.com/category/popular-with-women/popular/	playlist	blocked-ci	category listing; where the area wall applies, the cards come without title links	
 PornHub	https://www.pornhub.com/view_video.php?viewkey=69ff811577a2d	video	ok	pasted: its '(audio)' row once downloaded video	
 RedTube	https://www.redtube.com/38864951	video	blocked-ci	CI runners now and then get HTTP 403 for the page (2026-12-25), and the next request is answered	
-Generic	https://www.justporn.com/video/21670/juniper-ren-blows-and-gets-plowed-by-an-older-man/	video	ok	pasted: KVS player (src/kvs.rs); the page contentUrl redirects to an ip-limit video	run
+Generic	https://www.justporn.com/video/21670/juniper-ren-blows-and-gets-plowed-by-an-older-man/	video	blocked-ci	pasted: KVS player (src/kvs.rs); the page contentUrl redirects to an ip-limit video; CI runners in some areas get HTTP 200 with an age-verification page (2026-12-27)	run

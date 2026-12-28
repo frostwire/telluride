@@ -21,7 +21,7 @@ Adapted from MentisDB's `rust-backend-engineer`. Pair with `rust-performance` an
 
 ## Dependencies: the fewer the better
 
-Every dependency costs binary size, build time, supply-chain surface and cross-compile risk. Before adding a crate: can 100 lines of tested code do it? Allowed by default: `serde`, `serde_json`, `ureq` (rustls/ring), `regex`, `quick-xml`, `rquickjs`, RustCrypto `aes`/`cbc`/`md-5`/`sha2`/`hmac` when an extractor needs them. Anything else needs a line in `docs/DEPENDENCIES.md` saying why. No `clap`, no `tokio`, no `thiserror`/`anyhow` (hand-written error enum), no `url` (own `url` module).
+Every dependency costs binary size, build time, supply-chain surface and cross-compile risk. Before adding a crate: can 100 lines of tested code do it? Allowed by default: `serde`, `serde_json`, `ureq` (rustls/aws-lc-rs), `regex`, `quick-xml`, `rquickjs`, RustCrypto `aes`/`cbc`/`md-5`/`sha2`/`hmac` when an extractor needs them. Anything else needs a line in `docs/DEPENDENCIES.md` saying why. No `clap`, no `tokio`, no `thiserror`/`anyhow` (hand-written error enum), no `url` (own `url` module).
 
 ## Types first
 

@@ -137,7 +137,7 @@ Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x
    make jni-android                    # writes jni/jniLibs/<abi>/libtelluride_jni.so
    ```
 
-2. **Put the `.so` files in your app**, in `app/src/main/jniLibs/<abi>/libtelluride_jni.so` (Gradle packages that folder automatically). Add `ndk { abiFilters "arm64-v8a", "x86_64" }` to `defaultConfig` if you want to ship only these two. Each library is about 4.5 MB.
+2. **Put the `.so` files in your app**, in `app/src/main/jniLibs/<abi>/libtelluride_jni.so` (Gradle packages that folder automatically). Add `ndk { abiFilters "arm64-v8a", "x86_64" }` to `defaultConfig` if you want to ship only these two. Each library is about 6 to 7 MB.
 
 3. **Declare the class the library expects.** The native method names are fixed by the Java package and class, so it must be exactly this (you can only change it by changing the names in `jni/src/lib.rs` and rebuilding):
 

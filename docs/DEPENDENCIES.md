@@ -8,7 +8,7 @@ Baseline at the first commit: **2.0 MB** stripped on macOS arm64 (ureq+rustls, s
 
 | Crate | Why | Notes |
 |---|---|---|
-| `ureq` 3 (`rustls`, `gzip`) | HTTP client with connection reuse, redirects, gzip. No async runtime. | TLS via rustls + ring + bundled webpki roots (no OS dependency; works on Android). |
+| `ureq` 3 (`rustls`, `gzip`) | HTTP client with connection reuse, redirects, gzip. No async runtime. | TLS via rustls + aws-lc-rs + bundled webpki roots (no OS dependency; works on Android). ureq 3.6 moved from ring to aws-lc-rs for post-quantum key exchange, and rustls deprecated ring; it costs about 0.5 MB, and some targets need CMake to build it. |
 | `serde`, `serde_json` | The JSON contract with FrostWire and every site's JSON API. | |
 | `regex` (no default features beyond std/perf/unicode-perl/unicode-case) | Page scraping, as in yt-dlp's `_search_regex`. | `fancy-regex` only if a port needs lookaround that cannot be restructured. |
 | `quick-xml` | DASH MPD manifests. | Pull parser, only dependency is `memchr`. |

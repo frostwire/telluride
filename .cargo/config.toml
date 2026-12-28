@@ -1,5 +1,5 @@
 # macOS + cargo-fuzz: Apple clang's ASAN version check cannot link against rustc's ASAN
-# runtime, so the C code in rquickjs-sys / ring must be compiled without the sanitizer.
+# runtime, so the C code in rquickjs-sys / aws-lc-sys must be compiled without the sanitizer.
 # The Rust code is still instrumented. Harmless for normal builds.
 [env]
 CFLAGS_aarch64_apple_darwin = "-fno-sanitize=address"

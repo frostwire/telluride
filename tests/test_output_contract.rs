@@ -197,7 +197,11 @@ fn test_missing_url_message() {
     let (code, text) = run_capture(&[], &MockFetcher::new());
     assert_ne!(code, 0);
     assert!(text.contains("Please pass a video page URL or \"--help\" for instructions"));
+    assert_eq!(text.matches(SUPPORT).count(), 1, "{text}");
 }
+
+/// The reminder shown with the help and when no URL is given, never next to JSON.
+const SUPPORT: &str = "Support development: https://www.frostwire.com/give\n";
 
 /// `--help` prints usage and succeeds.
 #[test]
@@ -205,6 +209,7 @@ fn test_help_exits_zero() {
     let (code, text) = run_capture(&["--help"], &MockFetcher::new());
     assert_eq!(code, 0);
     assert!(text.contains("usage: telluride"));
+    assert!(text.ends_with(SUPPORT), "{text}");
 }
 
 /// `-p` on a single video yields a one-entry playlist in the documented shape.
@@ -216,6 +221,7 @@ fn test_playlist_of_a_single_video_page() {
     );
     let (code, text) = run_capture(&["-p", "https://site.example.com/w"], &f);
     assert_eq!(code, 0, "{text}");
+    assert!(!text.contains("Support development"), "{text}");
     let json: Value = serde_json::from_str(&text[text.find('{').unwrap()..]).unwrap();
     assert_eq!(json["type"], "playlist");
     for k in ["title", "extractor", "entries"] {

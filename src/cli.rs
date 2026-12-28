@@ -120,7 +120,7 @@ where
 /// The `--help` text, printed by `telluride --help` (and `-h`).
 ///
 /// It is word for word the `argparse` help of the Python program, so
-/// scripts that grep it keep working.
+/// scripts that grep it keep working, followed by how to support development.
 ///
 /// # Examples
 ///
@@ -143,4 +143,6 @@ options:
   --playlist, -p    Extracts playlist/channel entries (up to 50) as JSON without downloading
   --no-check-certificate
                     Do not verify TLS certificates (insecure; only behind a TLS-inspecting proxy)
+
+Support development: https://www.frostwire.com/give
 ";

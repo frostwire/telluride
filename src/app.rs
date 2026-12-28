@@ -165,7 +165,7 @@ fn run_args<W: Write>(args: &Args, fetcher: &dyn Fetcher, out: &mut W) -> Result
     let Some(page_url) = args.page_url.as_deref() else {
         let _ = writeln!(
             out,
-            "Please pass a video page URL or \"--help\" for instructions\n"
+            "Please pass a video page URL or \"--help\" for instructions\n\nSupport development: https://www.frostwire.com/give"
         );
         return Err(Error::Usage("no URL given".into()));
     };

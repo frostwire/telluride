@@ -477,7 +477,7 @@ fn test_body_without_content_length_prints_the_unknown_variant() {
 fn test_slow_download_ignoring_range_finishes_in_one_request() {
     let data = body(20 * 1024);
     let mut r = Reply::ok(&data);
-    r.trickle = Some(Duration::from_millis(75));
+    r.trickle = Some(Duration::from_millis(150));
     let srv = Server::start(Box::new(move |_, _| Reply {
         body: r.body.clone(),
         headers: vec![],
@@ -487,7 +487,7 @@ fn test_slow_download_ignoring_range_finishes_in_one_request() {
     let fetcher = UreqFetcher::with_timeouts(
         false,
         HttpTimeouts {
-            fetch: Duration::from_millis(300),
+            fetch: Duration::from_secs(1),
             ..HttpTimeouts::default()
         },
     );

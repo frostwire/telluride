@@ -357,7 +357,8 @@ pub fn get_ok(fetcher: &dyn Fetcher, req: &Request) -> Result<Response> {
 pub struct HttpTimeouts {
     /// Limit for each DNS lookup and connection attempt.
     pub connect: Duration,
-    /// Total time to fetch a buffered response.
+    /// Total time to fetch a buffered response. For a stream, the time to send the request, to
+    /// send its body and to receive the response headers, each.
     pub fetch: Duration,
     /// Maximum wait for a read on a streaming response.
     pub stall: Duration,
@@ -377,8 +378,8 @@ impl Default for HttpTimeouts {
 ///
 /// Built once and shared (it is `Sync`): the CLI creates one in `main`, the JNI library keeps
 /// one for the process. DNS and connect each get 15 s. [`Fetcher::fetch`] defaults to 60 s
-/// total and caps bodies at 64 MiB. [`Fetcher::open`] defaults to 30 s per read with no
-/// total deadline. [`Request::timeout`] sets a total deadline for either operation.
+/// total and caps bodies at 64 MiB. [`Fetcher::open`] waits up to 60 s for the response headers,
+/// then 30 s for each network read of the body, with no total deadline. [`Request::timeout`] sets a total deadline for either operation.
 ///
 /// Redirects are followed and `gzip` is decoded; TLS is `rustls` with the webpki roots.
 ///
@@ -428,10 +429,15 @@ impl UreqFetcher {
         default_total: Option<Duration>,
     ) -> ureq::RequestBuilder<B> {
         let total = req.timeout.or(default_total);
+        let streaming = total.is_none();
+        let step = streaming.then_some(self.timeouts.fetch);
         let mut builder = builder
             .config()
             .timeout_global(total)
-            .timeout_per_read(total.is_none().then_some(self.timeouts.stall))
+            .timeout_send_request(step)
+            .timeout_send_body(step)
+            .timeout_recv_response(step)
+            .timeout_per_read(streaming.then_some(self.timeouts.stall))
             .build();
         for (k, v) in &req.headers {
             builder = builder.header(k, v);

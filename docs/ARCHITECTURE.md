@@ -138,8 +138,8 @@ check into a readable `Error::Extractor`.
   an application can plug in its own stack. See `examples/custom_fetcher.rs` for a
   self-contained tutorial.
 - *One place for network policy.* `UreqFetcher` gives DNS and connect 15 s each. Buffered
-  responses have a 60 s total limit and a 64 MiB cap. Streams can run indefinitely
-  with a 30 s limit per read. An explicit request timeout sets a total deadline for
+  responses have a 60 s total limit and a 64 MiB cap. A stream has 60 s for
+  the response headers, then no total limit: only 30 s for each network read. An explicit request timeout sets a total deadline for
   either operation. The same agent handles gzip, TLS and redirects.
 
 Test conventions (details in `skills/rust-engineering/SKILL.md`):

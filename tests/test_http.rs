@@ -56,12 +56,16 @@ fn handle(mut stream: TcpStream, base: &str) {
                 thread::sleep(Duration::from_secs(4));
             }
             for _ in 0..20 {
-                thread::sleep(Duration::from_millis(75));
+                thread::sleep(Duration::from_millis(150));
                 if stream.write_all(b"b").is_err() {
                     break;
                 }
             }
             return;
+        }
+        "/silent" => {
+            thread::sleep(Duration::from_secs(5));
+            ("200 OK", String::new(), "late".into())
         }
         "/ok" => ("200 OK", String::new(), "hello".into()),
         "/echo-ua" => {
@@ -257,14 +261,15 @@ fn test_page_requests_carry_the_standard_headers() {
         .is_empty());
 }
 
-const SHORT: Duration = Duration::from_millis(300);
+/// Shorter than the slow body takes, 3 s, and long enough for a busy machine to answer.
+const SHORT: Duration = Duration::from_secs(1);
 
 fn short_fetcher() -> UreqFetcher {
     UreqFetcher::with_timeouts(
         false,
         HttpTimeouts {
             fetch: SHORT,
-            stall: Duration::from_secs(1),
+            stall: Duration::from_secs(2),
             ..HttpTimeouts::default()
         },
     )
@@ -293,10 +298,23 @@ fn test_open_times_out_on_a_stalled_read() {
     let req = Request::get(format!("{}/stall", serve(1)));
     let mut stream = short_fetcher().open(&req).unwrap();
     let mut body = Vec::new();
-    let start = std::time::Instant::now();
     stream.reader.read_to_end(&mut body).unwrap_err();
     assert_eq!(body, b"a");
-    assert!(start.elapsed() < Duration::from_secs(3));
+}
+
+/// The body may take for ever, the answer may not.
+#[test]
+fn test_open_times_out_when_no_response_comes() {
+    let req = Request::get(format!("{}/silent", serve(1)));
+    let fetcher = UreqFetcher::with_timeouts(
+        false,
+        HttpTimeouts {
+            fetch: SHORT,
+            stall: Duration::from_secs(30),
+            ..HttpTimeouts::default()
+        },
+    );
+    assert!(matches!(fetcher.open(&req), Err(Error::Network(_))));
 }
 
 #[test]

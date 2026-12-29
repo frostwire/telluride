@@ -43,6 +43,8 @@ fn test_parse_rejects_garbage() {
         "http://:80/",
         "1http://x/",
         "http://h:notaport/",
+        "http://h:+80/",
+        "http://[::1]:+80/",
         "http://[::1/",
     ] {
         assert!(Url::parse(bad).is_err(), "{bad:?} should be rejected");

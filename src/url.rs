@@ -332,16 +332,24 @@ fn split_host_port(authority: &str) -> Option<(&str, Option<u16>)> {
         let host = &authority[..=end];
         let tail = &authority[end + 1..];
         return match tail.strip_prefix(':') {
-            Some(p) => Some((host, Some(p.parse().ok()?))),
+            Some(p) => Some((host, Some(parse_port(p)?))),
             None if tail.is_empty() => Some((host, None)),
             None => None,
         };
     }
     match authority.rsplit_once(':') {
-        Some((h, p)) if !p.is_empty() => Some((h, Some(p.parse().ok()?))),
+        Some((h, p)) if !p.is_empty() => Some((h, Some(parse_port(p)?))),
         Some((h, _)) => Some((h, None)),
         None => Some((authority, None)),
     }
+}
+
+/// A port of digits only: `u16::from_str` alone also takes a leading `+`.
+fn parse_port(port: &str) -> Option<u16> {
+    if !port.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    port.parse().ok()
 }
 
 /// RFC 3986 section 5.2.4, simplified: collapses `.`, `..` and empty segments and keeps a

@@ -126,7 +126,7 @@ pub struct Request {
     pub headers: BTreeMap<String, String>,
     /// Request body for POST; empty otherwise.
     pub body: Vec<u8>,
-    /// Overall time limit for this request; the fetcher's default when `None`.
+    /// Total deadline through the last body read. `None` uses the operation's defaults.
     pub timeout: Option<Duration>,
 }
 
@@ -191,7 +191,7 @@ impl Request {
         self
     }
 
-    /// Limits the whole request to `limit` (connect, send and receive). The [`probe`](crate::probe)
+    /// Limits both fetch and open from DNS lookup through body reads. The [`probe`](crate::probe)
     /// uses 3 s so a slow CDN cannot stall extraction.
     pub fn timeout(mut self, limit: Duration) -> Self {
         self.timeout = Some(limit);
@@ -259,7 +259,8 @@ pub trait Fetcher: Sync {
     fn fetch(&self, req: &Request) -> Result<Response>;
 
     /// Opens `req` for streaming (media downloads and the probe's first-bytes check): the
-    /// body is read by the caller, which may stop early.
+    /// caller reads the body and may stop early. Without an explicit timeout, limit
+    /// individual waits for data so a progressing download can run indefinitely.
     ///
     /// # Errors
     /// [`Error::Network`] / [`Error::Http`].
@@ -351,12 +352,35 @@ pub fn get_ok(fetcher: &dyn Fetcher, req: &Request) -> Result<Response> {
     }
 }
 
+/// Time limits for buffered requests and streaming downloads.
+#[derive(Clone, Copy, Debug)]
+pub struct HttpTimeouts {
+    /// Limit for each DNS lookup and connection attempt.
+    pub connect: Duration,
+    /// Total time to fetch a buffered response.
+    pub fetch: Duration,
+    /// Maximum wait for a read on a streaming response.
+    pub stall: Duration,
+}
+
+impl Default for HttpTimeouts {
+    fn default() -> Self {
+        Self {
+            connect: Duration::from_secs(15),
+            fetch: Duration::from_secs(60),
+            stall: Duration::from_secs(30),
+        }
+    }
+}
+
 /// The real network, through one shared `ureq` agent (connection reuse).
 ///
 /// Built once and shared (it is `Sync`): the CLI creates one in `main`, the JNI library keeps
-/// one for the process. Timeouts are a 15 s connect and a 60 s overall default (override per
-/// request with [`Request::timeout`]); bodies read by [`Fetcher::fetch`] are capped at 64 MiB;
-/// redirects are followed and `gzip` is decoded; TLS is `rustls` with the webpki roots.
+/// one for the process. DNS and connect each get 15 s. [`Fetcher::fetch`] defaults to 60 s
+/// total and caps bodies at 64 MiB. [`Fetcher::open`] defaults to 30 s per read with no
+/// total deadline. [`Request::timeout`] sets a total deadline for either operation.
+///
+/// Redirects are followed and `gzip` is decoded; TLS is `rustls` with the webpki roots.
 ///
 /// # Examples
 ///
@@ -370,6 +394,7 @@ pub fn get_ok(fetcher: &dyn Fetcher, req: &Request) -> Result<Response> {
 /// ```
 pub struct UreqFetcher {
     agent: ureq::Agent,
+    timeouts: HttpTimeouts,
 }
 
 impl UreqFetcher {
@@ -377,49 +402,61 @@ impl UreqFetcher {
     /// verification (`--no-check-certificate`); it is off by default and should only be turned on
     /// behind a TLS-inspecting proxy, because it removes protection against interception.
     pub fn new(insecure: bool) -> Self {
+        Self::with_timeouts(insecure, HttpTimeouts::default())
+    }
+
+    /// Like [`Self::new`] with custom time limits.
+    pub fn with_timeouts(insecure: bool, timeouts: HttpTimeouts) -> Self {
         let tls = ureq::tls::TlsConfig::builder()
             .disable_verification(insecure)
             .build();
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(60)))
-            .timeout_connect(Some(Duration::from_secs(15)))
+            .timeout_resolve(Some(timeouts.connect))
+            .timeout_connect(Some(timeouts.connect))
             .user_agent(USER_AGENT)
             .tls_config(tls)
             .build()
             .into();
-        UreqFetcher { agent }
+        UreqFetcher { agent, timeouts }
     }
 
-    /// Sends `req` without reading the body; transport errors are truncated so a URL carrying a
-    /// token cannot fill a log line.
-    fn send(&self, req: &Request) -> Result<ureq::http::Response<ureq::Body>> {
-        let net =
-            |e: ureq::Error| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300));
-        match req.method {
-            Method::Get | Method::Head => {
-                let b = if req.method == Method::Get {
-                    self.agent.get(&req.url)
-                } else {
-                    self.agent.head(&req.url)
-                };
-                let mut b = match req.timeout {
-                    Some(limit) => b.config().timeout_global(Some(limit)).build(),
-                    None => b,
-                };
-                for (k, v) in &req.headers {
-                    b = b.header(k, v);
-                }
-                b.call().map_err(net)
-            }
-            Method::Post => {
-                let mut b = self.agent.post(&req.url);
-                for (k, v) in &req.headers {
-                    b = b.header(k, v);
-                }
-                b.send(&req.body[..]).map_err(net)
-            }
+    fn configure<B>(
+        &self,
+        builder: ureq::RequestBuilder<B>,
+        req: &Request,
+        default_total: Option<Duration>,
+    ) -> ureq::RequestBuilder<B> {
+        let total = req.timeout.or(default_total);
+        let mut builder = builder
+            .config()
+            .timeout_global(total)
+            .timeout_per_read(total.is_none().then_some(self.timeouts.stall))
+            .build();
+        for (k, v) in &req.headers {
+            builder = builder.header(k, v);
         }
+        builder
+    }
+
+    /// Sends the request and leaves the body for the caller.
+    fn send(
+        &self,
+        req: &Request,
+        default_total: Option<Duration>,
+    ) -> Result<ureq::http::Response<ureq::Body>> {
+        match req.method {
+            Method::Get => self
+                .configure(self.agent.get(&req.url), req, default_total)
+                .call(),
+            Method::Head => self
+                .configure(self.agent.head(&req.url), req, default_total)
+                .call(),
+            Method::Post => self
+                .configure(self.agent.post(&req.url), req, default_total)
+                .send(&req.body[..]),
+        }
+        .map_err(|e| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300)))
     }
 }
 
@@ -446,7 +483,7 @@ impl Fetcher for UreqFetcher {
 
     fn fetch(&self, req: &Request) -> Result<Response> {
         use ureq::ResponseExt;
-        let mut resp = self.send(req)?;
+        let mut resp = self.send(req, Some(self.timeouts.fetch))?;
         let status = resp.status().as_u16();
         let final_url = resp.get_uri().to_string();
         let headers = header_map(&resp);
@@ -470,7 +507,7 @@ impl Fetcher for UreqFetcher {
     }
 
     fn open(&self, req: &Request) -> Result<Stream> {
-        let resp = self.send(req)?;
+        let resp = self.send(req, None)?;
         let status = resp.status().as_u16();
         let headers = header_map(&resp);
         let (_, body) = resp.into_parts();

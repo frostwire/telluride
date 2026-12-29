@@ -137,8 +137,10 @@ check into a readable `Error::Extractor`.
 - *Portability.* The CLI builds a `UreqFetcher`; the Android library keeps one for the process;
   an application can plug in its own stack. See `examples/custom_fetcher.rs` for a
   self-contained tutorial.
-- *One place for network policy.* Timeouts (15 s connect, 60 s overall, per-request override),
-  the 64 MiB body cap, gzip, TLS and redirects live in `UreqFetcher`.
+- *One place for network policy.* `UreqFetcher` gives DNS and connect 15 s each. Buffered
+  responses have a 60 s total limit and a 64 MiB cap. Streams can run indefinitely
+  with a 30 s limit per read. An explicit request timeout sets a total deadline for
+  either operation. The same agent handles gzip, TLS and redirects.
 
 Test conventions (details in `skills/rust-engineering/SKILL.md`):
 

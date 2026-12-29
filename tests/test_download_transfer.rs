@@ -13,7 +13,7 @@ use telluride::download::transfer::{
     download_file, merge_headers, parse_content_range, part_path, reason, Job, TransferConfig,
 };
 use telluride::error::Error;
-use telluride::http::UreqFetcher;
+use telluride::http::{HttpTimeouts, UreqFetcher};
 
 /// What the server saw of one request.
 #[derive(Clone, Debug)]
@@ -173,17 +173,24 @@ struct Outcome {
 }
 
 fn run_job(url: &str, dest: &Path, chunk: Option<u64>, cfg: &TransferConfig) -> Outcome {
-    run_job_with(url, dest, chunk, cfg, &BTreeMap::new())
+    run_job_with(
+        &UreqFetcher::new(false),
+        url,
+        dest,
+        chunk,
+        cfg,
+        &BTreeMap::new(),
+    )
 }
 
 fn run_job_with(
+    fetcher: &UreqFetcher,
     url: &str,
     dest: &Path,
     chunk: Option<u64>,
     cfg: &TransferConfig,
     headers: &BTreeMap<String, String>,
 ) -> Outcome {
-    let fetcher = UreqFetcher::new(false);
     let mut out = Vec::new();
     let result = {
         let mut rep = Reporter::new(&mut out, cfg.progress_interval);
@@ -193,7 +200,7 @@ fn run_job_with(
             chunk_size: chunk,
             dest,
         };
-        download_file(&fetcher, &job, cfg, &mut rep)
+        download_file(fetcher, &job, cfg, &mut rep)
     };
     Outcome {
         result,
@@ -236,7 +243,14 @@ fn test_request_asks_for_identity_encoding_and_forwards_headers() {
     let over = BTreeMap::from([("Referer".to_string(), "https://site/".to_string())]);
     let headers = merge_headers(&base, &over);
     assert_eq!(headers.len(), 1);
-    let o = run_job_with(&srv.url(), &dir.join("h.bin"), None, &fast(), &headers);
+    let o = run_job_with(
+        &UreqFetcher::new(false),
+        &srv.url(),
+        &dir.join("h.bin"),
+        None,
+        &fast(),
+        &headers,
+    );
     o.result.clone().unwrap();
     let seen = &srv.requests()[0];
     assert_eq!(seen.headers["accept-encoding"], "identity");
@@ -460,17 +474,36 @@ fn test_body_without_content_length_prints_the_unknown_variant() {
 }
 
 #[test]
-fn test_slow_trickle_completes_and_reports_progress_along_the_way() {
+fn test_slow_download_ignoring_range_finishes_in_one_request() {
     let data = body(20 * 1024);
     let mut r = Reply::ok(&data);
-    r.trickle = Some(Duration::from_millis(5));
+    r.trickle = Some(Duration::from_millis(75));
     let srv = Server::start(Box::new(move |_, _| Reply {
         body: r.body.clone(),
         headers: vec![],
         ..r
     }));
     let dir = scratch("slow");
-    let o = run_job(&srv.url(), &dir.join("s.mp4"), None, &fast());
+    let fetcher = UreqFetcher::with_timeouts(
+        false,
+        HttpTimeouts {
+            fetch: Duration::from_millis(300),
+            ..HttpTimeouts::default()
+        },
+    );
+    let dest = dir.join("s.mp4");
+    let o = run_job_with(
+        &fetcher,
+        &srv.url(),
+        &dest,
+        Some(1024),
+        &fast(),
+        &BTreeMap::new(),
+    );
+    assert_eq!(srv.requests().len(), 1);
+    assert!(srv.requests()[0].range.is_some());
+    assert!(!o.log.contains("Got error"), "{}", o.log);
+    assert_eq!(std::fs::read(dest).unwrap(), data);
     assert_eq!(o.result.clone().unwrap(), 20 * 1024);
     let n = o.log.lines().filter(|l| l.contains("% of")).count();
     assert!(n >= 5, "expected several progress lines, got {n}");

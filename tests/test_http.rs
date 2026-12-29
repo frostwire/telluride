@@ -3,8 +3,9 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
+use std::time::Duration;
 use telluride::error::Error;
-use telluride::http::{get_ok, Fetcher, Method, Request, UreqFetcher};
+use telluride::http::{get_ok, Fetcher, HttpTimeouts, Method, Request, UreqFetcher};
 
 /// Serves `connections` requests, answering by path; returns the base URL.
 fn serve(connections: usize) -> String {
@@ -49,6 +50,19 @@ fn handle(mut stream: TcpStream, base: &str) {
     let first = text.lines().next().unwrap_or("");
     let path = first.split_whitespace().nth(1).unwrap_or("/");
     let (status, extra, body): (&str, String, String) = match path {
+        "/slow" | "/stall" => {
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 21\r\n\r\na");
+            if path == "/stall" {
+                thread::sleep(Duration::from_secs(4));
+            }
+            for _ in 0..20 {
+                thread::sleep(Duration::from_millis(75));
+                if stream.write_all(b"b").is_err() {
+                    break;
+                }
+            }
+            return;
+        }
         "/ok" => ("200 OK", String::new(), "hello".into()),
         "/echo-ua" => {
             let ua = text
@@ -241,4 +255,64 @@ fn test_page_requests_carry_the_standard_headers() {
     assert!(telluride::http::Request::get("https://example.com/p")
         .headers
         .is_empty());
+}
+
+const SHORT: Duration = Duration::from_millis(300);
+
+fn short_fetcher() -> UreqFetcher {
+    UreqFetcher::with_timeouts(
+        false,
+        HttpTimeouts {
+            fetch: SHORT,
+            stall: Duration::from_secs(1),
+            ..HttpTimeouts::default()
+        },
+    )
+}
+
+#[test]
+fn test_open_keeps_reading_past_fetch_deadline() {
+    let req = Request::get(format!("{}/slow", serve(1)));
+    let mut stream = short_fetcher().open(&req).unwrap();
+    let mut body = Vec::new();
+    stream.reader.read_to_end(&mut body).unwrap();
+    assert_eq!(body, b"abbbbbbbbbbbbbbbbbbbb");
+}
+
+#[test]
+fn test_fetch_limits_total_time_despite_progress() {
+    let req = Request::get(format!("{}/slow", serve(1)));
+    assert!(matches!(
+        short_fetcher().fetch(&req),
+        Err(Error::Network(_))
+    ));
+}
+
+#[test]
+fn test_open_times_out_on_a_stalled_read() {
+    let req = Request::get(format!("{}/stall", serve(1)));
+    let mut stream = short_fetcher().open(&req).unwrap();
+    let mut body = Vec::new();
+    let start = std::time::Instant::now();
+    stream.reader.read_to_end(&mut body).unwrap_err();
+    assert_eq!(body, b"a");
+    assert!(start.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn test_explicit_timeout_limits_stream_even_with_progress() {
+    let req = Request::get(format!("{}/slow", serve(1))).timeout(SHORT);
+    let mut stream = UreqFetcher::new(false).open(&req).unwrap();
+    let mut body = Vec::new();
+    stream.reader.read_to_end(&mut body).unwrap_err();
+    assert!(!body.is_empty());
+}
+
+#[test]
+fn test_post_honors_explicit_timeout() {
+    let req = Request::post_json(format!("{}/slow", serve(1)), "{}").timeout(SHORT);
+    assert!(matches!(
+        UreqFetcher::new(false).fetch(&req),
+        Err(Error::Network(_))
+    ));
 }

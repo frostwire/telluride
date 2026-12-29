@@ -1,4 +1,5 @@
 build 56 - unreleased
+ - fix:large or slow downloads no longer restart or fail every minute while data is still arriving
  - fix:one video site no longer loses working links when an extra request times out or the server refuses it
  - fix:some video titles now show emoji instead of strings of letters and numbers
  - update:`telluride --help`, and running it without a link, say how to support development: https://www.frostwire.com/give

@@ -317,7 +317,8 @@ its input stored under `tests/fixtures/fuzz/<target>/`, and the input is added t
 4. `cargo llvm-cov` with a line-coverage floor that is only ever raised
 
 Dependencies are policed by `make deny` (`deny.toml`: RustSec advisories, licenses, duplicate and
-wildcard crates, allowed sources), which CI runs on dependency changes and daily
+wildcard crates, allowed sources) for the crate and for the Android library, which has its own
+lockfile in `jni/`. CI runs it on dependency changes and daily
 (`.github/workflows/rs-audit.yml`); Dependabot opens weekly grouped pull requests for Cargo and the
 actions (`.github/dependabot.yml`).
 

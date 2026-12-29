@@ -36,6 +36,8 @@ confidence-threshold = 0.9
 # most are forced by upstream pins: warn, so a new duplicate is visible.
 multiple-versions = "warn"
 wildcards = "deny"
+# jni/ names this crate by path. cargo-deny accepts that only in crates that are never published.
+allow-wildcard-paths = true
 highlight = "all"
 
 [sources]

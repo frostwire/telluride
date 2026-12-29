@@ -33,4 +33,4 @@ jobs:
       # builds, so it can report more than cargo-deny; it is a report here.
       - name: cargo audit (report)
         continue-on-error: true
-        run: cargo audit
+        run: cargo audit && cargo audit --file jni/Cargo.lock

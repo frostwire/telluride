@@ -74,8 +74,9 @@ coverage: ## Test coverage; fails under COVERAGE_FLOOR percent of lines (needs c
 lcov: ## Coverage as lcov.info
 	$(CARGO) llvm-cov --ignore-filename-regex '$(COVERAGE_IGNORE)' --lcov --output-path lcov.info
 
-deny: ## Check dependencies against deny.toml (advisories, licenses, bans, sources)
+deny: ## Check dependencies against deny.toml (advisories, licenses, bans, sources), the Android library's too
 	$(CARGO) deny --locked check
+	$(CARGO) deny --manifest-path jni/Cargo.toml --config $(CURDIR)/deny.toml --locked check
 
 gates: fmt-check lint test coverage ## Everything a commit must pass (what CI runs): fmt, clippy, tests, coverage floor
 

@@ -15,9 +15,8 @@
 //! `src: "..."` (or single-quoted) entries ([`page_sources`]); relative ones
 //! are resolved against the page. The pattern also catches `hdsrc`, exactly as
 //! yt-dlp's regex does. The height comes from the file name (`NNN.mp4`,
-//! default 360). Each source is probed with a HEAD request and only reachable
-//! ones are offered; this mirrors yt-dlp's own `_check_formats` here, and
-//! it is the one place this extractor makes extra requests.
+//! default 360). The extractor skips the "null" placeholder. The core checks
+//! the remaining links.
 //!
 //! # What you get
 //!
@@ -28,12 +27,13 @@
 //! # Failures
 //!
 //! `Unable to extract title` (page layout changed or video removed) and
-//! yt-dlp's `No video formats found` when no source answers the probe.
+//! yt-dlp's `No video formats found` when the page has no usable source.
+//! If every listed link is dead, the core reports `Requested format is not available`.
 
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
 use crate::html;
-use crate::http::{get_ok, Fetcher, Method, Request};
+use crate::http::{get_ok, Request};
 use crate::model::Extracted;
 use crate::scrape::{finish, format_from_url, new_info, text_date, url_or_none};
 use crate::url::Url;
@@ -71,16 +71,8 @@ pub fn video_id(url: &Url) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
-/// HEAD `url`: true when the answer is below 400.
-fn reachable(fetcher: &dyn Fetcher, url: &str) -> bool {
-    let mut req = Request::get(url);
-    req.method = Method::Head;
-    fetcher.fetch(&req).is_ok_and(|r| r.status < 400)
-}
-
 /// Every `src: "..."` / `src: '...'` of the page, in page order (the pattern
-/// also matches inside `hdsrc`, exactly as yt-dlp's does; unreachable ones are
-/// dropped later by the caller).
+/// also matches inside `hdsrc`, exactly as yt-dlp's does).
 ///
 /// # Examples
 ///
@@ -123,13 +115,16 @@ impl Extractor for VidLii {
         let base = Url::parse(&watch)?;
         let mut formats = Vec::new();
         for source in page_sources(&page) {
+            if source == "null" {
+                continue;
+            }
             let Ok(abs) = base.join(&source) else { continue };
             let abs = abs.to_string();
             let height: u32 = crate::re!(r"(\d+).mp4")
                 .captures(&abs)
                 .and_then(|c| c[1].parse().ok())
                 .unwrap_or(360);
-            if url_or_none(&abs).is_some() && reachable(ctx.fetcher, &abs) {
+            if url_or_none(&abs).is_some() {
                 let mut f = format_from_url(&format!("{height}p"), &abs);
                 f.ext = "mp4".into();
                 f.height = Some(height);

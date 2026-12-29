@@ -418,3 +418,36 @@ fn test_real_media_is_kept() {
         assert_eq!(ids(&i), ["f0"], "{content_type}");
     }
 }
+
+#[test]
+fn test_extractors_leave_direct_link_checks_to_the_core() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/extractor");
+    let mut dirs = vec![root.clone()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            if !path.extension().is_some_and(|ext| ext == "rs") {
+                continue;
+            }
+            let file = path.strip_prefix(&root).unwrap().to_str().unwrap();
+            match file {
+                "bitchute.rs" => continue, // Choose a storage host.
+                "medal.rs" => continue,    // Follow the social video redirect.
+                "ted.rs" => continue,      // Test guessed bitrate URLs.
+                "tiktok.rs" => continue,   // Resolve a short link.
+                "vocaroo.rs" => continue,  // Read the upload date from headers.
+                _ => {}
+            }
+            for line in std::fs::read_to_string(&path).unwrap().lines() {
+                assert!(
+                    line.trim_start().starts_with("//") || !line.contains("Method::Head"),
+                    "{file} should leave link checks to the core: {line}"
+                );
+            }
+        }
+    }
+}

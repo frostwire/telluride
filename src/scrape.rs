@@ -861,13 +861,6 @@ pub fn check_formats(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
     });
 }
 
-/// Drops the formats whose link the server refuses (see [`crate::probe`]).
-/// Extractors do not need this: the core probes every video it returns. Sends no base headers
-/// besides each format's own.
-pub fn probe_formats(fetcher: &dyn Fetcher, formats: &mut Vec<Format>) {
-    crate::probe::probe_formats(fetcher, formats, &std::collections::BTreeMap::new());
-}
-
 /// Fetches the DASH manifest at `url` and expands it into representations
 /// named `{id}-...` (yt-dlp's `_extract_mpd_formats`). Falls back to one
 /// `http_dash_segments` format holding the manifest URL when it cannot be

@@ -263,6 +263,36 @@ fn pairs(body: &str) -> Vec<(String, String)> {
     out
 }
 
+/// Read one UTF-16 unit after the escape prefix. A sign is not a hex digit.
+fn hex_unit(text: &str) -> Option<u16> {
+    let digits = text.get(..4)?;
+    if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u16::from_str_radix(digits, 16).ok()
+}
+
+/// Consume a second escape only if it completes a surrogate pair.
+fn unicode_escape(text: &str) -> Option<(char, usize)> {
+    let first = hex_unit(text)?;
+    let mut len = 4;
+    let mut scalar = u32::from(first);
+    if (0xd800..=0xdbff).contains(&first) {
+        if let Some(low) = text[4..]
+            .strip_prefix(r"\u")
+            .and_then(hex_unit)
+            .filter(|unit| (0xdc00..=0xdfff).contains(unit))
+        {
+            scalar = 0x10000 + ((scalar - 0xd800) << 10) + (u32::from(low) - 0xdc00);
+            len += 6;
+        }
+    }
+    Some((
+        char::from_u32(scalar).unwrap_or(char::REPLACEMENT_CHARACTER),
+        len,
+    ))
+}
+
 /// Decodes the JavaScript string literal that starts at `start` (a quote); returns it and the
 /// index after the closing quote.
 fn js_string(text: &str, start: usize) -> (String, usize) {
@@ -278,13 +308,9 @@ fn js_string(text: &str, start: usize) -> (String, usize) {
                 b't' => out.push('\t'),
                 b'r' => {}
                 b'u' if i + 4 < b.len() => {
-                    if let Some(c) = text
-                        .get(i + 1..i + 5)
-                        .and_then(|h| u32::from_str_radix(h, 16).ok())
-                        .and_then(char::from_u32)
-                    {
+                    if let Some((c, len)) = unicode_escape(&text[i + 1..]) {
                         out.push(c);
-                        i += 4;
+                        i += len;
                     }
                 }
                 b'x' if i + 2 < b.len() => {

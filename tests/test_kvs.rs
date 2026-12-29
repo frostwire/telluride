@@ -251,6 +251,56 @@ fn test_relative_urls_resolve_against_the_page() {
     let _ = Url::parse(DEMO).unwrap();
 }
 
+fn player_video(markup: &str, fields: &str) -> Info {
+    let page = format!(
+        r#"<html>{markup}<script src="{DEMO}kt_player.js?v=1.8.7"></script>
+        <script>var flashvars = {{
+            video_url: '/get_file/1/a.mp4/', {fields}}};</script></html>"#
+    );
+    video(&MockFetcher::new().page(DEMO, &page), DEMO).unwrap()
+}
+
+#[test]
+fn test_player_title_escapes() {
+    for (literal, expected) in [
+        (r"A \ud83d\ude00 B", "A 😀 B"),
+        (r"\u00e9\xe9", "éé"),
+        (r"\uD83D", "�"),
+        (r"\ude00", "�"),
+        (r"\ud83d\u0041", "�A"),
+        (r"\ud83d\ud83d\ude00", "�😀"),
+        (r"\u+041", "+041"),
+        (r"\u12zz", "12zz"),
+        (r"\u123é", "123é"),
+        (r"\u12", "u12"),
+    ] {
+        let info = player_video("", &format!("video_title: '{literal}'"));
+        assert_eq!(info.title, expected, "{literal}");
+    }
+}
+
+#[test]
+fn test_player_fields_after_nested_values_and_non_pairs() {
+    let info = player_video(
+        "",
+        r#"options: [1, {video_title: 'ignored', label: 'a\',b'}], 'skip' + 1,
+           video_id: 42, video_url_text: '1920x1080',
+           video_alt_url: '/get_file/1/b.mp4/', video_alt_url_text: '4k'"#,
+    );
+    assert_eq!(info.id, "42");
+    assert_eq!(info.title, "42");
+    let sizes: Vec<_> = info.formats.iter().map(|f| (f.width, f.height)).collect();
+    assert_eq!(sizes, [(Some(1920), Some(1080)), (None, Some(2160))]);
+}
+
+#[test]
+fn test_player_title_falls_back_to_heading_then_page_title() {
+    let heading = player_video("<title>Page</title><h1>Video: A &amp; B</h1>", "");
+    assert_eq!(heading.title, "A & B");
+    let page = player_video("<title>Video: Page</title>", "");
+    assert_eq!(page.title, "Page");
+}
+
 /// Live: needs network; run with `cargo test -- --ignored`.
 #[test]
 #[ignore = "live network"]

@@ -1,4 +1,5 @@
 build 56 - unreleased
+ - fix:some video titles now show emoji instead of strings of letters and numbers
  - update:`telluride --help`, and running it without a link, say how to support development: https://www.frostwire.com/give
  - fix:a link whose port has a plus sign (`host:+80`) is refused as malformed instead of being read as port 80 (found by fuzzing)
 

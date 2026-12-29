@@ -299,6 +299,32 @@ pub fn determine_ext(url: &str) -> Option<String> {
         .then(|| ext.to_ascii_lowercase())
 }
 
+/// The extensions of the audio, video and animated image files that a download may be saved as.
+const MEDIA_EXTS: &[&str] = &[
+    "3g2", "3gp", "aac", "ac3", "aiff", "alac", "amr", "ape", "apng", "asf", "avi", "avif", "divx",
+    "dts", "eac3", "f4a", "f4b", "f4v", "flac", "flv", "gif", "isma", "ismv", "m2ts", "m4a", "m4b",
+    "m4p", "m4r", "m4v", "mid", "midi", "mk3d", "mka", "mkv", "mng", "mov", "mp2", "mp3", "mp4",
+    "mpeg", "mpg", "mpga", "mts", "oga", "ogg", "ogv", "ogx", "opus", "ra", "rm", "rmvb", "spx",
+    "ts", "vob", "vorbis", "vp9", "wav", "weba", "webm", "webp", "wma", "wmv",
+];
+/// The extensions of playlists, which name a protocol and not the saved file.
+const MANIFEST_EXTS: &[&str] = &["f4m", "ism", "m3u8", "mpd", "smil"];
+
+/// Whether `ext` is one of [`MEDIA_EXTS`], in capital or small letters.
+pub(crate) fn is_media_ext(ext: &str) -> bool {
+    MEDIA_EXTS
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(ext))
+}
+
+/// The extension of the media or manifest at `url`. Anything else, such as the
+/// `php` of a script that serves the video, says nothing about the file: `mp4`.
+pub(crate) fn media_ext(url: &str) -> String {
+    determine_ext(url)
+        .filter(|ext| is_media_ext(ext) || MANIFEST_EXTS.contains(&ext.as_str()))
+        .unwrap_or_else(|| "mp4".to_string())
+}
+
 /// yt-dlp's `url_or_none`: an `http(s)`, `rtmp*`, `mms`, `ftp` or
 /// scheme-relative URL; the latter is returned with `https:`. Anything else (`javascript:`,
 /// `data:`, a bare path, an empty string) is `None`.
@@ -682,7 +708,7 @@ pub fn json_array(fetcher: &dyn Fetcher, req: &Request) -> Vec<Value> {
 /// A format from a bare media URL: extension from the URL, protocol from
 /// scheme and extension (`m3u8_native` for `.m3u8`, `http_dash_segments` for
 /// `.mpd`). Codecs stay `unknown` until the caller says otherwise. The extension defaults to
-/// `mp4` when the URL has none.
+/// `mp4` when the URL has none that media files use.
 ///
 /// # Examples
 ///
@@ -695,7 +721,7 @@ pub fn json_array(fetcher: &dyn Fetcher, req: &Request) -> Vec<Value> {
 /// assert_eq!(format_from_url("x", "https://cdn.x.com/play").ext, "mp4");
 /// ```
 pub fn format_from_url(format_id: &str, url: &str) -> Format {
-    let ext = determine_ext(url).unwrap_or_else(|| "mp4".to_string());
+    let ext = media_ext(url);
     let protocol = match ext.as_str() {
         "m3u8" => "m3u8_native".to_string(),
         "mpd" => "http_dash_segments".to_string(),

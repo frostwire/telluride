@@ -55,7 +55,7 @@ use crate::error::{Error, Result};
 use crate::http::{get_ok, Request};
 use crate::model::{Extracted, Format};
 use crate::scrape::{
-    date_from_timestamp, delegate, determine_ext, finish_ordered, get_text, hls_formats, json_get,
+    date_from_timestamp, delegate, determine_ext, finish_ordered, get_text, hls_formats, json_get, media_ext,
     new_info, str_at, u64_at, url_or_none,
 };
 use crate::url::Url;
@@ -277,7 +277,7 @@ fn formats_of(ctx: &Context<'_>, initials: &serde_json::Value, page_url: &str) -
             if !fresh(&url) {
                 continue;
             }
-            let mut f = Format::new(format!("{kind}-{quality}"), &url, determine_ext(&url).unwrap_or_else(|| "mp4".into()));
+            let mut f = Format::new(format!("{kind}-{quality}"), &url, media_ext(&url));
             f.protocol = Some("https".into());
             f.height = height_of(quality);
             f.filesize = sizes.get(quality).map(|s| *s as u64);
@@ -348,7 +348,7 @@ fn formats_of(ctx: &Context<'_>, initials: &serde_json::Value, page_url: &str) -
                 if !fresh(&url) {
                     continue;
                 }
-                let ext = determine_ext(&url).unwrap_or_else(|| "mp4".into());
+                let ext = media_ext(&url);
                 if ext == "m3u8" {
                     formats.extend(playlists.get(&url).cloned().unwrap_or_default());
                     continue;

@@ -471,3 +471,58 @@ fn test_refused_merge_reports_why_and_keeps_the_halves() {
         ["My_-_Movie-[vid42].f137.mp4", "My_-_Movie-[vid42].f140.m4a"]
     );
 }
+
+#[test]
+fn test_merge_keeps_distinct_parts_inside_download_folder() {
+    for (case, v, a) in [
+        ("paths", "v/../../x", "a/../../x"),
+        ("collision", "x/y", r"x\y"),
+    ] {
+        let parent = scratch(case);
+        let dir = parent.join("downloads");
+        std::fs::create_dir(&dir).unwrap();
+        let mut video = fmt("v", "webm", "vp9", "none");
+        let mut audio = fmt("a", "webm", "none", "opus");
+        video.format_id = v.into();
+        audio.format_id = a.into();
+        let f = merge_site(("v.webm", "v_vp9.webm"), ("a.webm", "a_opus.webm"));
+        run(&f, &info(vec![video, audio]), false, &config(&dir))
+            .0
+            .unwrap();
+        assert_eq!(names(&parent), ["downloads"]);
+        assert_eq!(names(&dir), ["My_-_Movie-[vid42].webm"]);
+        assert_eq!(
+            tracks_of(&dir.join("My_-_Movie-[vid42].webm")).1,
+            [TrackKind::Video, TrackKind::Audio]
+        );
+    }
+}
+
+/// Some sites serve the video from a script. Its extension says nothing about the file.
+#[test]
+fn test_a_video_served_by_a_script_is_saved_as_mp4() {
+    let url = "https://cdn.example.com/get.php?id=5";
+    let f = MockFetcher::new().route(url, 200, "video/mp4", b"media".to_vec());
+    let dir = scratch("script");
+    let format = telluride::scrape::format_from_url("hd", url);
+    run(&f, &info(vec![format]), false, &config(&dir))
+        .0
+        .unwrap();
+    assert_eq!(names(&dir), ["My_-_Movie-[vid42].mp4"]);
+}
+
+/// Less common media keeps its own name. The list of extensions must not refuse or rename it.
+#[test]
+fn test_uncommon_media_keeps_its_extension() {
+    for ext in ["ac3", "midi", "webp", "m2ts", "MP2"] {
+        let url = format!("https://cdn.example.com/a.{ext}");
+        let f = MockFetcher::new().route(&url, 200, "application/octet-stream", b"media".to_vec());
+        let dir = scratch(&format!("uncommon-{ext}"));
+        let format = telluride::scrape::format_from_url("hd", &url);
+        run(&f, &info(vec![format]), false, &config(&dir))
+            .0
+            .unwrap();
+        let name = format!("My_-_Movie-[vid42].{}", ext.to_ascii_lowercase());
+        assert_eq!(names(&dir), [name]);
+    }
+}

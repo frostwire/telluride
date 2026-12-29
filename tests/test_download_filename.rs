@@ -87,3 +87,11 @@ fn test_extension_helpers() {
     assert_eq!(replace_extension("a-[x].webm", "mp3"), "a-[x].mp3");
     assert_eq!(replace_extension("noext", "mp3"), "noext.mp3");
 }
+
+#[test]
+fn test_format_tags_are_safe_filename_components() {
+    assert_eq!(prepend_extension("a.mp4", "fhls-720"), "a.fhls-720.mp4");
+    for tag in ["fv/../../x", r"fa\..\x", "fdrive:name"] {
+        assert!(!prepend_extension("a.mp4", tag).contains(['/', '\\', ':']));
+    }
+}

@@ -160,8 +160,12 @@ fn test_an_opus_webm_source_is_saved_as_webm_byte_for_byte() {
 /// download is deleted and yt-dlp's `[ExtractAudio]` line names the final file.
 #[test]
 fn test_the_audio_of_a_muxed_mp4_is_copied_out_as_m4a() {
-    let dir = scratch("muxed-mp4");
-    let i = info(vec![fmt("18", "mp4", "avc1", "mp4a")]);
+    let parent = scratch("muxed-mp4");
+    let dir = parent.join("downloads");
+    std::fs::create_dir(&dir).unwrap();
+    let mut av = fmt("18", "mp4", "avc1", "mp4a");
+    av.format_id = "av/../../x".into();
+    let i = info(vec![av]);
     let f = MockFetcher::new().route(
         "https://cdn.example.com/18.mp4",
         200,
@@ -170,6 +174,7 @@ fn test_the_audio_of_a_muxed_mp4_is_copied_out_as_m4a() {
     );
     let (r, log) = run(&f, &i, &config(&dir));
     r.unwrap();
+    assert_eq!(names(&parent), ["downloads"]);
     assert_eq!(names(&dir), ["My_-_Song-[vid42].m4a"], "{log}");
     assert_eq!(
         kinds(&dir.join("My_-_Song-[vid42].m4a")),

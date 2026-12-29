@@ -175,7 +175,7 @@ fn formats_of(ctx: &Context<'_>, page: &str) -> Vec<Format> {
                 formats.extend(hls);
             }
             quality @ ("urllow" | "urlhigh") => {
-                let ext = crate::scrape::determine_ext(&url).unwrap_or_else(|| "mp4".into());
+                let ext = crate::scrape::media_ext(&url);
                 formats.push(format_from_url(&format!("{ext}-{}", &quality[3..]), &url));
             }
             _ => {}

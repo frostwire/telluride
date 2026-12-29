@@ -334,3 +334,33 @@ fn test_garbage_manifests_and_fragmentless_representations_are_errors() {
         .to_string();
     assert!(msg.contains("has no fragments"), "{msg}");
 }
+
+#[test]
+fn test_dash_refuses_non_media_extension_before_writing() {
+    let url = "https://example.com/video.mpd";
+    let mpd = br#"<MPD><Period><AdaptationSet mimeType="video/exe">
+        <Representation id="av" codecs="avc1.64001f,mp4a.40.2"><BaseURL>av</BaseURL></Representation>
+        </AdaptationSet></Period></MPD>"#;
+    let f = common::MockFetcher::new()
+        .route(url, 200, "application/dash+xml", mpd.to_vec())
+        .route(
+            "https://example.com/av",
+            200,
+            "video/mp4",
+            b"media".to_vec(),
+        );
+    let ctx = Context {
+        fetcher: &f,
+        max_entries: 50,
+    };
+    let info = info_of(vec![Format::new("dash", url, "mpd")]);
+    let dir = scratch("extension");
+    for audio in [false, true] {
+        let err = download_with(&ctx, &info, audio, &mut Vec::new(), &config(&dir)).unwrap_err();
+        assert!(
+            matches!(&err, telluride::Error::Download(msg) if msg.contains("unsupported media extension")),
+            "{err}"
+        );
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    }
+}

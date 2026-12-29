@@ -175,7 +175,7 @@ fn download_video(
     }
     match plan {
         Plan::Single(fmt) => {
-            let name = filename::output_filename(&info.title, &info.id, saved_ext(&fmt));
+            let name = filename::output_filename(&info.title, &info.id, saved_ext(&fmt)?);
             fetch_format(fetcher, info, &fmt, &cfg.path(&name), cfg, rep)?;
             Ok(())
         }
@@ -196,16 +196,22 @@ fn merge_formats(
 ) -> Result<()> {
     let final_name = filename::output_filename(&info.title, &info.id, ext);
     let final_path = cfg.path(&final_name);
-    let mut parts = Vec::new();
-    for fmt in [video, audio] {
-        let name = filename::output_filename(&info.title, &info.id, saved_ext(fmt));
-        let part = cfg.path(&filename::prepend_extension(
+    let part_name = |fmt: &Format| -> Result<String> {
+        let name = filename::output_filename(&info.title, &info.id, saved_ext(fmt)?);
+        Ok(filename::prepend_extension(
             &name,
             &format!("f{}", fmt.format_id),
-        ));
-        fetch_format(fetcher, info, fmt, &part, cfg, rep)?;
-        parts.push(part);
+        ))
+    };
+    let video_name = part_name(video)?;
+    let mut audio_name = part_name(audio)?;
+    // Different ids can sanitize to the same name, even on case-insensitive volumes.
+    if video_name.eq_ignore_ascii_case(&audio_name) {
+        audio_name = filename::prepend_extension(&audio_name, "audio");
     }
+    let parts = [cfg.path(&video_name), cfg.path(&audio_name)];
+    fetch_format(fetcher, info, video, &parts[0], cfg, rep)?;
+    fetch_format(fetcher, info, audio, &parts[1], cfg, rep)?;
     rep.line(&format!("[Merger] Merging formats into \"{final_name}\""));
     let temp = cfg.path(&filename::replace_extension(
         &final_name,
@@ -263,7 +269,7 @@ fn join(video: &Path, audio: &Path, out: &Path, ext: &str) -> Result<()> {
 /// assert_eq!(audio_ext(&f), "opus");
 /// ```
 pub fn audio_ext(fmt: &Format) -> String {
-    let ext = saved_ext(fmt).to_ascii_lowercase();
+    let ext = container_ext(fmt).to_ascii_lowercase();
     let mp3_codec = fmt.acodec.to_ascii_lowercase().starts_with("mp3");
     match ext.as_str() {
         "mp3" | "mpga" => "mp3".to_string(),
@@ -302,13 +308,14 @@ fn download_audio(
 ) -> Result<()> {
     rep.line("Audio-only download.");
     let fmt = select::choose_audio(info).ok_or_else(no_format)?;
+    let ext = saved_ext(&fmt)?;
     if audio_only_stream(&fmt) {
         let name = filename::output_filename(&info.title, &info.id, &audio_ext(&fmt));
         fetch_format(fetcher, info, &fmt, &cfg.path(&name), cfg, rep)?;
         return Ok(());
     }
     // a muxed file: download it next to the name the audio will get, then copy the sound out
-    let video_name = filename::output_filename(&info.title, &info.id, saved_ext(&fmt));
+    let video_name = filename::output_filename(&info.title, &info.id, ext);
     let src = cfg.path(&filename::prepend_extension(
         &video_name,
         &format!("f{}", fmt.format_id),
@@ -376,10 +383,20 @@ fn carry(parent: &Format, mut f: Format) -> Format {
 
 /// The container a format is saved as: manifests say `m3u8`/`mpd`, the
 /// downloaded media is mp4.
-fn saved_ext(fmt: &Format) -> &str {
+fn container_ext(fmt: &Format) -> &str {
     match (select::protocol_of(fmt), fmt.ext.as_str()) {
         (Protocol::Hls | Protocol::Dash, "m3u8" | "mpd") => "mp4",
         (_, ext) => ext,
+    }
+}
+
+/// A manifest may supply an arbitrary MIME subtype. Only save known media files.
+fn saved_ext(fmt: &Format) -> Result<&str> {
+    let ext = container_ext(fmt);
+    if crate::scrape::is_media_ext(ext) {
+        Ok(ext)
+    } else {
+        Err(Error::Download("unsupported media extension".into()))
     }
 }
 

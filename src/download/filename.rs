@@ -279,7 +279,8 @@ pub fn output_filename(title: &str, id: &str, ext: &str) -> String {
 }
 
 /// `prepend_extension(filename, "f137")`: `a.mp4` becomes `a.f137.mp4`, the
-/// name of one half of a merged download.
+/// name of one half of a merged download. The tag can contain a remote format
+/// id, so sanitize it before insertion.
 ///
 /// ```
 /// use telluride::download::filename::prepend_extension;
@@ -287,6 +288,7 @@ pub fn output_filename(title: &str, id: &str, ext: &str) -> String {
 /// assert_eq!(prepend_extension("noext", "f1"), "noext.f1");
 /// ```
 pub fn prepend_extension(filename: &str, tag: &str) -> String {
+    let tag = sanitize_filename(tag);
     match filename.rsplit_once('.') {
         Some((stem, ext)) => format!("{stem}.{tag}.{ext}"),
         None => format!("{filename}.{tag}"),

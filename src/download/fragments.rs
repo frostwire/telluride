@@ -142,8 +142,8 @@ pub fn decrypt_aes128_cbc(mut data: Vec<u8>, key: &[u8; 16], iv: &[u8; 16]) -> R
         return Err(bad());
     }
     let mut dec = cbc::Decryptor::<Aes128>::new(key.into(), iv.into());
-    for chunk in data.chunks_exact_mut(16) {
-        let block = <&mut Block<Aes128>>::try_from(chunk).map_err(|_| bad())?;
+    for chunk in data.as_chunks_mut::<16>().0 {
+        let block: &mut Block<Aes128> = chunk.into();
         dec.decrypt_block(block);
     }
     unpad(&mut data).ok_or_else(bad)?;

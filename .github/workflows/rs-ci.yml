@@ -76,6 +76,19 @@ jobs:
             jni
       - run: make jni-test
 
+  msrv:
+    name: oldest supported Rust
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install "$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            jni
+      - run: make msrv
+
   tools:
     name: tooling tests (extractor_sync.py)
     runs-on: ubuntu-24.04

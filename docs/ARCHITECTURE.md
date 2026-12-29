@@ -316,6 +316,9 @@ its input stored under `tests/fixtures/fuzz/<target>/`, and the input is added t
 3. `cargo test` (unit-less: integration tests, doc-tests, examples compile)
 4. `cargo llvm-cov` with a line-coverage floor that is only ever raised
 
+`make msrv` type-checks the crate and `jni/` with the oldest Rust that `Cargo.toml` promises
+(`rust-version`), in its own CI job, so a dependency update can't raise it unnoticed.
+
 Dependencies are policed by `make deny` (`deny.toml`: RustSec advisories, licenses, duplicate and
 wildcard crates, allowed sources) for the crate and for the Android library, which has its own
 lockfile in `jni/`. CI runs it on dependency changes and daily

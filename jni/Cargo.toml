@@ -2,7 +2,7 @@
 name = "telluride-jni"
 version = "55.0.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 description = "JNI entry points of telluride-rs for the FrostWire Android app (libtelluride_jni.so)"
 license = "MIT"
 publish = false

@@ -42,7 +42,7 @@ Known drift: the crate follows a newer Unicode than CPython 3.14 (16.0), so
 characters assigned after that are treated as assigned. The cross-check corpus
 therefore avoids code points that are unassigned in Python's Unicode.
 
-## aes 0.8 and cbc 0.1 (RustCrypto)
+## aes 0.9 and cbc 0.2 (RustCrypto)
 
 Why: HLS `EXT-X-KEY:METHOD=AES-128` encrypts every segment with AES-128-CBC
 (RFC 8216); decrypting is the only way to play those streams, and yt-dlp does

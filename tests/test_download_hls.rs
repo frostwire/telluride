@@ -4,7 +4,7 @@
 
 mod common;
 use aes::Aes128;
-use cbc::cipher::{Block, BlockModeEncrypt, KeyIvInit};
+use cbc::cipher::{BlockModeEncrypt, KeyIvInit};
 use common::loopback::{pattern, serve_bytes, serve_dir, Handler, Reply, Server};
 use common::{find_ffmpeg, fixture, MockFetcher};
 use regex::Regex;
@@ -209,8 +209,8 @@ fn encrypt(plain: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Vec<u8> {
     let mut data = plain.to_vec();
     data.extend(std::iter::repeat_n(pad as u8, pad));
     let mut enc = cbc::Encryptor::<Aes128>::new(key.into(), iv.into());
-    for chunk in data.chunks_exact_mut(16) {
-        enc.encrypt_block(<&mut Block<Aes128>>::try_from(chunk).unwrap());
+    for chunk in data.as_chunks_mut::<16>().0 {
+        enc.encrypt_block(chunk.into());
     }
     data
 }

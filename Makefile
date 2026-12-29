@@ -3,7 +3,7 @@
 # Every build, test, release and CI job goes through these targets, so nobody (people, agents,
 # GitHub Actions) has to remember the long cargo lines. Nothing is committed unless `make clippy`
 # is clean, and `make gates` is what CI runs.
-.PHONY: deny help tasks build build-nojs check fmt fmt-check clippy lint test test-nojs tools-test coverage lcov \
+.PHONY: deny msrv help tasks build build-nojs check fmt fmt-check clippy lint test test-nojs tools-test coverage lcov \
 	gates live doc install clean update outdated jni jni-test jni-android fuzz-build fuzz-list fuzz health \
 	drift release release-status release-preflight release-bump release-crates bench
 
@@ -18,6 +18,8 @@ COVERAGE_IGNORE := src/main.rs
 # The build number is the crate's major version (55.0.0 is build 55).
 BUILD ?= $(shell sed -n 's/^version = "\([0-9]*\)\..*/\1/p' Cargo.toml | head -1)
 FUZZ_SECONDS ?= 60
+# The oldest Rust that Cargo.toml promises to build with.
+MSRV = $(shell sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
 # cargo-fuzz builds for the host explicitly (build scripts must not get the sanitizer flags).
 FUZZ_HOST = $(shell rustc +nightly -vV | sed -n 's/host: //p')
 
@@ -77,6 +79,10 @@ lcov: ## Coverage as lcov.info
 deny: ## Check dependencies against deny.toml (advisories, licenses, bans, sources), the Android library's too
 	$(CARGO) deny --locked check
 	$(CARGO) deny --manifest-path jni/Cargo.toml --config $(CURDIR)/deny.toml --locked check
+
+msrv: ## Type-check the crate and the Android library with the oldest Rust that Cargo.toml promises (needs that toolchain)
+	$(CARGO) +$(MSRV) check --all-targets --locked
+	$(CARGO) +$(MSRV) check --manifest-path jni/Cargo.toml --all-targets --locked
 
 gates: fmt-check lint test coverage ## Everything a commit must pass (what CI runs): fmt, clippy, tests, coverage floor
 

@@ -291,7 +291,7 @@ impl<W: Write + Seek> Remuxer<W> {
         if self.pmt_pid.is_some() || s.len() < 12 {
             return Ok(());
         }
-        for e in s[8..s.len() - 4].chunks_exact(4) {
+        for e in s[8..s.len() - 4].as_chunks::<4>().0 {
             let program = (u16::from(e[0]) << 8) | u16::from(e[1]);
             if program != 0 {
                 self.pmt_pid = Some((u16::from(e[2] & 0x1F) << 8) | u16::from(e[3]));

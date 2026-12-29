@@ -2,7 +2,7 @@
 name = "telluride-rs"
 version = "55.0.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 description = "Extract and download video and audio from many video websites, music websites and social media websites that happen to contain media: a Rust library and the `telluride` command line tool behind FrostWire"
 license = "MIT"
 authors = ["Angel Leon <gubatron@gmail.com>"]

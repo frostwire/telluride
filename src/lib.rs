@@ -212,7 +212,7 @@
 //!
 //! # Minimum supported Rust version
 //!
-//! Rust **1.85** (edition 2021). It is raised only with a new build number.
+//! Rust **1.89** (edition 2021). It is raised only with a new build number.
 //!
 //! # License
 //!

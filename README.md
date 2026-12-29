@@ -71,7 +71,7 @@ cargo run --example custom_fetcher
 cargo run --example extract_info -- https://video.example.com/watch?v=ID
 ```
 
-Versions follow Telluride's build numbers (`55.0.0` is build 55): the command line output is a stable contract with FrostWire, the Rust API may change between builds. The minimum supported Rust version is 1.85. The `js` feature (on by default) embeds QuickJS to run the challenge solver some video websites need; `--no-default-features` builds without it.
+Versions follow Telluride's build numbers (`55.0.0` is build 55): the command line output is a stable contract with FrostWire, the Rust API may change between builds. The minimum supported Rust version is 1.89. The `js` feature (on by default) embeds QuickJS to run the challenge solver some video websites need; `--no-default-features` builds without it.
 
 ## Usage
 

@@ -186,6 +186,20 @@ fn test_the_audio_of_a_muxed_mp4_is_copied_out_as_m4a() {
         .unwrap_or_else(|| panic!("{log}"));
     assert!(line.ends_with("My_-_Song-[vid42].m4a"), "{line}");
     assert!(log.contains("Deleting original file"), "{log}");
+
+    let path = dir.join("My_-_Song-[vid42].m4a");
+    let before = std::fs::read(&path).unwrap();
+    let (r, log) = run(&MockFetcher::new(), &i, &config(&dir));
+    r.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(
+        log.contains(&format!(
+            "[download] {} has already been downloaded",
+            path.display()
+        )),
+        "{log}"
+    );
+    assert!(!log.contains("[ExtractAudio]"), "{log}");
 }
 
 /// A muxed webm gives a .webm that holds only the Opus track.
@@ -193,12 +207,9 @@ fn test_the_audio_of_a_muxed_mp4_is_copied_out_as_m4a() {
 fn test_the_audio_of_a_muxed_webm_is_copied_out_as_webm() {
     let dir = scratch("muxed-webm");
     let i = info(vec![fmt("43", "webm", "vp9", "opus")]);
-    let f = MockFetcher::new().route(
-        "https://cdn.example.com/43.webm",
-        200,
-        "video/webm",
-        muxed("v_vp9.webm", "a_opus.webm", Target::WebM),
-    );
+    let video = muxed("v_vp9.webm", "a_opus.webm", Target::WebM);
+    std::fs::write(dir.join("My_-_Song-[vid42].webm"), &video).unwrap();
+    let f = MockFetcher::new().route("https://cdn.example.com/43.webm", 200, "video/webm", video);
     let (r, log) = run(&f, &i, &config(&dir));
     r.unwrap();
     assert_eq!(names(&dir), ["My_-_Song-[vid42].webm"], "{log}");

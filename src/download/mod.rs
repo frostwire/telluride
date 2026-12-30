@@ -49,7 +49,7 @@ pub mod progress;
 pub mod select;
 pub mod transfer;
 
-use crate::container;
+use crate::container::{self, Target, TrackKind};
 use crate::error::{Error, Result};
 use crate::extractor::Context;
 use crate::formats::m3u8::{parse_master, M3u8Options};
@@ -106,12 +106,12 @@ impl Config {
 /// Downloads the best format of `info` into the current directory, printing
 /// `[download] Destination:` and progress lines to `out`.
 ///
-/// `audio_only` selects `-a` behaviour: the best audio stream saved as it is
-/// (see [`audio_ext`]; nothing is transcoded). Otherwise the best video and best audio are fetched
-/// separately and merged in pure Rust (or the best muxed file is saved when
-/// there are no separate streams, or nothing can join them). The saved file is named
-/// `<title>-[<id>].<ext>` (see [`filename::output_filename`]); an existing
-/// complete file is not downloaded again.
+/// `audio_only` (`-a`) saves the best audio stream directly (see [`audio_ext`])
+/// or copies it out of a muxed file without transcoding. Otherwise the best
+/// video and audio are merged when possible, falling back to a muxed file.
+/// The output name is `<title>-[<id>].<ext>` (see [`filename::output_filename`]).
+/// Direct transfers reuse non-empty files. Merges and audio extractions reuse
+/// finished files with the requested tracks.
 ///
 /// # Errors
 /// [`Error::Download`], [`Error::Io`], [`Error::Postprocessing`] and friends;
@@ -185,6 +185,20 @@ fn download_video(
     }
 }
 
+/// A merged video and extracted audio can share a WebM name.
+fn reuse_finished(path: &Path, requested: TrackKind, rep: &mut Reporter<'_>) -> bool {
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok((_, tracks)) = container::demux(&mut std::io::BufReader::new(file)) else {
+        return false;
+    };
+    let has = |kind| tracks.iter().any(|track| track.meta.kind == kind);
+    has(TrackKind::Audio)
+        && has(TrackKind::Video) == (requested == TrackKind::Video)
+        && transfer::already_downloaded(path, rep).is_some()
+}
+
 /// Downloads both halves as `<name>.f<id>.<ext>`, merges them into `<name>.<ext>`
 /// and removes the halves.
 fn merge_formats(
@@ -196,6 +210,9 @@ fn merge_formats(
 ) -> Result<()> {
     let final_name = filename::output_filename(&info.title, &info.id, ext);
     let final_path = cfg.path(&final_name);
+    if reuse_finished(&final_path, TrackKind::Video, rep) {
+        return Ok(());
+    }
     let part_name = |fmt: &Format| -> Result<String> {
         let name = filename::output_filename(&info.title, &info.id, saved_ext(fmt)?);
         Ok(filename::prepend_extension(
@@ -316,6 +333,19 @@ fn download_audio(
     }
     // a muxed file: download it next to the name the audio will get, then copy the sound out
     let video_name = filename::output_filename(&info.title, &info.id, ext);
+    let audio_path = |target| {
+        let ext = match target {
+            Target::Mp4 => "m4a",
+            Target::WebM => "webm",
+            Target::Matroska => "mka",
+        };
+        cfg.path(&filename::replace_extension(&video_name, ext))
+    };
+    for target in [Target::Mp4, Target::WebM, Target::Matroska] {
+        if reuse_finished(&audio_path(target), TrackKind::Audio, rep) {
+            return Ok(());
+        }
+    }
     let src = cfg.path(&filename::prepend_extension(
         &video_name,
         &format!("f{}", fmt.format_id),
@@ -329,13 +359,7 @@ fn download_audio(
             return Err(e.into());
         }
     };
-    let ext = match target {
-        container::Target::Mp4 => "m4a",
-        container::Target::WebM => "webm",
-        container::Target::Matroska => "mka",
-    };
-    let final_name = filename::replace_extension(&video_name, ext);
-    let dest = cfg.path(&final_name);
+    let dest = audio_path(target);
     rep.line(&format!("[ExtractAudio] Destination: {}", dest.display()));
     std::fs::rename(&temp, &dest)?;
     rep.line(&format!(

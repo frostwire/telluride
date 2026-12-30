@@ -359,6 +359,20 @@ fn test_mp4_pair_is_merged_without_ffmpeg() {
     let (family, kinds) = tracks_of(&dir.join("My_-_Movie-[vid42].mp4"));
     assert_eq!(family, Family::Mp4);
     assert_eq!(kinds, [TrackKind::Video, TrackKind::Audio]);
+
+    let path = dir.join("My_-_Movie-[vid42].mp4");
+    let before = std::fs::read(&path).unwrap();
+    let (r, log) = run(&MockFetcher::new(), &i, false, &config(&dir));
+    r.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(
+        log.contains(&format!(
+            "[download] {} has already been downloaded",
+            path.display()
+        )),
+        "{log}"
+    );
+    assert!(!log.contains("[Merger]"), "{log}");
 }
 
 /// A WebM pair (what a big video website serves) joins into a .webm.
@@ -370,12 +384,22 @@ fn test_webm_pair_is_merged_into_webm_without_ffmpeg() {
         fmt("251", "webm", "none", "opus"),
     ]);
     let f = merge_site(("247.webm", "v_vp9.webm"), ("251.webm", "a_opus.webm"));
-    let (r, log) = run(&f, &i, false, &config(&dir));
-    r.unwrap();
-    assert_eq!(names(&dir), ["My_-_Movie-[vid42].webm"], "{log}");
-    let (family, kinds) = tracks_of(&dir.join("My_-_Movie-[vid42].webm"));
-    assert_eq!(family, Family::Matroska);
-    assert_eq!(kinds, [TrackKind::Video, TrackKind::Audio]);
+    let path = dir.join("My_-_Movie-[vid42].webm");
+    for existing in [
+        None,
+        Some(fixture_bytes("container/a_opus.webm")),
+        Some(b"corrupt".to_vec()),
+    ] {
+        if let Some(bytes) = existing {
+            std::fs::write(&path, bytes).unwrap();
+        }
+        let (r, log) = run(&f, &i, false, &config(&dir));
+        r.unwrap();
+        assert_eq!(names(&dir), ["My_-_Movie-[vid42].webm"], "{log}");
+        let (family, kinds) = tracks_of(&path);
+        assert_eq!(family, Family::Matroska);
+        assert_eq!(kinds, [TrackKind::Video, TrackKind::Audio]);
+    }
 }
 
 /// AV1 in an mp4 plus Opus in a webm only fit WebM together, so that is what

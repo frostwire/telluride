@@ -13,7 +13,7 @@ CARGO ?= /usr/bin/env cargo
 # CI passes CARGO_FLAGS=--locked so a stale Cargo.lock fails instead of being rewritten.
 CARGO_FLAGS ?=
 # A ratchet: raise it when coverage rises, never lower it.
-COVERAGE_FLOOR ?= 90
+COVERAGE_FLOOR ?= 94
 COVERAGE_IGNORE := src/main.rs
 # The build number is the crate's major version (55.0.0 is build 55).
 BUILD ?= $(shell sed -n 's/^version = "\([0-9]*\)\..*/\1/p' Cargo.toml | head -1)

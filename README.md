@@ -189,7 +189,7 @@ All tests live in `tests/`, separate from `src/`.
 
 ```bash
 make clippy                      # strict lint (-D warnings); must be clean before every commit
-make gates                       # fmt, clippy, tests, coverage floor (90%)
+make gates                       # fmt, clippy, tests, coverage floor
 make tools-test                  # the Python tooling's tests
 make live                        # live network smoke tests
 make fuzz-list                   # the fuzz targets; make fuzz TARGET=<name> runs one

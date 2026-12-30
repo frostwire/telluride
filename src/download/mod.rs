@@ -5,6 +5,7 @@
 //! file); `-a` mirrors `bestaudio/best`: the best audio stream is saved as it
 //! is (MP3 copied through, AAC as `.m4a`, Opus as `.webm`/`.opus`), never
 //! transcoded, so the extension is not always `mp3` (see [`audio_ext`]).
+//! WebM audio gets the suffix `.audio.webm` so the page’s `.webm` video can coexist with it.
 //! Everything printed follows yt-dlp's wording because FrostWire's
 //! `TellurideParser` reads it (see [`progress`]).
 //!
@@ -24,7 +25,7 @@
 //!     │
 //!     ▼
 //!   Merge : container::merge (video + audio -> <name>.<ext>, halves deleted)
-//!   Audio : the stream as it is (audio_ext names it), or container::extract_audio_file
+//!   Audio : the stream as it is (audio_filename names it), or container::extract_audio_file
 //!   Hls   : FixupM3u8 (container::remux_ts_file, MPEG-TS -> MP4)
 //! ```
 //!
@@ -185,7 +186,7 @@ fn download_video(
     }
 }
 
-/// A merged video and extracted audio can share a WebM name.
+/// Builds 50–55 saved WebM audio under the video name, so check the tracks before reuse.
 fn reuse_finished(path: &Path, requested: TrackKind, rep: &mut Reporter<'_>) -> bool {
     let Ok(file) = std::fs::File::open(path) else {
         return false;
@@ -310,6 +311,15 @@ fn audio_only_stream(fmt: &Format) -> bool {
     !fmt.has_video() || AUDIO_EXTS.contains(&fmt.ext.to_ascii_lowercase().as_str())
 }
 
+fn audio_filename(info: &Info, ext: &str) -> String {
+    let name = filename::output_filename(&info.title, &info.id, ext);
+    if ext == "webm" {
+        filename::prepend_extension(&name, "audio")
+    } else {
+        name
+    }
+}
+
 /// `-a` mode: the best audio stream, saved as it is. An audio-only stream is
 /// downloaded under its truthful extension ([`audio_ext`]): an MP3 is copied
 /// through untouched, AAC stays `.m4a`, Opus stays `.webm` or `.opus`; nothing
@@ -327,7 +337,7 @@ fn download_audio(
     let fmt = select::choose_audio(info).ok_or_else(no_format)?;
     let ext = saved_ext(&fmt)?;
     if audio_only_stream(&fmt) {
-        let name = filename::output_filename(&info.title, &info.id, &audio_ext(&fmt));
+        let name = audio_filename(info, &audio_ext(&fmt));
         fetch_format(fetcher, info, &fmt, &cfg.path(&name), cfg, rep)?;
         return Ok(());
     }
@@ -339,7 +349,7 @@ fn download_audio(
             Target::WebM => "webm",
             Target::Matroska => "mka",
         };
-        cfg.path(&filename::replace_extension(&video_name, ext))
+        cfg.path(&audio_filename(info, ext))
     };
     for target in [Target::Mp4, Target::WebM, Target::Matroska] {
         if reuse_finished(&audio_path(target), TrackKind::Audio, rep) {

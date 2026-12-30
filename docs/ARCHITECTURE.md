@@ -246,7 +246,8 @@ only move compressed samples from one wrapper to another (nothing is decoded or 
   WebM (Opus, Vorbis) or Matroska (`.mka`). When the site has an audio-only stream, `-a` does not
   even do that: the stream is saved untouched under the extension that names it (`download::audio_ext`:
   an mp3 stays `.mp3`, MP4-family audio is `.m4a`, WebM `.webm`, `ogg`/`opus`/`flac`/`wav`/`aac` keep
-  theirs). The extension is therefore **not always `.mp3`**; FrostWire reads the final name from the
+  theirs). Both paths save WebM audio as `<title>-[<id>].audio.webm` so the video keeps
+  `<title>-[<id>].webm`. FrostWire reads the final name from the
   `[download] Destination:` line, or from `[ExtractAudio] Destination:` when the file was copied out of a
   muxed download.
 

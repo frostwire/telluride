@@ -50,12 +50,21 @@ fn info(formats: Vec<Format>) -> Info {
 }
 
 fn run(f: &MockFetcher, info: &Info, cfg: &Config) -> (Result<(), Error>, String) {
+    run_mode(f, info, cfg, true)
+}
+
+fn run_mode(
+    f: &MockFetcher,
+    info: &Info,
+    cfg: &Config,
+    audio: bool,
+) -> (Result<(), Error>, String) {
     let ctx = Context {
         fetcher: f,
         max_entries: 50,
     };
     let mut out = Vec::new();
-    let r = download_with(&ctx, info, true, &mut out, cfg);
+    let r = download_with(&ctx, info, audio, &mut out, cfg);
     (r, String::from_utf8(out).unwrap())
 }
 
@@ -135,25 +144,69 @@ fn test_an_aac_source_is_saved_as_m4a_byte_for_byte() {
     assert!(!log.contains("[ExtractAudio]"), "{log}");
 }
 
-/// Opus in WebM stays a .webm, copied as it is.
-#[test]
-fn test_an_opus_webm_source_is_saved_as_webm_byte_for_byte() {
-    let dir = scratch("opus");
-    let bytes = fixture_bytes("container/a_opus.webm");
-    let i = info(vec![fmt("251", "webm", "none", "opus")]);
-    let f = MockFetcher::new().route(
-        "https://cdn.example.com/251.webm",
-        200,
-        "audio/webm",
-        bytes.clone(),
-    );
-    let (r, _) = run(&f, &i, &config(&dir));
-    r.unwrap();
-    assert_eq!(names(&dir), ["My_-_Song-[vid42].webm"]);
+const VIDEO: &str = "My_-_Song-[vid42].webm";
+const AUDIO: &str = "My_-_Song-[vid42].audio.webm";
+
+fn check_webm_files(dir: &Path, page: &Info, log: &str) {
+    assert_eq!(names(dir), [AUDIO, VIDEO], "{log}");
     assert_eq!(
-        std::fs::read(dir.join("My_-_Song-[vid42].webm")).unwrap(),
-        bytes
+        kinds(&dir.join(VIDEO)),
+        (Family::Matroska, vec![TrackKind::Video, TrackKind::Audio])
     );
+    let path = dir.join(AUDIO);
+    assert_eq!(kinds(&path), (Family::Matroska, vec![TrackKind::Audio]));
+    let (r, log) = run(&MockFetcher::new(), page, &config(dir));
+    r.unwrap();
+    assert!(
+        log.contains(&format!(
+            "[download] {} has already been downloaded",
+            path.display()
+        )),
+        "{log}"
+    );
+}
+
+fn download_webm_pair(dir: &Path, audio_first: bool) {
+    let video = fmt("247", "webm", "vp9", "none");
+    let audio = fmt("251", "webm", "none", "opus");
+    let bytes = fixture_bytes("container/a_opus.webm");
+    let f = MockFetcher::new()
+        .route(
+            &video.url,
+            200,
+            "video/webm",
+            fixture_bytes("container/v_vp9.webm"),
+        )
+        .route(&audio.url, 200, "audio/webm", bytes.clone());
+    let page = info(vec![video, audio]);
+    let cfg = config(dir);
+    let (r, first_log) = run_mode(&f, &page, &cfg, audio_first);
+    r.unwrap();
+    let first = dir.join(&names(dir)[0]);
+    let before = std::fs::read(&first).unwrap();
+    let (r, second_log) = run_mode(&f, &page, &cfg, !audio_first);
+    r.unwrap();
+    let log = if audio_first { first_log } else { second_log };
+    check_webm_files(dir, &page, &log);
+    assert_eq!(std::fs::read(first).unwrap(), before);
+    assert_eq!(std::fs::read(dir.join(AUDIO)).unwrap(), bytes);
+    assert!(
+        log.contains(&format!(
+            "[download] Destination: {}",
+            dir.join(AUDIO).display()
+        )),
+        "{log}"
+    );
+}
+
+#[test]
+fn test_webm_video_then_audio() {
+    download_webm_pair(&scratch("video-first"), false);
+}
+
+#[test]
+fn test_webm_audio_then_video() {
+    download_webm_pair(&scratch("audio-first"), true);
 }
 
 /// A site that only has a muxed mp4: its audio track is copied out as an audio-only .m4a, the
@@ -208,14 +261,18 @@ fn test_the_audio_of_a_muxed_webm_is_copied_out_as_webm() {
     let dir = scratch("muxed-webm");
     let i = info(vec![fmt("43", "webm", "vp9", "opus")]);
     let video = muxed("v_vp9.webm", "a_opus.webm", Target::WebM);
-    std::fs::write(dir.join("My_-_Song-[vid42].webm"), &video).unwrap();
-    let f = MockFetcher::new().route("https://cdn.example.com/43.webm", 200, "video/webm", video);
+    std::fs::write(dir.join(VIDEO), &video).unwrap();
+    let f = MockFetcher::new().route(&i.formats[0].url, 200, "video/webm", video.clone());
     let (r, log) = run(&f, &i, &config(&dir));
     r.unwrap();
-    assert_eq!(names(&dir), ["My_-_Song-[vid42].webm"], "{log}");
-    assert_eq!(
-        kinds(&dir.join("My_-_Song-[vid42].webm")),
-        (Family::Matroska, vec![TrackKind::Audio])
+    check_webm_files(&dir, &i, &log);
+    assert_eq!(std::fs::read(dir.join(VIDEO)).unwrap(), video);
+    assert!(
+        log.contains(&format!(
+            "[ExtractAudio] Destination: {}",
+            dir.join(AUDIO).display()
+        )),
+        "{log}"
     );
 }
 

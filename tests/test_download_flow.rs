@@ -387,6 +387,7 @@ fn test_webm_pair_is_merged_into_webm_without_ffmpeg() {
     let path = dir.join("My_-_Movie-[vid42].webm");
     for existing in [
         None,
+        // Builds 50–55 saved audio alone under the video name.
         Some(fixture_bytes("container/a_opus.webm")),
         Some(b"corrupt".to_vec()),
     ] {

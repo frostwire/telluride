@@ -551,3 +551,18 @@ fn test_uncommon_media_keeps_its_extension() {
         assert_eq!(names(&dir), [name]);
     }
 }
+
+/// A direct link whose media type is not a listed one is found and can also be saved.
+#[test]
+fn test_a_link_of_an_unlisted_media_type_is_saved() {
+    let url = "https://cdn.example.com/stream/42";
+    let f = MockFetcher::new().route(url, 200, "video/raw", b"media".to_vec());
+    let ctx = Context {
+        fetcher: &f,
+        max_entries: 50,
+    };
+    let found = telluride::app::extract_video(&ctx, url).unwrap();
+    let dir = scratch("unlisted");
+    run(&f, &found, false, &config(&dir)).0.unwrap();
+    assert_eq!(names(&dir), ["42-[42].mp4"]);
+}

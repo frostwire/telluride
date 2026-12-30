@@ -1,14 +1,16 @@
 //! The generic extractor against recorded pages.
 
 mod common;
+use common::loopback::{Reply, Server};
 use common::{fixture, MockFetcher};
 use telluride::error::Error;
 use telluride::extractor::generic::{ext_from_mime, path_extension};
 use telluride::extractor::{extract, Context};
+use telluride::http::{Fetcher, Request, UreqFetcher};
 use telluride::model::{Extracted, Info};
 use telluride::url::Url;
 
-fn video(fetcher: &MockFetcher, url: &str) -> Result<Info, Error> {
+fn video(fetcher: &dyn Fetcher, url: &str) -> Result<Info, Error> {
     let ctx = Context {
         fetcher,
         max_entries: 50,
@@ -105,6 +107,92 @@ fn test_content_type_decides_when_url_has_no_extension() {
     let f = MockFetcher::new().route("https://example.com/stream/42", 200, "audio/mpeg", vec![]);
     let info = video(&f, "https://example.com/stream/42").unwrap();
     assert_eq!(info.formats[0].ext, "mp3");
+}
+
+#[test]
+fn test_unmapped_media_types_still_give_one_direct_format() {
+    let url = "https://example.com/stream/42";
+    for (mime, ext, codec) in [
+        ("audio/basic", "m4a", "none"),
+        ("audio/AMR; rate=8000", "amr", "none"),
+        ("video/raw", "mp4", "unknown"),
+        ("video/x-flv", "flv", "unknown"),
+        ("video/exe", "mp4", "unknown"),
+    ] {
+        let f = MockFetcher::new().route(url, 200, mime, vec![]);
+        let info = video(&f, url).unwrap();
+        assert_eq!(info.formats.len(), 1);
+        assert_eq!(info.formats[0].ext, ext);
+        assert_eq!(info.formats[0].vcodec, codec);
+    }
+}
+
+#[test]
+fn test_extensionless_video_does_not_read_the_body() {
+    let server = Server::start(Box::new(|_| Reply {
+        headers: vec![("Content-Type".into(), "video/mp4".into())],
+        declared_len: Some(200 * 1024 * 1024),
+        ..Reply::ok(b"ftyp".to_vec())
+    }));
+    let url = server.url("/stream/42");
+    let info = video(&UreqFetcher::new(false), &url).unwrap();
+    assert_eq!(info.formats.len(), 1);
+    assert_eq!(info.formats[0].ext, "mp4");
+    assert_eq!(info.formats[0].url, url);
+}
+
+#[test]
+fn test_page_fetch_scrapes_html_and_preserves_media_errors() {
+    let server = Server::start(Box::new(|req| match req.path.as_str() {
+        "/page" => Reply {
+            headers: vec![("Content-Type".into(), "text/html".into())],
+            ..Reply::ok(br#"<title>Clip</title><video src="/clip.mp4"></video>"#.to_vec())
+        },
+        _ => Reply {
+            headers: vec![("Content-Type".into(), "video/mp4".into())],
+            ..Reply::not_found()
+        },
+    }));
+    let fetcher = UreqFetcher::new(false);
+    let info = video(&fetcher, &server.url("/page")).unwrap();
+    assert_eq!(info.formats[0].url, server.url("/clip.mp4"));
+    assert!(matches!(
+        video(&fetcher, &server.url("/missing")),
+        Err(Error::Http { status: 404, .. })
+    ));
+}
+
+#[test]
+fn test_redirected_audio_uses_the_final_url_and_name() {
+    let server = Server::start(Box::new(|req| match req.path.as_str() {
+        "/start" => Reply {
+            headers: vec![("Location".into(), "/song".into())],
+            ..Reply::status(302)
+        },
+        _ => Reply {
+            headers: vec![("Content-Type".into(), "Audio/MPEG; charset=binary".into())],
+            declared_len: Some(1024),
+            ..Reply::ok(b"ID3".to_vec())
+        },
+    }));
+    let info = video(&UreqFetcher::new(false), &server.url("/start")).unwrap();
+    assert_eq!(info.title, "song");
+    assert_eq!(info.webpage_url, server.url("/song"));
+    assert_eq!(info.formats[0].url, info.webpage_url);
+    assert_eq!(info.formats[0].ext, "mp3");
+}
+
+#[test]
+fn test_fetch_reads_audio_playlist_body() {
+    let server = Server::start(Box::new(|_| Reply {
+        headers: vec![("Content-Type".into(), "audio/mpegurl".into())],
+        ..Reply::ok(b"#EXTM3U".to_vec())
+    }));
+    let req = Request::get(server.url("/playlist"));
+    assert_eq!(
+        UreqFetcher::new(false).fetch(&req).unwrap().body,
+        b"#EXTM3U"
+    );
 }
 
 /// HTTP errors and dropped connections become typed errors.

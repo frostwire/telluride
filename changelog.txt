@@ -1,6 +1,7 @@
 build 56 - unreleased
  - fix:a web page's video playlist can no longer put files outside the download folder, or save one as something other than media, such as a program
  - fix:large or slow downloads no longer restart or fail every minute while data is still arriving
+ - fix:video and audio links without a file extension now work even when the file is large or slow to download
  - fix:you can now save both the WebM video and its audio from the same page in one folder. Audio gets its own .audio.webm file
  - fix:repeating a download now reuses the finished video or extracted audio instead of downloading the video again
  - fix:one video site no longer loses working links when an extra request times out or the server refuses it

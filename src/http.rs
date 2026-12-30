@@ -10,8 +10,8 @@
 //!
 //! The module offers:
 //!
-//! - the trait [`Fetcher`] with two operations: [`fetch`](Fetcher::fetch) for pages and
-//!   manifests (whole body in memory) and [`open`](Fetcher::open) for media (a streaming reader);
+//! - [`Fetcher::fetch`] for buffered responses, [`Fetcher::fetch_page`] for pages that might
+//!   be direct media links, and [`Fetcher::open`] for streaming downloads;
 //! - plain data types describing a call: [`Request`], [`Method`], and its answers
 //!   [`Response`] and [`Stream`];
 //! - [`UreqFetcher`], the real implementation over one shared `ureq` agent;
@@ -199,8 +199,8 @@ impl Request {
     }
 }
 
-/// A response, fully read into memory (pages and manifests only; media goes
-/// through [`Fetcher::open`]). A non-2xx status is **not** an error at this level.
+/// A buffered response. [`Fetcher::fetch_page`] may omit the media body.
+/// A non-2xx status is **not** an error at this level.
 #[derive(Debug, Clone)]
 pub struct Response {
     /// HTTP status code.
@@ -257,6 +257,16 @@ pub trait Fetcher: Sync {
     /// [`Error::Network`] for transport failures. Non-2xx statuses are **not**
     /// errors here; use [`Response::status`] or [`get_ok`].
     fn fetch(&self, req: &Request) -> Result<Response>;
+
+    /// Fetches a possible web page. For a 2xx audio or video response the headers
+    /// and final URL suffice, so implementations may return an empty body.
+    /// Defaults to [`Self::fetch`]. Use that directly when a manifest body is required.
+    ///
+    /// # Errors
+    /// Transport failures return [`Error::Network`], as for [`Self::fetch`].
+    fn fetch_page(&self, req: &Request) -> Result<Response> {
+        self.fetch(req)
+    }
 
     /// Opens `req` for streaming (media downloads and the probe's first-bytes check): the
     /// caller reads the body and may stop early. Without an explicit timeout, limit
@@ -332,7 +342,14 @@ pub fn is_cloudflare_challenge(resp: &Response) -> bool {
 /// [`Error::Network`] from the fetcher, [`Error::Extractor`] for a bot check, otherwise
 /// [`Error::Http`] with the status and the (truncated) URL.
 pub fn get_ok(fetcher: &dyn Fetcher, req: &Request) -> Result<Response> {
-    let resp = fetcher.fetch(req)?;
+    require_ok(req, fetcher.fetch(req)?)
+}
+
+pub(crate) fn get_page_ok(fetcher: &dyn Fetcher, req: &Request) -> Result<Response> {
+    require_ok(req, fetcher.fetch_page(req)?)
+}
+
+fn require_ok(req: &Request, resp: Response) -> Result<Response> {
     if (200..300).contains(&resp.status) {
         Ok(resp)
     } else if is_cloudflare_challenge(&resp) {
@@ -445,6 +462,37 @@ impl UreqFetcher {
         builder
     }
 
+    fn buffered(&self, req: &Request, page: bool) -> Result<Response> {
+        use ureq::ResponseExt;
+        let mut resp = self.send(req, Some(self.timeouts.fetch))?;
+        let status = resp.status().as_u16();
+        let final_url = resp.get_uri().to_string();
+        let headers = header_map(&resp);
+        let skip_media = page
+            && (200..300).contains(&status)
+            && headers
+                .get("content-type")
+                .and_then(|ct| media_kind(ct))
+                .is_some();
+        // A HEAD answer has no body, whatever `Content-Encoding` it advertises:
+        // reading it would try to decompress nothing and fail.
+        let body = if req.method == Method::Head || skip_media {
+            Vec::new()
+        } else {
+            resp.body_mut()
+                .with_config()
+                .limit(64 * 1024 * 1024)
+                .read_to_vec()
+                .map_err(|e| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300)))?
+        };
+        Ok(Response {
+            status,
+            final_url,
+            headers,
+            body,
+        })
+    }
+
     /// Sends the request and leaves the body for the caller.
     fn send(
         &self,
@@ -463,6 +511,22 @@ impl UreqFetcher {
                 .send(&req.body[..]),
         }
         .map_err(|e| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300)))
+    }
+}
+
+pub(crate) enum MediaKind {
+    Audio,
+    Video,
+}
+
+pub(crate) fn media_kind(content_type: &str) -> Option<MediaKind> {
+    let (kind, _) = content_type.trim_start().split_once('/')?;
+    if kind.eq_ignore_ascii_case("audio") {
+        Some(MediaKind::Audio)
+    } else if kind.eq_ignore_ascii_case("video") {
+        Some(MediaKind::Video)
+    } else {
+        None
     }
 }
 
@@ -488,28 +552,11 @@ impl Fetcher for UreqFetcher {
     }
 
     fn fetch(&self, req: &Request) -> Result<Response> {
-        use ureq::ResponseExt;
-        let mut resp = self.send(req, Some(self.timeouts.fetch))?;
-        let status = resp.status().as_u16();
-        let final_url = resp.get_uri().to_string();
-        let headers = header_map(&resp);
-        // A HEAD answer has no body, whatever `Content-Encoding` it advertises:
-        // reading it would try to decompress nothing and fail.
-        let body = if req.method == Method::Head {
-            Vec::new()
-        } else {
-            resp.body_mut()
-                .with_config()
-                .limit(64 * 1024 * 1024)
-                .read_to_vec()
-                .map_err(|e| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300)))?
-        };
-        Ok(Response {
-            status,
-            final_url,
-            headers,
-            body,
-        })
+        self.buffered(req, false)
+    }
+
+    fn fetch_page(&self, req: &Request) -> Result<Response> {
+        self.buffered(req, true)
     }
 
     fn open(&self, req: &Request) -> Result<Stream> {

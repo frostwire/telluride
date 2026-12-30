@@ -22,7 +22,7 @@
 //!
 //! It cannot run JavaScript, so players that build their source in script are invisible to it.
 //! When a page has no media reference the user sees [`Error::Unsupported`] ("Unsupported URL").
-//! HTTP errors and Cloudflare bot checks surface as the errors [`get_ok`] produces.
+//! HTTP errors and Cloudflare bot checks surface as the errors [`crate::http::get_ok`] produces.
 //!
 //! # What `Info` contains
 //!
@@ -54,7 +54,7 @@
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
 use crate::html;
-use crate::http::{get_ok, Request};
+use crate::http::{get_page_ok, media_kind, MediaKind, Request};
 use crate::model::{Extracted, Format, Info, NO_CODEC};
 use crate::url::Url;
 use crate::util::{clean_text, unified_date};
@@ -124,7 +124,10 @@ pub fn ext_from_mime(mime: &str) -> Option<&'static str> {
         "audio/flac" => "flac",
         "audio/wav" | "audio/x-wav" => "wav",
         "audio/webm" => "weba",
-        "application/vnd.apple.mpegurl" | "application/x-mpegurl" => "m3u8",
+        "application/vnd.apple.mpegurl"
+        | "application/x-mpegurl"
+        | "audio/mpegurl"
+        | "audio/x-mpegurl" => "m3u8",
         "application/dash+xml" => "mpd",
         _ => return None,
     })
@@ -132,6 +135,25 @@ pub fn ext_from_mime(mime: &str) -> Option<&'static str> {
 
 fn is_media_ext(ext: &str) -> bool {
     AUDIO_EXTS.contains(&ext) || VIDEO_EXTS.contains(&ext) || matches!(ext, "m3u8" | "mpd")
+}
+
+/// The extension for audio or video of a type that [`ext_from_mime`] does not list: its subtype
+/// when files may be saved with it (`video/x-flv`), otherwise a common one of that kind.
+fn unlisted_ext(mime: &str, kind: &MediaKind) -> String {
+    let essence = mime.split(';').next().unwrap_or(mime).trim();
+    let subtype = essence
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let ext = subtype.strip_prefix("x-").unwrap_or(&subtype);
+    if crate::scrape::is_media_ext(ext) {
+        return ext.to_string();
+    }
+    match kind {
+        MediaKind::Audio => "m4a".to_string(),
+        MediaKind::Video => "mp4".to_string(),
+    }
 }
 
 /// One direct-link [`Format`]; codecs are `unknown` because nothing was probed.
@@ -186,11 +208,18 @@ impl Extractor for Generic {
         if let Some(ext) = path_extension(url).filter(|e| is_media_ext(e)) {
             return Ok(Extracted::Video(Box::new(direct(url, &ext, None))));
         }
-        let resp = get_ok(ctx.fetcher, &Request::get(url.to_string()))?;
+        let resp = get_page_ok(ctx.fetcher, &Request::get(url.to_string()))?;
         let final_url = Url::parse(&resp.final_url).unwrap_or_else(|_| url.clone());
         let content_type = resp.header("content-type").unwrap_or("");
         if let Some(ext) = ext_from_mime(content_type) {
             return Ok(Extracted::Video(Box::new(direct(&final_url, ext, None))));
+        }
+        if let Some(kind) = media_kind(content_type) {
+            let mut info = direct(&final_url, &unlisted_ext(content_type, &kind), None);
+            if matches!(kind, MediaKind::Audio) {
+                info.formats[0].vcodec = NO_CODEC.into();
+            }
+            return Ok(Extracted::Video(Box::new(info)));
         }
         let page = resp.text();
         scrape_page(&final_url, &page)

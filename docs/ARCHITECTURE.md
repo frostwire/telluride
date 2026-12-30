@@ -122,9 +122,9 @@ anything untrusted.
 ## The Fetcher abstraction and testing strategy
 
 `http::Fetcher` has two required methods, `fetch` (whole body in memory, for pages and
-manifests) and `open` (a streaming `Stream`, for media and the probe), and one provided one,
-`persist_cache`. It is `Sync` because the probe and `util::par_map` call one fetcher from several
-threads. A non-2xx status is *data* (`Response::status`); only transport failures are
+manifests) and `open` (a streaming `Stream`, for media and the probe), and two provided methods,
+`fetch_page` (defaults to `fetch`) and `persist_cache`. The trait is `Sync` because the probe and
+`util::par_map` call one fetcher from several threads. A non-2xx status is *data* (`Response::status`); only transport failures are
 `Error::Network`. `http::get_ok` is the usual "require 2xx" wrapper and turns a Cloudflare bot
 check into a readable `Error::Extractor`.
 
@@ -138,7 +138,10 @@ check into a readable `Error::Extractor`.
   an application can plug in its own stack. See `examples/custom_fetcher.rs` for a
   self-contained tutorial.
 - *One place for network policy.* `UreqFetcher` gives DNS and connect 15 s each. Buffered
-  responses have a 60 s total limit and a 64 MiB cap. A stream has 60 s for
+  responses have a 60 s total limit and a 64 MiB cap. Only the generic extractor uses
+  `fetch_page`. For 2xx `video/*` and `audio/*` responses it keeps the status, headers and
+  final URL and skips the body. Manifest readers use `fetch` so even playlists served as
+  `audio/mpegurl` are read in full. A stream has 60 s for
   the response headers, then no total limit: only 30 s for each network read. An explicit request timeout sets a total deadline for
   either operation. The same agent handles gzip, TLS and redirects.
 

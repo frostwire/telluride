@@ -1,1 +1,1 @@
-build 55: video links copied with a social media website's Share button work again, and videos blocked in your region now say so
+build 56: slow downloads no longer fail every minute, media links without a file extension work, and web pages can't save files outside your folder

@@ -803,7 +803,7 @@ dependencies = [
 
 [[package]]
 name = "telluride-jni"
-version = "55.0.0"
+version = "56.0.0"
 dependencies = [
  "jni",
  "rquickjs",
@@ -812,7 +812,7 @@ dependencies = [
 
 [[package]]
 name = "telluride-rs"
-version = "55.0.0"
+version = "56.0.0"
 dependencies = [
  "aes",
  "cbc",

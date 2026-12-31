@@ -5,10 +5,9 @@ name: telluride-rs extractor health
 # the Actions tab (optionally for a few extractors). Failures open or update ONE issue,
 # labelled extractor-health, and the issue is closed again when everything passes.
 #
-# CI runners use datacenter IPs that some sites block (YouTube's bot check, Reddit, Facebook,
-# ...). A row that works from a home connection but not from here is tagged expect=blocked-ci in
-# health/urls.tsv (an honest failure in CI, a real one locally); a row that can never work from
-# CI has ci=skip. Rows that fail only here are not extractor bugs: tag them, don't "fix" them.
+# In health/urls.tsv, blocked-ci excuses only recognizable refusals. Reserve walled-ci for
+# pages where a CI block looks like extraction failure. Both must work locally.
+# Use ci=skip for rows that can never work in CI.
 
 on:
   schedule:

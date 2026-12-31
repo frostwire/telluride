@@ -51,7 +51,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 RS = os.path.dirname(HERE)
 
-EXPECTS = ("ok", "login", "blocked", "blocked-ci", "geo")
+EXPECTS = ("ok", "login", "blocked", "blocked-ci", "walled-ci", "geo")
 ALLOWED_HEADERS = {
     "user-agent",
     "referer",
@@ -261,27 +261,34 @@ def select_playlist(info):
 
 
 def effective_expect(expect, ci):
-    """`blocked-ci` rows are expected to work from a residential IP and to be blocked in CI."""
+    """Both CI exceptions require a working row locally."""
+    if not ci and expect in ("blocked-ci", "walled-ci"):
+        return "ok"
+    return "blocked" if expect == "walled-ci" else expect
+
+
+def verdict(expect, problems):
+    """A recognizable refusal must account for every problem on a blocked-ci row."""
+    if not problems:
+        return "PASS" if expect == "ok" else "UNEXPECTED_PASS"
     if expect == "blocked-ci":
-        return "blocked" if ci else "ok"
-    return expect
+        return "FAIL" if any(error_category(p) == "unknown" for p in problems) else "EXPECTED(blocked)"
+    return "FAIL" if expect == "ok" else f"EXPECTED({expect})"
 
 
-def verdict(expect, passed):
-    """PASS/FAIL for an ok row; EXPECTED(x)/UNEXPECTED_PASS for a row known to fail honestly."""
-    if expect == "ok":
-        return "PASS" if passed else "FAIL"
-    return "UNEXPECTED_PASS" if passed else f"EXPECTED({expect})"
+URL_RE = re.compile(r"https?://\S+", re.I)
 
 
 def error_category(text):
-    """What kind of honest failure an error message reads as (informational)."""
-    t = (text or "").lower()
-    if re.search(r"geo|your country|your region|not available in|blocked it in", t):
+    """Identify a refusal from the message, ignoring words in URLs."""
+    t = URL_RE.sub(" ", text or "").lower()
+    if re.search(r"\b(geo|your country|your region|your area|your location|blocked it in)\b", t):
         return "geo"
-    if re.search(r"log ?in|sign ?in|authentication|account|private|members|cookies|age", t):
+    if re.search(r"\b(log ?in|sign ?in|authentication|account|private|members|cookies|age)\b", t):
         return "login"
-    if re.search(r"blocked|403|forbidden|bot|denied|network security|challenge|captcha|429", t):
+    if re.search(r"\b(http (?:error )?(?:403|429)|blocked|forbidden|bot|denied|network security|"
+                 r"challenge|captcha|no answer|network is unreachable|host not found|"
+                 r"connection timed out|unable to download webpage: (?:timeout: |.*\btimed out))\b", t):
         return "blocked"
     return "unknown"
 
@@ -415,7 +422,7 @@ def check_row(row, binary, timeout, ci, prober=probe, runner=None):
         out["got_extractor"] = info.get("extractor_key")
         passed_checks(row, info, out, prober)
     out["seconds"] = round(time.time() - started, 1)
-    out["verdict"] = verdict(expect, not out["problems"])
+    out["verdict"] = verdict(expect, out["problems"])
     return out
 
 
@@ -576,9 +583,6 @@ def markdown(reports):
             f"| {r['extractor_key']} | {r['kind']} | {r['expect']} | **{r['verdict']}** | {shown} | {detail} |"
         )
     return "\n".join(lines) + "\n"
-
-
-URL_RE = re.compile(r"https?://\S+")
 
 
 def failures_markdown(reports, date=""):

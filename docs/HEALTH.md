@@ -22,8 +22,14 @@ make tools-test                                    # the script's own tests, no 
 
 Verdicts: `PASS`, `FAIL` (exit status 1), `EXPECTED(login|blocked|geo)` for a row whose honest
 answer is a failure (some social media posts today), `UNEXPECTED_PASS` when such a
-row starts working (change its `expect` to `ok`). `expect=blocked-ci` marks a row that works from
-a home connection but is blocked from CI's datacenter IPs; `ci=skip` keeps a row out of CI.
+row starts working (change its `expect` to `ok`).
+
+Both CI exceptions count as `ok` locally. In CI, `expect=blocked-ci` accepts a failure only when
+every problem indicates HTTP 403 or 429, a geographic restriction, a login or bot check, or no
+network response. Missing formats still trigger a `FAIL`, even alongside a refusal.
+Use `expect=walled-ci` only when CI gets a page that looks like a broken extractor, such as a
+page without its player. Any failure then counts as `EXPECTED(blocked)` in CI. Use `ci=skip`
+to keep a row out of CI.
 
 For every FAIL row the script also fetches the page once, with the headers telluride sends, and
 prints the status, the redirect target, the player markers found and the text of a wall notice to

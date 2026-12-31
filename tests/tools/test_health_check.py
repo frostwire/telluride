@@ -6,6 +6,7 @@ Run: python3 -m unittest discover -s tests/tools -v
 import importlib.util
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 
@@ -112,21 +113,23 @@ class SelectionTest(unittest.TestCase):
 
 class VerdictTest(unittest.TestCase):
     def test_verdicts(self):
-        self.assertEqual(hc.verdict("ok", True), "PASS")
-        self.assertEqual(hc.verdict("ok", False), "FAIL")
-        self.assertEqual(hc.verdict("login", False), "EXPECTED(login)")
-        self.assertEqual(hc.verdict("blocked", True), "UNEXPECTED_PASS")
+        self.assertEqual(hc.verdict("ok", []), "PASS")
+        self.assertEqual(hc.verdict("ok", ["error"]), "FAIL")
+        self.assertEqual(hc.verdict("login", ["error"]), "EXPECTED(login)")
+        self.assertEqual(hc.verdict("blocked", []), "UNEXPECTED_PASS")
 
-    def test_blocked_ci_is_ok_locally_and_blocked_in_ci(self):
-        self.assertEqual(hc.effective_expect("blocked-ci", False), "ok")
-        self.assertEqual(hc.effective_expect("blocked-ci", True), "blocked")
+    def test_ci_expectations_are_ok_locally(self):
+        for expect in ("blocked-ci", "walled-ci"):
+            self.assertEqual(hc.effective_expect(expect, False), "ok")
         self.assertEqual(hc.effective_expect("login", True), "login")
 
     def test_error_categories(self):
         self.assertEqual(hc.error_category("Account authentication is required"), "login")
         self.assertEqual(hc.error_category("HTTP Error 403: Forbidden"), "blocked")
         self.assertEqual(hc.error_category("not available in your country"), "geo")
-        self.assertEqual(hc.error_category("???"), "unknown")
+        for message in ("???", "Unable to download webpage", "not available in this format",
+                        "HTTP 404: https://x/login/403?geo=bot"):
+            self.assertEqual(hc.error_category(message), "unknown", message)
 
 
 class OutputTest(unittest.TestCase):
@@ -152,6 +155,40 @@ GOOD = json.dumps({"extractor_key": "Youporn", "title": "t", "formats": [
 
 class RowTest(unittest.TestCase):
     base = {"extractor_key": "Youporn", "url": "https://x/", "kind": "video", "expect": "ok"}
+
+    def test_blocked_ci_reports_missing_formats(self):
+        row = {**self.base, "expect": "blocked-ci"}
+        result = run_row(row, "ERROR: No video formats found", ci=True)
+        self.assertEqual(result["verdict"], "FAIL")
+
+    def test_blocked_ci_reports_cli_timeout(self):
+        def hung(cmd, timeout):
+            raise subprocess.TimeoutExpired(cmd, timeout)
+
+        row = {**self.base, "expect": "blocked-ci"}
+        result = hc.check_row(row, "telluride", 5, ci=True, runner=hung)
+        self.assertEqual(result["verdict"], "FAIL")
+
+    def test_blocked_ci_accepts_only_refusals(self):
+        row = {**self.base, "expect": "blocked-ci"}
+        for message in ("HTTP Error 403", "HTTP 429", "not available in your area",
+                        "Sign in to confirm you’re not a bot", "Network is unreachable",
+                        "Unable to download webpage: Connection timed out",
+                        "Unable to download webpage: timeout: connect",
+                        "Unable to download webpage: host not found"):
+            with self.subTest(message=message):
+                result = run_row(row, "ERROR: " + message, ci=True)
+                self.assertEqual(result["verdict"], "EXPECTED(blocked)")
+        result = run_row(row, GOOD, prober=lambda *args: (False, "no answer"), ci=True)
+        self.assertEqual(result["verdict"], "EXPECTED(blocked)")
+        mixed = run_row({**row, "extractor_key": "Other"}, GOOD,
+                        prober=lambda *args: (False, "HTTP 403"), ci=True)
+        self.assertEqual(mixed["verdict"], "FAIL")
+
+    def test_walled_ci_accepts_missing_formats(self):
+        row = {**self.base, "expect": "walled-ci"}
+        result = run_row(row, "ERROR: No video formats found", ci=True)
+        self.assertEqual(result["verdict"], "EXPECTED(blocked)")
 
     def test_a_working_row_passes(self):
         r = run_row(self.base, GOOD)
@@ -203,7 +240,7 @@ class UrlListTest(unittest.TestCase):
         rows = hc.load_rows(URLS)
         self.assertGreater(len(rows), 40)
         self.assertEqual({r["kind"] for r in rows}, {"video", "playlist", "audio"})
-        self.assertTrue({"ok", "blocked", "blocked-ci"} <= {r["expect"] for r in rows})
+        self.assertTrue({"ok", "blocked", "blocked-ci", "walled-ci"} <= {r["expect"] for r in rows})
         for r in rows:
             self.assertTrue(r["url"].startswith("http"), r)
 

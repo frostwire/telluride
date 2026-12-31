@@ -13,8 +13,9 @@ It runs a sample URL per extractor through the same selection FrostWire applies 
 would be downloaded, so it finds the breakage users report ("zero results", 403/410 at download)
 before they do. Fix the FAIL rows first, then use the drift report for the rest. A new extractor
 needs a row in `health/urls.tsv`; a row that fails for a good reason (login, geo, a block) is
-marked `expect=` there instead of being left red. CI runners are datacenter IPs: a row that only
-fails there is `expect=blocked-ci`, not a bug.
+marked `expect=` there instead of being left red. Use `expect=blocked-ci` for recognizable refusals on CI runners.
+Reserve `expect=walled-ci` for sites that serve CI a page indistinguishable from a broken
+extraction, since it accepts any failure in CI. Both must work locally.
 
 ## Last read from yt-dlp (update this every sync)
 

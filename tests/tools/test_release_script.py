@@ -37,17 +37,12 @@ class ReleaseScriptTest(unittest.TestCase):
         r = run("9999")
         self.assertEqual(r.returncode, 0)
         self.assertIn("dry run", r.stdout)
-        self.assertIn("website", r.stdout)
-        # the one step goes all the way: crates.io and FrostWire's submodule are phases too
-        self.assertIn("crates", r.stdout)
-        self.assertIn("frostwire", r.stdout)
-        self.assertLess(r.stdout.index("website"), r.stdout.index("crates"))
-        self.assertLess(r.stdout.index("crates"), r.stdout.index("frostwire"))
 
-    def test_nothing_is_published_before_the_tagged_commit_passed_ci(self):
+    def test_release_phase_order(self):
         phases = [line.split()[0] for line in run("9999").stdout.splitlines() if line.startswith("  ")]
         self.assertLess(phases.index("verify"), phases.index("checks"))
         self.assertLess(phases.index("checks"), phases.index("publish"))
+        self.assertLess(phases.index("website"), phases.index("crates"))
         # the docs are rebuilt once the crate they document is out, before FrostWire moves
         self.assertLess(phases.index("crates"), phases.index("docs"))
         self.assertLess(phases.index("docs"), phases.index("frostwire"))

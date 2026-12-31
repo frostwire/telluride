@@ -9,6 +9,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 TOOL = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "health_check.py")
 URLS = os.path.join(os.path.dirname(__file__), "..", "..", "health", "urls.tsv")
@@ -250,6 +251,25 @@ class UrlListTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             hc.load_rows(f.name)
         os.unlink(f.name)
+
+    def test_failed_keys_are_distinct_and_exclude_expected_failures_and_passes(self):
+        def check(row, *args):
+            return dict(row, verdict=row["url"], shown=[], problems=[])
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(hc, "check_row", check), \
+                patch.object(hc, "page_evidence", return_value={}):
+            urls = os.path.join(tmp, "urls.tsv")
+            keys = os.path.join(tmp, "keys")
+            with open(urls, "w") as f:
+                f.write("A\tPASS\tvideo\tok\nB\tEXPECTED(blocked)\tvideo\tblocked-ci\n")
+                f.write("C\tFAIL\tvideo\tok\nC\tFAIL\taudio\tok\nD\tFAIL\tvideo\tok\n")
+            args = ["--binary", TOOL, "--urls", urls, "--failed-keys", keys]
+            self.assertEqual(hc.main(args), 1)
+            with open(keys) as f:
+                self.assertEqual(f.read(), "C,D")
+            self.assertEqual(hc.main(args + ["--only", "A,B"]), 0)
+            with open(keys) as f:
+                self.assertEqual(f.read(), "")
 
     def test_the_issue_body_lists_only_failing_rows(self):
         body = hc.failures_markdown(

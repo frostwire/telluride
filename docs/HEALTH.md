@@ -36,8 +36,14 @@ prints the status, the redirect target, the player markers found and the text of
 the log (and the JSON report, never the issue). That is what tells a site change from a wall that
 only CI's address gets.
 
-`.github/workflows/rs-health.yml` runs it daily and opens (or updates) one issue labelled
-`extractor-health`, closing it when every row passes. A new extractor is not done until it has a
-row; a fixed extractor keeps its row, so a regression comes back as a FAIL.
+`.github/workflows/rs-health.yml` runs daily and on demand. The first check writes distinct
+`FAIL` keys with `--failed-keys`. If any fail, a fresh runner uses the same binary to check
+only the failed samples. This filters out temporary blocks tied to a runner's address.
+
+Only rows that fail twice appear in the `extractor-health` issue. A clean first check or a
+retry that clears every failure closes the issue. A failed build, a crashed check or a manual
+run with `only` set leaves the issue untouched. Only the issue job has permission to edit it.
+
+Add a row for each new extractor and keep it after a fix to catch regressions.
 
 The mirror is a copy: when FrostWire's selection changes, change `select_results` and its tests.

@@ -1,9 +1,8 @@
 name: telluride-rs extractor health
 
-# Runs every row of health/urls.tsv through the release binary and checks what FrostWire
-# would show and whether it downloads (tools/health_check.py). Daily, on demand, and from
-# the Actions tab (optionally for a few extractors). Failures open or update ONE issue,
-# labelled extractor-health, and the issue is closed again when everything passes.
+# Daily and manual checks retry failed rows on a fresh runner with the same binary.
+# Only repeat failures open or update the extractor-health issue. A completed check
+# with no confirmed failures closes it. Filtered runs never touch the issue.
 #
 # In health/urls.tsv, blocked-ci excuses only recognizable refusals. Reserve walled-ci for
 # pages where a CI block looks like extraction failure. Both must work locally.
@@ -21,7 +20,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 env:
   CARGO_TERM_COLOR: never
@@ -31,6 +29,8 @@ jobs:
     name: extractor health
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    outputs:
+      failed: ${{ steps.check.outputs.failed }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -42,13 +42,17 @@ jobs:
       - name: Health check
         id: check
         env:
-          ONLY: ${{ github.event.inputs.only }}
-        run: |
-          set +e
-          args=(--ci --json health-report.json --md health-report.md --fail-md health-issue.md)
+          ONLY: ${{ inputs.only }}
+        run: &check |
+          args=(--ci --urls "${URLS:-health/urls.tsv}" --json health-report.json --md health-report.md --fail-md health-issue.md --failed-keys failed.txt)
           [ -n "$ONLY" ] && args+=(--only "$ONLY")
-          python3 tools/health_check.py "${args[@]}"
-          echo "status=$?" >> "$GITHUB_OUTPUT"
+          # Exit 1 also covers crashes. Only accept it with a completed failure list.
+          python3 tools/health_check.py "${args[@]}" || {
+            test "$?" = 1
+            test -s failed.txt
+          }
+          failed=$(cat failed.txt)
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
           cat health-report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
@@ -58,27 +62,79 @@ jobs:
             health-report.json
             health-report.md
           if-no-files-found: ignore
-      - name: Open or update the issue (failures), or close it (all clear)
-        if: github.event.inputs.only == ''
-        working-directory: .
+      - name: Select only failed samples, even when several share a key
+        if: steps.check.outputs.failed != ''
+        run: |
+          jq -er '.[] | select(.verdict == "FAIL") | [.extractor_key, .url, .kind, .expect] | @tsv' health-report.json > retry.tsv
+      - uses: actions/upload-artifact@v7
+        if: steps.check.outputs.failed != ''
+        with:
+          name: health-retry
+          path: |
+            target/release/telluride
+            retry.tsv
+
+  retry:
+    needs: health
+    if: needs.health.outputs.failed != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      failed: ${{ steps.check.outputs.failed }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: health-retry
+      - run: chmod +x target/release/telluride
+      - name: Confirm failures
+        id: check
         env:
+          URLS: retry.tsv
+          ONLY: ${{ needs.health.outputs.failed }}
+        run: *check
+      - uses: actions/upload-artifact@v7
+        if: steps.check.outputs.failed != ''
+        with:
+          name: health-issue
+          path: health-issue.md
+          if-no-files-found: error
+      - name: Fail a filtered run with confirmed failures
+        if: inputs.only != '' && steps.check.outputs.failed != ''
+        run: exit 1
+
+  issue:
+    needs: [health, retry]
+    if: >-
+      !cancelled() && inputs.only == '' && needs.health.result == 'success' &&
+      ((needs.health.outputs.failed == '' && needs.retry.result == 'skipped') ||
+       needs.retry.result == 'success')
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        if: needs.retry.outputs.failed != ''
+        with:
+          name: health-issue
+      - name: Open or update the issue (failures), or close it (all clear)
+        env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          STATUS: ${{ steps.check.outputs.status }}
+          FAILED: ${{ needs.retry.outputs.failed }}
         run: |
           set -e
           date=$(date -u +%Y-%m-%d)
           gh label create extractor-health --color B60205 \
             --description "Daily extractor health check" 2>/dev/null || true
           number=$(gh issue list --label extractor-health --state open --json number --jq '.[0].number // empty')
-          if [ "$STATUS" != "0" ]; then
+          if [ -n "$FAILED" ]; then
             if [ -n "$number" ]; then
               gh issue edit "$number" --title "Extractor health: $date" --body-file health-issue.md
             else
               gh issue create --label extractor-health --title "Extractor health: $date" --body-file health-issue.md
             fi
+            exit 1
           elif [ -n "$number" ]; then
-            gh issue close "$number" --comment "All rows pass as of $date."
+            gh issue close "$number" --comment "No confirmed failures as of $date."
           fi
-      - name: Fail the run when a row failed
-        if: steps.check.outputs.status != '0'
-        run: exit 1

@@ -611,6 +611,7 @@ def main(argv=None):
     ap.add_argument("--json")
     ap.add_argument("--md")
     ap.add_argument("--fail-md", help="write only the failing rows, as a GitHub issue body")
+    ap.add_argument("--failed-keys", help="write distinct failing extractor keys as a comma separated list")
     ap.add_argument("--only", help="comma separated extractor keys")
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--timeout", type=int, default=90)
@@ -646,7 +647,11 @@ def main(argv=None):
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(reports, f, indent=2)
-    return 1 if any(r["verdict"] == "FAIL" for r in reports) else 0
+    failed = sorted({r["extractor_key"] for r in reports if r["verdict"] == "FAIL"})
+    if args.failed_keys:
+        with open(args.failed_keys, "w", encoding="utf-8") as f:
+            f.write(",".join(failed))
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

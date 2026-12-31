@@ -248,3 +248,126 @@ fn test_http_only_source_is_kept() {
     assert_eq!(info.formats.len(), 1);
     assert_eq!(info.formats[0].url, "http://cdn.example.com/only.mp4");
 }
+
+#[test]
+fn test_binary_download_uses_disposition_without_reading_the_file() {
+    let server = Server::start(Box::new(|_| Reply {
+        headers: vec![
+            ("Content-Type".into(), "application/octet-stream".into()),
+            (
+                "Content-Disposition".into(),
+                "attachment; filename=\"clip.mp4\"".into(),
+            ),
+        ],
+        declared_len: Some(200 * 1024 * 1024),
+        ..Reply::ok(b"data".to_vec())
+    }));
+    let url = server.url("/download?id=5");
+    let info = video(&UreqFetcher::new(false), &url).unwrap();
+    assert_eq!(info.formats.len(), 1);
+    assert_eq!(info.formats[0].ext, "mp4");
+    assert_eq!(info.formats[0].url, url);
+    assert_eq!(info.title, "download");
+}
+
+#[test]
+fn test_binary_redirect_page_and_large_archive() {
+    let server = Server::start(Box::new(|req| {
+        let mut reply = match req.path.as_str() {
+            "/start" => {
+                return Reply {
+                    headers: vec![("Location".into(), "/x.mp4".into())],
+                    ..Reply::status(302)
+                }
+            }
+            "/x.mp4" => Reply::ok(b"data".to_vec()),
+            "/page" => Reply::ok(
+                format!(
+                    "<html>{}<video src='/clip.mp4'></video></html>",
+                    " ".repeat(1500)
+                )
+                .into_bytes(),
+            ),
+            "/archive" => Reply {
+                declared_len: Some(200 * 1024 * 1024),
+                ..Reply::ok(b"PK".repeat(1024))
+            },
+            _ => Reply::ok(vec![0; 2048]),
+        };
+        reply.headers.push((
+            "Content-Type".into(),
+            "Binary/Octet-Stream; charset=binary".into(),
+        ));
+        if req.path != "/archive" {
+            reply.headers.push((
+                "Content-Disposition".into(),
+                "attachment; filename=ignored.wav".into(),
+            ));
+        }
+        reply
+    }));
+    let f = UreqFetcher::new(false);
+    let info = video(&f, &server.url("/start")).unwrap();
+    assert_eq!(info.formats[0].url, server.url("/x.mp4"));
+    assert_eq!(info.formats[0].ext, "mp4");
+    assert_eq!(
+        video(&f, &server.url("/page")).unwrap().formats[0].url,
+        server.url("/clip.mp4")
+    );
+    assert!(matches!(
+        video(&f, &server.url("/archive")),
+        Err(Error::Unsupported(_))
+    ));
+    let req = Request::get(server.url("/bytes"));
+    assert_eq!(f.fetch_page(&req).unwrap().body.len(), 1024);
+    assert_eq!(f.fetch(&req).unwrap().body.len(), 2048);
+}
+
+#[test]
+fn test_binary_signatures_and_filenames() {
+    let url = "https://example.com/download?id=5";
+    for (body, disposition, expected) in [
+        (&b"\0\0\0\x18ftypisom"[..], "", "mp4"),
+        (b"\x1a\x45\xdf\xa3", "", "mkv"),
+        (b"#EXTM3U\n", "", "m3u8"),
+        (b"<?xml version='1.0'?><MPD>", "", "mpd"),
+        (
+            b"#EXTM3U",
+            r#"attachment; FILENAME="../dir/a;b.MP4""#,
+            "mp4",
+        ),
+        (b"data", r#"inline; filename="C:\dir\clip.ogg""#, "ogg"),
+        (
+            b"data",
+            "attachment; filename=a.wav; filename*=UTF-8''..%2Fclip%2Emp3",
+            "mp3",
+        ),
+    ] {
+        let f = MockFetcher::new()
+            .route(url, 200, "application/octet-stream", body.to_vec())
+            .with_header(url, "Content-Disposition", disposition);
+        let info = video(&f, url).unwrap();
+        assert_eq!(info.formats[0].ext, expected);
+        assert_eq!(info.id, "download");
+        assert_eq!(info.title, "download");
+        assert_eq!(info.formats[0].url, url);
+    }
+    for value in [
+        "filename",
+        "filename=",
+        "filename=\"a.mp4",
+        "filename*=bad.mp4",
+        "filename=a.mp4.exe",
+        "filename=a.zip",
+        r#"filename="a\"; filename=clip.mp4; b.zip""#,
+        "filename=clip.mp4; filename*=UTF-8''archive.zip",
+    ] {
+        let f = MockFetcher::new()
+            .route(url, 200, "binary/octet-stream", b"PK".to_vec())
+            .with_header(url, "Content-Disposition", &format!("attachment; {value}"));
+        assert!(
+            matches!(video(&f, url), Err(Error::Unsupported(_))),
+            "{value}"
+        );
+    }
+}

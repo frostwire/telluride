@@ -260,6 +260,7 @@ pub trait Fetcher: Sync {
 
     /// Fetches a possible web page. For a 2xx audio or video response the headers
     /// and final URL suffice, so implementations may return an empty body.
+    /// A successful binary body may be cut to the first 1 KiB unless it looks like HTML.
     /// Defaults to [`Self::fetch`]. Use that directly when a manifest body is required.
     ///
     /// # Errors
@@ -468,22 +469,22 @@ impl UreqFetcher {
         let status = resp.status().as_u16();
         let final_url = resp.get_uri().to_string();
         let headers = header_map(&resp);
-        let skip_media = page
-            && (200..300).contains(&status)
-            && headers
-                .get("content-type")
-                .and_then(|ct| media_kind(ct))
-                .is_some();
+        let page_type = headers
+            .get("content-type")
+            .filter(|_| page && (200..300).contains(&status))
+            .map_or("", String::as_str);
         // A HEAD answer has no body, whatever `Content-Encoding` it advertises:
         // reading it would try to decompress nothing and fail.
-        let body = if req.method == Method::Head || skip_media {
+        let body = if req.method == Method::Head || media_kind(page_type).is_some() {
             Vec::new()
         } else {
-            resp.body_mut()
-                .with_config()
-                .limit(64 * 1024 * 1024)
-                .read_to_vec()
-                .map_err(|e| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300)))?
+            let config = resp.body_mut().with_config().limit(64 * 1024 * 1024);
+            if is_binary_type(page_type) {
+                binary_page(config.reader()).map_err(ureq::Error::from)
+            } else {
+                config.read_to_vec()
+            }
+            .map_err(|e| Error::Network(crate::util::truncate_for_log(&e.to_string(), 300)))?
         };
         Ok(Response {
             status,
@@ -517,6 +518,28 @@ impl UreqFetcher {
 pub(crate) enum MediaKind {
     Audio,
     Video,
+}
+
+pub(crate) fn is_binary_type(content_type: &str) -> bool {
+    let mime = content_type.split(';').next().unwrap_or_default().trim();
+    mime.eq_ignore_ascii_case("application/octet-stream")
+        || mime.eq_ignore_ascii_case("binary/octet-stream")
+}
+
+fn binary_page(mut reader: impl std::io::Read) -> std::io::Result<Vec<u8>> {
+    use std::io::{ErrorKind, Read};
+    let mut body = Vec::new();
+    let result = reader.by_ref().take(1024).read_to_end(&mut body);
+    if crate::probe::classify(None, &body) == crate::probe::Served::Page {
+        result?;
+        reader.read_to_end(&mut body)?;
+    } else if let Err(e) = result {
+        // A short prefix is enough even if the server closed before Content-Length.
+        if body.is_empty() || e.kind() != ErrorKind::UnexpectedEof {
+            return Err(e);
+        }
+    }
+    Ok(body)
 }
 
 pub(crate) fn media_kind(content_type: &str) -> Option<MediaKind> {

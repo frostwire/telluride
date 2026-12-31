@@ -13,6 +13,7 @@
 //!    (`format_id` `direct`). The title is the file stem.
 //! 2. **Content type.** Otherwise the page is fetched; if the server answers with a media MIME
 //!    type (see [`ext_from_mime`]), the final URL after redirects is the one format.
+//!    For binary downloads, check the final URL, filename header and file signature in order.
 //! 3. **Page scraping** ([`scrape_page`]): a KVS player (`crate::kvs`) first, then `og:video`
 //!    and player-card meta tags, `<video>`/`<source>` elements and JSON-LD
 //!    `contentUrl`. Relative links are resolved against the page. Title, thumbnail,
@@ -54,8 +55,9 @@
 use super::{Context, Extractor};
 use crate::error::{Error, Result};
 use crate::html;
-use crate::http::{get_page_ok, media_kind, MediaKind, Request};
+use crate::http::{get_page_ok, is_binary_type, media_kind, MediaKind, Request};
 use crate::model::{Extracted, Format, Info, NO_CODEC};
+use crate::probe::{classify, Served};
 use crate::url::Url;
 use crate::util::{clean_text, unified_date};
 
@@ -89,10 +91,70 @@ const VIDEO_EXTS: &[&str] = &[
 /// assert_eq!(path_extension(&none), None);
 /// ```
 pub fn path_extension(url: &Url) -> Option<String> {
-    let seg = url.path.rsplit('/').next()?;
+    file_extension(&url.path)
+}
+
+fn file_extension(seg: &str) -> Option<String> {
     let (_, ext) = seg.rsplit_once('.')?;
     (!ext.is_empty() && ext.len() <= 5 && ext.chars().all(|c| c.is_ascii_alphanumeric()))
         .then(|| ext.to_ascii_lowercase())
+}
+
+/// Returns only a known media extension from a Content-Disposition filename.
+/// The server's choice of name never supplies a path, title or id.
+///
+/// ```
+/// use telluride::extractor::generic::disposition_extension;
+/// let ext = disposition_extension("attachment; filename=\"clip.MP4\"");
+/// assert_eq!(ext.as_deref(), Some("mp4"));
+/// assert_eq!(disposition_extension("attachment; filename=setup.zip"), None);
+/// ```
+pub fn disposition_extension(header: &str) -> Option<String> {
+    let mut quoted = false;
+    let mut escaped = false;
+    let fields = header.split(|c| {
+        if escaped {
+            escaped = false;
+        } else if quoted && c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            quoted = !quoted;
+        }
+        c == ';' && !quoted
+    });
+    let media_ext = |name: &str| file_extension(name).filter(|e| is_media_ext(e));
+    let mut fallback = None;
+    for field in fields.skip(1) {
+        let Some((key, value)) = field.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        if key.trim().eq_ignore_ascii_case("filename*") {
+            let Some(encoded) = value.splitn(3, '\'').nth(2) else {
+                continue;
+            };
+            return media_ext(&crate::url::percent_decode(encoded));
+        } else if key.trim().eq_ignore_ascii_case("filename") {
+            fallback = value
+                .strip_prefix('"')
+                .map_or(Some(value), |v| v.strip_suffix('"'));
+        }
+    }
+    fallback.and_then(media_ext)
+}
+
+fn sniff_extension(served: Served, body: &[u8]) -> Option<String> {
+    use crate::container::{sniff, Family};
+    let ext = match served {
+        Served::Playlist => "m3u8",
+        Served::Dash => "mpd",
+        Served::Media => match sniff(body)? {
+            Family::Mp4 => "mp4",
+            Family::Matroska => "mkv",
+        },
+        Served::Page => return None,
+    };
+    Some(ext.into())
 }
 
 /// Maps a media MIME type to a container extension (`m3u8`/`mpd` for streaming manifests).
@@ -220,6 +282,20 @@ impl Extractor for Generic {
                 info.formats[0].vcodec = NO_CODEC.into();
             }
             return Ok(Extracted::Video(Box::new(info)));
+        }
+        if is_binary_type(content_type) {
+            let served = classify(None, &resp.body);
+            if served != Served::Page {
+                let ext = path_extension(&final_url)
+                    .filter(|e| is_media_ext(e))
+                    .or_else(|| {
+                        resp.header("content-disposition")
+                            .and_then(disposition_extension)
+                    })
+                    .or_else(|| sniff_extension(served, &resp.body))
+                    .ok_or_else(|| Error::Unsupported(url.to_string()))?;
+                return Ok(Extracted::Video(Box::new(direct(&final_url, &ext, None))));
+            }
         }
         let page = resp.text();
         scrape_page(&final_url, &page)

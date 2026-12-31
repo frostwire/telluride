@@ -1,4 +1,5 @@
 unreleased
+ - fix:direct video and audio links labelled as plain binary data now work when Telluride recognizes the file name or the first few bytes
  - fix:two links with the same file name now save separate files in one folder. Generic downloads saved by build 56 or earlier will download once more under the new name.
 
 build 56 - dec/30/2026

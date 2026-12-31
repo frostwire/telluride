@@ -140,7 +140,11 @@ check into a readable `Error::Extractor`.
 - *One place for network policy.* `UreqFetcher` gives DNS and connect 15 s each. Buffered
   responses have a 60 s total limit and a 64 MiB cap. Only the generic extractor uses
   `fetch_page`. For 2xx `video/*` and `audio/*` responses it keeps the status, headers and
-  final URL and skips the body. Manifest readers use `fetch` so even playlists served as
+  final URL and skips the body. For successful `application/octet-stream` and
+  `binary/octet-stream` responses it keeps at most 1 KiB unless the prefix identifies HTML,
+  which it reads in full. The generic extractor checks the final URL, the
+  `Content-Disposition` filename and then the bytes for a known media extension.
+  Only the URL supplies the direct link's title and id. Manifest readers use `fetch` so even playlists served as
   `audio/mpegurl` are read in full. A stream has 60 s for
   the response headers, then no total limit: only 30 s for each network read. An explicit request timeout sets a total deadline for
   either operation. The same agent handles gzip, TLS and redirects.

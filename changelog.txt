@@ -1,3 +1,6 @@
+unreleased
+ - fix:two links with the same file name now save separate files in one folder. Generic downloads saved by build 56 or earlier will download once more under the new name.
+
 build 56 - dec/30/2026
  - fix:a web page's video playlist can no longer put files outside the download folder, or save one as something other than media, such as a program
  - fix:large or slow downloads no longer restart or fail every minute while data is still arriving

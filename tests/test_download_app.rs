@@ -13,6 +13,44 @@ fn go(argv: &[&str], fetcher: &MockFetcher) -> (i32, String) {
     (code, String::from_utf8(out).unwrap())
 }
 
+fn destination(text: &str) -> &str {
+    text.lines()
+        .find_map(|l| l.strip_prefix("[download] Destination: "))
+        .unwrap_or_else(|| panic!("missing Destination line in {text}"))
+}
+
+fn check_distinct_downloads(first: &str, second: &str) {
+    let fetcher = MockFetcher::new()
+        .route(first, 200, "video/mp4", b"first".to_vec())
+        .route(second, 200, "video/mp4", b"second".to_vec());
+    let download = |url| {
+        let (code, text) = go(&[url], &fetcher);
+        assert_eq!(code, 0, "{text}");
+        destination(&text).to_owned()
+    };
+    let a = download(first);
+    let b = download(second);
+    assert_ne!(a, b);
+    assert_eq!(std::fs::read(&a).unwrap(), b"first");
+    assert_eq!(std::fs::read(&b).unwrap(), b"second");
+
+    let offline = MockFetcher::offline();
+    let (code, text) = go(&[first], &offline);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains(&format!("{a} has already been downloaded")),
+        "{text}"
+    );
+    assert!(offline.requested().is_empty());
+
+    std::fs::remove_file(&a).unwrap();
+    std::fs::remove_file(&b).unwrap();
+    let part = format!("{a}.part");
+    std::fs::write(&part, b"fir").unwrap();
+    assert_eq!(download(second), b);
+    assert_eq!(std::fs::read(part).unwrap(), b"fir");
+}
+
 #[test]
 fn test_download_modes_through_app_run_in_the_cwd() {
     let dir = std::env::temp_dir().join(format!("telluride-app-{}", std::process::id()));
@@ -41,10 +79,7 @@ fn test_download_modes_through_app_run_in_the_cwd() {
         );
     let (code, text) = go(&["https://site.example.com/w"], &fetcher);
     assert_eq!(code, 0, "{text}");
-    let dest = text
-        .lines()
-        .find_map(|l| l.strip_prefix("[download] Destination: "))
-        .expect("Destination line");
+    let dest = destination(&text);
     assert!(dest.starts_with("Sunset_Waves-["), "{dest}");
     assert!(dest.ends_with("].mp4"), "{dest}");
     assert_eq!(std::fs::read(dest).unwrap(), media);
@@ -95,4 +130,14 @@ fn test_download_modes_through_app_run_in_the_cwd() {
         .collect();
     assert_eq!(mp3s.len(), 1, "{mp3s:?}");
     assert_eq!(std::fs::read(&mp3s[0]).unwrap(), mp3);
+
+    let first = "https://a.example/1/video.mp4";
+    check_distinct_downloads(first, "https://b.example/2/video.mp4");
+    let long = format!("https://a.example/{}.mp4", "x".repeat(250));
+    check_distinct_downloads(&format!("{long}?id=1"), &format!("{long}?id=2"));
+
+    let (code, text) = go(&["-m", first], &MockFetcher::offline());
+    assert_eq!(code, 0, "{text}");
+    let info: serde_json::Value = serde_json::from_str(&text[text.find('{').unwrap()..]).unwrap();
+    assert_eq!(info["id"], "video");
 }

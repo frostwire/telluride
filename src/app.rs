@@ -177,9 +177,15 @@ fn run_args<W: Write>(args: &Args, fetcher: &dyn Fetcher, out: &mut W) -> Result
         let playlist = extract_playlist(&ctx, page_url)?;
         return emit_json(out, &playlist);
     }
-    let info = with_format_headers(extract_video(&ctx, page_url)?);
+    let mut info = with_format_headers(extract_video(&ctx, page_url)?);
     if args.meta_only {
         return emit_json(out, &info);
+    }
+    if info.extractor == "generic" {
+        // Redirects can change. Use the original link and leave room for its ID
+        // when the filename is trimmed, so each link resumes its own partial file.
+        info.id = crate::scrape::sha1_hex(page_url.as_bytes())[..8].to_owned();
+        info.title = info.title.chars().take(120).collect();
     }
     crate::download::download(&ctx, &info, args.audio_only, out)
 }

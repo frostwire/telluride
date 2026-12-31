@@ -31,6 +31,9 @@
 //!
 //! Output file names come from [`filename`]; every line printed while this
 //! runs is built by [`progress`] (see its format contract).
+//! The CLI uses a short hash of the original link as the ID for generic downloads.
+//! Direct callers of [`download`] and [`download_with`] keep the names derived
+//! from the title and ID they supply.
 //!
 //! # Modules
 //!

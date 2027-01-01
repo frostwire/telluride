@@ -27,7 +27,7 @@ docs/PORTED.tsv      ledger: our module <-> yt-dlp file and the yt-dlp commit it
 5. New dependency => justify it in `docs/DEPENDENCIES.md` with the size delta (`cargo bloat`).
 6. Parsers of untrusted bytes get a fuzz target and every crash a replayed regression test.
 7. Output contract (`tests/test_output_contract.rs`) is FrostWire's API. Do not change it.
-8. Gates before every commit: `make clippy` must be clean before any commit, and `make gates` (fmt, clippy -D warnings, tests, coverage floor) before it is called done.
+8. Gates before every commit: `make clippy` must be clean before any commit, and `make gates` (fmt, clippy -D warnings, docs, tests, coverage floor) before it is called done.
 9. Commit granularly: `[telluride-rs] <area>: <what>`; body explains why; end with the
    Co-Authored-By and Claude-Session trailers the session was given.
 10. Record each ported extractor in `docs/PORTED.tsv` (module, yt-dlp file, the yt-dlp commit hash

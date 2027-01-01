@@ -323,8 +323,9 @@ its input stored under `tests/fixtures/fuzz/<target>/`, and the input is added t
 1. `cargo fmt --check`
 2. `cargo clippy --all-targets -- -D warnings` (the library, tests, examples, benches) and the
    same for `jni/`
-3. `cargo test` (unit-less: integration tests, doc-tests, examples compile)
-4. `cargo llvm-cov` with a line-coverage floor that is only ever raised
+3. `make doc` builds the API documentation with warnings treated as errors
+4. `cargo test` (unit-less: integration tests, doc-tests, examples compile)
+5. `cargo llvm-cov` with a line-coverage floor that is only ever raised
 
 `make msrv` type-checks the crate and `jni/` with the oldest Rust that `Cargo.toml` promises
 (`rust-version`), in its own CI job, so a dependency update can't raise it unnoticed.

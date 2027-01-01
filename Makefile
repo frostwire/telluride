@@ -84,7 +84,7 @@ msrv: ## Type-check the crate and the Android library with the oldest Rust that 
 	$(CARGO) +$(MSRV) check --all-targets --locked
 	$(CARGO) +$(MSRV) check --manifest-path jni/Cargo.toml --all-targets --locked
 
-gates: fmt-check lint test coverage ## Everything a commit must pass (what CI runs): fmt, clippy, tests, coverage floor
+gates: fmt-check lint doc test coverage ## Everything a commit must pass (what CI runs): fmt, clippy, docs, tests, coverage floor
 
 live: ## Live-network smoke tests (they hit real sites; never part of CI)
 	$(CARGO) test $(CARGO_FLAGS) -- --ignored
@@ -106,7 +106,7 @@ outdated: ## Dependencies with a newer (possibly incompatible) version
 jni: ## JNI library for this machine (libtelluride_jni.dylib/.so/.dll in jni/target/release); TARGET=<rust target> for another
 	tools/build_jni.sh $(TARGET)
 
-jni-android: ## libtelluride.so for the four Android ABIs (needs cargo-ndk and the NDK)
+jni-android: ## libtelluride_jni.so for arm64-v8a and x86_64 (needs cargo-ndk and the NDK)
 	tools/build_jni.sh android
 
 jni-test: ## Load the JNI library in a real JVM and run the smoke test

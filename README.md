@@ -119,7 +119,7 @@ make build-nojs    # without the JavaScript engine: smaller, without the challen
 make install       # into ~/.cargo/bin
 make test          # all tests
 make clippy        # strict lint: nothing is committed unless this is clean
-make gates         # fmt, clippy, tests, coverage floor: what CI runs
+make gates         # fmt, clippy, docs, tests, coverage floor: what CI runs
 ```
 
 Release binaries for linux (x86_64, arm64), macOS (x86_64, arm64) and windows (x86_64) are built by `.github/workflows/rs-release.yml` when a `telluride-build-N` tag is pushed. The program is always named `telluride` (`telluride.exe` on Windows); each release download is an archive that holds only that file: `telluride_linux.<arch>.tar.gz`, `telluride_macos.<arch>.zip` and `telluride_windows.x86_64.zip`. macOS and Windows binaries from CI are unsigned; FrostWire signs and notarizes them before release.
@@ -189,7 +189,7 @@ All tests live in `tests/`, separate from `src/`.
 
 ```bash
 make clippy                      # strict lint (-D warnings); must be clean before every commit
-make gates                       # fmt, clippy, tests, coverage floor
+make gates                       # fmt, clippy, docs, tests, coverage floor
 make tools-test                  # the Python tooling's tests
 make live                        # live network smoke tests
 make fuzz-list                   # the fuzz targets; make fuzz TARGET=<name> runs one

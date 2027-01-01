@@ -187,7 +187,7 @@
 //!
 //! ```toml
 //! # Everything except the JavaScript engine (smaller, no C compiler needed for QuickJS):
-//! telluride-rs = { version = "49", default-features = false }
+//! telluride-rs = { version = "56", default-features = false }
 //! ```
 //!
 //! # The FrostWire contract

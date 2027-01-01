@@ -94,7 +94,7 @@ From the repository root:
 
 ```
 make clippy      # fmt + clippy --all-targets -D warnings + the jni crate; NEVER commit unless this is clean
-make gates       # fmt --check, clippy, cargo test, llvm-cov floor (COVERAGE_FLOOR in the Makefile: raise it as coverage rises, never lower it)
+make gates       # fmt --check, clippy, make doc, cargo test, llvm-cov floor (COVERAGE_FLOOR in the Makefile: raise it as coverage rises, never lower it)
 ```
 
 Fuzz targets are built (`make fuzz-build`) in CI on every push and run for a fixed time on a schedule (`.github/workflows/fuzz.yml`).

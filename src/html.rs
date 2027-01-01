@@ -163,6 +163,8 @@ pub struct MediaSource {
     pub url: String,
     /// The `type` attribute, if present.
     pub mime: Option<String>,
+    /// True for an `<audio>` tag, even when it omits its media type.
+    pub is_audio: bool,
 }
 
 /// `src` of every `<video>`, `<audio>` and `<source>` tag, in document order
@@ -181,9 +183,9 @@ pub struct MediaSource {
 /// ```
 pub fn media_sources(html: &str) -> Vec<MediaSource> {
     ["video", "audio", "source"]
-        .iter()
-        .flat_map(|kind| tags(html, kind))
-        .filter_map(|tag| {
+        .into_iter()
+        .flat_map(|kind| tags(html, kind).into_iter().map(move |tag| (kind, tag)))
+        .filter_map(|(kind, tag)| {
             let attrs = attributes(tag);
             let src = attrs
                 .iter()
@@ -193,8 +195,13 @@ pub fn media_sources(html: &str) -> Vec<MediaSource> {
                 .iter()
                 .find(|(k, _)| k == "type")
                 .map(|(_, v)| v.clone());
-            (!src.is_empty() && !src.starts_with("blob:") && !src.starts_with("data:"))
-                .then_some(MediaSource { url: src, mime })
+            (!src.is_empty() && !src.starts_with("blob:") && !src.starts_with("data:")).then_some(
+                MediaSource {
+                    url: src,
+                    mime,
+                    is_audio: kind == "audio",
+                },
+            )
         })
         .collect()
 }

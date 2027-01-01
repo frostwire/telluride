@@ -67,6 +67,8 @@ fn test_media_sources_skips_blob_urls() {
         urls,
         ["/audio/song.mp3", "media/clip.webm", "media/clip.mp4"]
     );
+    assert!(s[0].is_audio);
+    assert!(!s[1].is_audio);
     assert_eq!(s[1].mime.as_deref(), Some("video/webm"));
 }
 

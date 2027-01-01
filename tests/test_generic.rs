@@ -59,6 +59,85 @@ fn test_og_video_page() {
     assert_eq!(info.formats[0].protocol.as_deref(), Some("https"));
 }
 
+#[test]
+fn test_video_tag_without_extension() {
+    let page = "https://example.com/watch";
+    let f = MockFetcher::new().page(page, r#"<video src="/stream/42"></video>"#);
+    let info = video(&f, page).unwrap();
+    assert_eq!(info.formats.len(), 1);
+    assert_eq!(info.formats[0].url, "https://example.com/stream/42");
+    assert_eq!(info.formats[0].ext, "mp4");
+    assert_eq!(f.requested(), [page]);
+}
+
+#[test]
+fn test_media_tag_fallback_formats() {
+    let page = "https://example.com/watch";
+    for (tag, ext, vcodec) in [
+        (r#"<video src="/play.php?id=3"></video>"#, "mp4", "unknown"),
+        (
+            r#"<source src="/v/1" type="video/x-flv">"#,
+            "flv",
+            "unknown",
+        ),
+        (r#"<audio src="/a/1"></audio>"#, "m4a", "none"),
+        (r#"<source src="/a/2" type="audio/AMR">"#, "amr", "none"),
+    ] {
+        let f = MockFetcher::new().page(page, tag);
+        let info = video(&f, page).unwrap();
+        assert_eq!(info.formats.len(), 1);
+        assert_eq!(info.formats[0].ext, ext, "{tag}");
+        assert_eq!(info.formats[0].vcodec, vcodec, "{tag}");
+    }
+}
+
+#[test]
+fn test_media_tag_fallback_skips_non_http_schemes_and_images() {
+    let page = "https://example.com/watch";
+    let f = MockFetcher::new().page(
+        page,
+        r#"<video src="DATA:video/mp4;base64,AAAA"></video>
+        <video src=" data:video/mp4;base64,BBBB"></video>
+        <audio src=" Blob:https://example.com/id"></audio>
+        <source src="/poster.jpg" type="image/jpeg">
+        <source src=" HTTPS://example.com/stream">
+        <source src="play?id=a:b">"#,
+    );
+    let info = video(&f, page).unwrap();
+    let urls: Vec<_> = info.formats.iter().map(|f| f.url.as_str()).collect();
+    assert_eq!(
+        urls,
+        [
+            "https://example.com/stream",
+            "https://example.com/play?id=a:b"
+        ]
+    );
+}
+
+#[test]
+fn test_media_tag_fallback_skips_page_and_metadata() {
+    let page = "https://example.com/watch";
+    let f = MockFetcher::new().page(
+        page,
+        r##"<video src="#"></video>
+        <meta property="og:video" content="/player">
+        <script type="application/ld+json">{"contentUrl":"/embed"}</script>"##,
+    );
+    assert!(matches!(video(&f, page), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn test_known_format_wins_over_media_tag_fallback() {
+    let page = "https://example.com/watch";
+    let f = MockFetcher::new().page(
+        page,
+        r#"<video src="/stream/42"></video><video src="clip.mp4"></video>"#,
+    );
+    let info = video(&f, page).unwrap();
+    assert_eq!(info.formats.len(), 1);
+    assert_eq!(info.formats[0].url, "https://example.com/clip.mp4");
+}
+
 /// Relative `<source>` URLs resolve against the page; audio tags are audio-only.
 #[test]
 fn test_video_tag_page_resolves_relative_sources() {

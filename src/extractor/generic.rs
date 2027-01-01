@@ -15,7 +15,7 @@
 //!    type (see [`ext_from_mime`]), the final URL after redirects is the one format.
 //!    For binary downloads, check the final URL, filename header and file signature in order.
 //! 3. **Page scraping** ([`scrape_page`]): a KVS player (`crate::kvs`) first, then `og:video`
-//!    and player-card meta tags, `<video>`/`<source>` elements and JSON-LD
+//!    and player-card meta tags, `<video>`/`<audio>`/`<source>` elements and JSON-LD
 //!    `contentUrl`. Relative links are resolved against the page. Title, thumbnail,
 //!    description and upload date come from Open Graph / JSON-LD metadata.
 //!
@@ -308,9 +308,10 @@ impl Extractor for Generic {
 /// when there are none.
 ///
 /// Sources are tried in this order and de-duplicated by URL: the KVS player, `og:video*` /
-/// player-card and `og:audio` meta tags, `<video>`/`<source>` elements, JSON-LD
-/// `contentUrl`. A candidate counts only if it resolves to an http(s) URL and has a media
-/// extension or declared MIME type. Other extractors reuse this for sites that follow the
+/// player-card and `og:audio` meta tags, `<video>`/`<audio>`/`<source>` elements, JSON-LD
+/// `contentUrl`. Only HTTP(S) links with a known extension or MIME type count at first.
+/// If none qualify, trust media tags and let the core probe their links.
+/// Other extractors reuse this for sites that follow the
 /// conventions (see [`example_site`](super::example_site)).
 ///
 /// # Examples
@@ -334,7 +335,7 @@ pub fn scrape_page(page_url: &Url, page: &str) -> Option<Info> {
     if let Some(info) = crate::kvs::scrape(page_url, page) {
         return Some(info);
     }
-    let mut candidates: Vec<(String, Option<String>)> = Vec::new();
+    let mut candidates = Vec::new();
     for key in [
         "og:video:secure_url",
         "og:video:url",
@@ -349,29 +350,70 @@ pub fn scrape_page(page_url: &Url, page: &str) -> Option<Info> {
     candidates.extend(
         html::media_sources(page)
             .into_iter()
-            .map(|s| (s.url, s.mime)),
+            .map(|s| (s.url, Some((s.mime, s.is_audio)))),
     );
     for ld in html::json_ld(page) {
         if let Some(u) = ld.get("contentUrl").and_then(|v| v.as_str()) {
             candidates.push((u.to_string(), None));
         }
     }
-    let mut formats: Vec<Format> = Vec::new();
-    for (raw, mime) in candidates {
-        let Ok(u) = page_url.join(&raw) else { continue };
+    let mut formats = Vec::new();
+    let mut fallback = Vec::new();
+    for (raw, tag) in candidates {
+        // A colon in the first segment denotes a scheme. Joining would turn
+        // opaque URLs such as DATA: into paths on the page's host.
+        let resolved = if tag.is_some()
+            && raw
+                .split_once(':')
+                .is_some_and(|(prefix, _)| !prefix.contains(['/', '?', '#']))
+        {
+            Url::parse(&raw)
+        } else {
+            page_url.join(&raw)
+        };
+        let Ok(u) = resolved else { continue };
         if !matches!(u.scheme.as_str(), "http" | "https") {
             continue;
         }
+        let mime = tag.as_ref().and_then(|(mime, _)| mime.as_deref());
         let ext = path_extension(&u)
             .filter(|e| is_media_ext(e))
-            .or_else(|| mime.as_deref().and_then(ext_from_mime).map(str::to_string));
-        let Some(ext) = ext else { continue };
-        let url_string = u.to_string();
-        if formats.iter().any(|f| f.url == url_string) {
-            continue;
+            .or_else(|| mime.and_then(ext_from_mime).map(str::to_string));
+        if let Some(ext) = ext {
+            add_format(&mut formats, &u, &ext, false);
+        } else if let Some((mime, is_audio)) = tag {
+            fallback.push((u, mime, is_audio));
         }
-        let id = format!("generic-{}", formats.len());
-        formats.push(format_for(id, &u, &ext));
+    }
+    if formats.is_empty() {
+        let mut page = page_url.clone();
+        page.fragment = None;
+        for (mut u, mime, is_audio) in fallback {
+            let fragment = u.fragment.take();
+            if u == page {
+                continue;
+            }
+            u.fragment = fragment;
+            let mime = mime.as_deref().unwrap_or_default();
+            if mime
+                .split_once('/')
+                .is_some_and(|(kind, _)| kind.trim().eq_ignore_ascii_case("image"))
+            {
+                continue;
+            }
+            let kind = media_kind(mime);
+            let ext = match &kind {
+                Some(kind) => unlisted_ext(mime, kind),
+                None if is_audio => "m4a".into(),
+                None => "mp4".into(),
+            };
+            add_format(
+                &mut formats,
+                &u,
+                &ext,
+                is_audio || matches!(kind, Some(MediaKind::Audio)),
+            );
+        }
     }
     drop_insecure_duplicates(&mut formats);
     let first = formats.first()?.clone();
@@ -388,6 +430,17 @@ pub fn scrape_page(page_url: &Url, page: &str) -> Option<Info> {
     info.upload_date = html::meta_content(page, &["uploadDate", "article:published_time"])
         .and_then(|d| unified_date(&d));
     Some(info)
+}
+
+fn add_format(formats: &mut Vec<Format>, url: &Url, ext: &str, audio_only: bool) {
+    let mut format = format_for(format!("generic-{}", formats.len()), url, ext);
+    if formats.iter().any(|f| f.url == format.url) {
+        return;
+    }
+    if audio_only {
+        format.vcodec = NO_CODEC.into();
+    }
+    formats.push(format);
 }
 
 /// Pages often list the same file twice, once as `og:video` (http) and once as

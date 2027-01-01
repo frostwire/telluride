@@ -332,6 +332,34 @@ fn master_bytes() -> Vec<u8> {
     fixture("kvs/redirected_hls_master.m3u8").into_bytes()
 }
 
+#[test]
+fn test_extensionless_video_sources_are_probed() {
+    let f = MockFetcher::new()
+        .page(
+            PAGE,
+            r#"<video><source src="/login"><source src="/stream"></video>"#,
+        )
+        .route(
+            "https://site.example.com/login",
+            206,
+            "text/html",
+            b"<html>login</html>".to_vec(),
+        )
+        .route(
+            "https://site.example.com/stream",
+            200,
+            MASTER,
+            master_bytes(),
+        );
+    let ctx = Context {
+        fetcher: &f,
+        max_entries: 50,
+    };
+    let info = extract_video(&ctx, PAGE).unwrap();
+    let heights: Vec<_> = info.formats.iter().map(|f| f.height).collect();
+    assert_eq!(heights, [Some(360), Some(480), Some(720)]);
+}
+
 /// KVS sites (perfectgirls) list `get_file/...mp4/` links that redirect to an HLS master
 /// playlist served with a 200. The link is replaced by the playlist's renditions.
 #[test]

@@ -249,3 +249,39 @@ fn test_vimeo_hls_cdn_masters_are_expanded_with_the_cdn_in_the_id() {
         i.formats.iter().map(|f| &f.format_id).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn test_vimeo_concurrent_manifests() {
+    let config = fixture("sites/vimeo/76979871.config.json");
+    let data: serde_json::Value = serde_json::from_str(&config).unwrap();
+    let files = &data["request"]["files"];
+    let mut mock = MockFetcher::new().page(CONFIG, &config);
+    for cdn in files["hls"]["cdns"].as_object().unwrap().values() {
+        mock = mock.page(
+            cdn["url"].as_str().unwrap(),
+            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=68000\nv.m3u8\n",
+        );
+    }
+    let dash = files["dash"]["cdns"]["fastly_skyfire"]["url"]
+        .as_str()
+        .unwrap();
+    let f = common::ManifestFetcher::new(
+        mock.page(dash, &fixture("sites/reddit/zv89llsvexdz_dash.mpd")),
+        4,
+    );
+    let i = video(&f, "https://vimeo.com/76979871").unwrap();
+    let ids: Vec<_> = i.formats.iter().map(|f| f.format_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "dash-fastly_skyfire-AUDIO-1",
+            "dash-akfire_interconnect_quic",
+            "hls-akfire_interconnect_quic-68",
+            "hls-fastly_skyfire-68",
+            "dash-fastly_skyfire-VIDEO-3",
+            "dash-fastly_skyfire-VIDEO-2",
+            "dash-fastly_skyfire-VIDEO-1"
+        ]
+    );
+    f.assert_overlap();
+}

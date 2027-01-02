@@ -147,23 +147,31 @@ pub fn decrypt(value: &str) -> Option<String> {
 /// Decrypts and lists the progressive, HLS and DASH streams.
 fn stream_formats(fetcher: &dyn Fetcher, stream_info: &Value) -> Vec<Format> {
     let mut out = Vec::new();
-    for key in ["url", "hlsUrl", "dashUrl"] {
-        let Some(url) = str_at(stream_info, &[key])
+    let stream_url = |key: &str| {
+        str_at(stream_info, &[key])
             .and_then(|v| decrypt(&v))
             .and_then(|u| url_or_none(&u))
-        else {
-            continue;
-        };
-        match key {
-            "hlsUrl" => out.extend(crate::scrape::hls_formats(fetcher, &url, "hls", false)),
-            "dashUrl" => out.extend(crate::scrape::dash_formats(fetcher, &url, "dash")),
-            _ => {
-                let mut f = format_from_url("http", &url);
-                f.vcodec = NO_CODEC.into();
-                f.ext = "m4a".into();
-                out.push(f);
-            }
+    };
+    if let Some(url) = stream_url("url") {
+        let mut f = format_from_url("http", &url);
+        f.vcodec = NO_CODEC.into();
+        f.ext = "m4a".into();
+        out.push(f);
+    }
+    let mut manifests = Vec::new();
+    for (key, id) in [("hlsUrl", "hls"), ("dashUrl", "dash")] {
+        if let Some(url) = stream_url(key) {
+            manifests.push((id, url));
         }
+    }
+    for formats in crate::util::par_map(&manifests, |(id, url)| {
+        if *id == "hls" {
+            crate::scrape::hls_formats(fetcher, url, id, false)
+        } else {
+            crate::scrape::dash_formats(fetcher, url, id)
+        }
+    }) {
+        out.extend(formats);
     }
     out
 }

@@ -1,4 +1,5 @@
 unreleased
+ - update:Telluride lists available formats faster on four more video, music and social media websites by fetching stream lists together
  - fix:website error messages now stay on one line and can no longer fake download notices or control the terminal
  - fix:Telluride now recognizes more video and audio links, including WMV, MPG, M2TS, WMA and M4B, and saves them with the correct file extension
  - fix:Telluride now finds videos listed only in the structured data of articles, recipes and product pages

@@ -115,8 +115,8 @@ fn test_rutube_numeric_embed_is_resolved_through_the_options_api() {
 }
 
 #[test]
-fn test_rutube_private_token_is_forwarded_and_plain_and_live_formats() {
-    let opts = r#"{"video_balancer":{"direct":"https://c.example/v.mp4","bad":5},"live_streams":{"hls":[{"url":"https://c.example/live.m3u8"},{}]}}"#;
+fn test_rutube_private_token_and_concurrent_manifests() {
+    let opts = r#"{"video_balancer":{"balancer":"https://c.example/master.m3u8","direct":"https://c.example/v.mp4","bad":5},"live_streams":{"hls":[{"url":"https://c.example/live.m3u8"},{}]}}"#;
     let f = MockFetcher::new()
         .page(
             &format!("https://rutube.ru/api/play/options/{ID}/?format=json&no_404=true&p=tok"),
@@ -126,6 +126,13 @@ fn test_rutube_private_token_is_forwarded_and_plain_and_live_formats() {
             &format!("https://rutube.ru/api/video/{ID}/?format=json&p=tok"),
             r#"{"id":"abc","title":"T"}"#,
         );
+    let f = common::ManifestFetcher::new(
+        f.page(
+            "https://c.example/master.m3u8",
+            &fixture("sites/rutube/master.m3u8"),
+        ),
+        2,
+    );
     let i = video(
         &f,
         &format!("https://rutube.ru/video/private/{ID}/?p=tok&format=xml"),
@@ -133,7 +140,8 @@ fn test_rutube_private_token_is_forwarded_and_plain_and_live_formats() {
     .unwrap();
     assert_eq!(i.id, "abc");
     let ids: Vec<&str> = i.formats.iter().map(|f| f.format_id.as_str()).collect();
-    assert!(ids.contains(&"direct") && ids.contains(&"hls"), "{ids:?}");
+    assert_eq!(ids, ["hls", "direct", "balancer-662-0", "balancer-662-1"]);
+    f.assert_overlap();
 }
 
 #[test]

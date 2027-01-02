@@ -396,3 +396,18 @@ fn test_reddit_live_v_redd_it() {
     assert_eq!(i.id, "zv89llsvexdz");
     assert!(i.formats.iter().any(|x| x.height.is_some()));
 }
+
+#[test]
+fn test_reddit_concurrent_manifests() {
+    let mock = MockFetcher::new()
+        .page(POST, &fixture("sites/reddit/post_video.json"))
+        .page(
+            HLS_MASTER,
+            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=68000\nv.m3u8\n",
+        );
+    let f = common::ManifestFetcher::new(mock, 2);
+    let i = video(&f, "https://www.reddit.com/r/videos/comments/6rrwyj/").unwrap();
+    let ids: Vec<_> = i.formats.iter().map(|f| f.format_id.as_str()).collect();
+    assert_eq!(ids, ["dash", "hls-68", "fallback"]);
+    f.assert_overlap();
+}

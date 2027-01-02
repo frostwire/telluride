@@ -192,3 +192,64 @@ impl Fetcher for MockFetcher {
         })
     }
 }
+
+/// Holds manifest responses until the expected requests overlap or the wait expires.
+pub struct ManifestFetcher {
+    mock: MockFetcher,
+    expected: usize,
+    counts: Mutex<ManifestCounts>,
+    ready: std::sync::Condvar,
+}
+
+#[derive(Default)]
+struct ManifestCounts {
+    total: usize,
+    active: usize,
+    peak: usize,
+}
+
+impl ManifestFetcher {
+    /// Wraps a fixture without delaying page or API requests.
+    pub fn new(mock: MockFetcher, expected: usize) -> Self {
+        Self {
+            mock,
+            expected,
+            counts: Mutex::default(),
+            ready: std::sync::Condvar::new(),
+        }
+    }
+
+    /// Checks both the request count and the maximum number waiting together.
+    pub fn assert_overlap(&self) {
+        let counts = self.counts.lock().unwrap();
+        assert_eq!(counts.total, self.expected, "manifest requests");
+        assert_eq!(counts.peak, self.expected, "concurrent manifest requests");
+    }
+}
+
+impl Fetcher for ManifestFetcher {
+    fn fetch(&self, req: &Request) -> Result<Response> {
+        let path = req.url.split('?').next().unwrap();
+        if path.ends_with(".m3u8") || path.ends_with(".mpd") {
+            let mut counts = self.counts.lock().unwrap();
+            counts.total += 1;
+            counts.active += 1;
+            counts.peak = counts.peak.max(counts.active);
+            if counts.total == self.expected {
+                self.ready.notify_all();
+            }
+            let (mut counts, _) = self
+                .ready
+                .wait_timeout_while(counts, std::time::Duration::from_secs(2), |c| {
+                    c.total < self.expected
+                })
+                .unwrap();
+            counts.active -= 1;
+        }
+        self.mock.fetch(req)
+    }
+
+    fn open(&self, req: &Request) -> Result<Stream> {
+        self.mock.open(req)
+    }
+}

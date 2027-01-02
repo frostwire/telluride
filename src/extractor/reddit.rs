@@ -204,9 +204,17 @@ fn manifest_formats(
         .and_then(|u| u.query_param("f"))
         .filter(|f| !f.is_empty())
         .map_or_else(|| "hd,subsAll".to_string(), |f| format!("{f},subsAll"));
-    let mut formats = hls_formats(ctx.fetcher, &with_query_f(&hls, &f), "hls", false);
-    formats.extend(dash_formats(ctx.fetcher, &dash, "dash"));
-    formats
+    let manifests = [("hls", with_query_f(&hls, &f)), ("dash", dash)];
+    crate::util::par_map(&manifests, |(id, url)| {
+        if *id == "hls" {
+            hls_formats(ctx.fetcher, url, id, false)
+        } else {
+            dash_formats(ctx.fetcher, url, id)
+        }
+    })
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The progressive `fallback` MP4 of a hosted video. It has no audio track (`acodec` `none`);

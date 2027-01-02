@@ -144,23 +144,26 @@ impl Extractor for Rutube {
             (options, id, video?)
         };
         let title = str_at(&video, &["title"]).ok_or_else(|| Error::extractor(KEY, "Unable to extract title"))?;
-        let mut formats = Vec::new();
+        let mut streams = Vec::new();
         for (format_id, u) in options.get("video_balancer").and_then(Value::as_object).into_iter().flatten() {
             let Some(u) = u.as_str().and_then(url_or_none) else { continue };
-            if crate::scrape::determine_ext(&u).as_deref() == Some("m3u8") {
-                formats.extend(hls_formats(ctx.fetcher, &u, format_id, false));
-            } else {
-                formats.push(format_from_url(format_id, &u));
-            }
+            let hls = crate::scrape::determine_ext(&u).as_deref() == Some("m3u8");
+            streams.push((format_id.as_str(), u, hls));
         }
         for s in options.pointer("/live_streams/hls").and_then(Value::as_array).into_iter().flatten() {
             if let Some(u) = str_at(s, &["url"]).and_then(|u| url_or_none(&u)) {
-                formats.extend(hls_formats(ctx.fetcher, &u, "hls", false));
+                streams.push(("hls", u, true));
             }
         }
         let vid = str_at(&video, &["id"]).unwrap_or_else(|| video_id.clone());
         let mut info = new_info("rutube", KEY, &vid, &title, &format!("https://rutube.ru/video/{vid}/"));
-        info.formats = formats;
+        info.formats = crate::util::par_map(&streams, |(id, url, hls)| {
+            if *hls {
+                hls_formats(ctx.fetcher, url, id, false)
+            } else {
+                vec![format_from_url(id, url)]
+            }
+        }).into_iter().flatten().collect();
         info.description = str_at(&video, &["description"]);
         info.thumbnail = str_at(&video, &["thumbnail_url"]);
         info.duration = u64_at(&video, &["duration"]);

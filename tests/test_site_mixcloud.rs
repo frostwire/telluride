@@ -204,7 +204,7 @@ fn test_mixcloud_live() {
 }
 
 #[test]
-fn test_mixcloud_manifests_are_expanded_when_reachable() {
+fn test_mixcloud_concurrent_manifests() {
     let hls = "https://aod.mixcloud.com/secure/hls/6/f/c/d/d610-b93d-40e5-9086-d731038019d9.m4a/index.m3u8";
     let f = MockFetcher::new()
         .page(
@@ -215,7 +215,11 @@ fn test_mixcloud_manifests_are_expanded_when_reachable() {
             hls,
             "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=68000,CODECS=\"mp4a.40.2\"\naudio.m3u8\n",
         );
+    let f = common::ManifestFetcher::new(f, 2);
     let i = video(&f, PAGE).unwrap();
+    let ids: Vec<_> = i.formats.iter().map(|f| f.format_id.as_str()).collect();
+    assert_eq!(ids, ["http", "hls-68", "dash"]);
+    f.assert_overlap();
     let h = i
         .formats
         .iter()

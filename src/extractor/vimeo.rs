@@ -112,7 +112,7 @@ pub fn video_id(url: &Url) -> Option<(String, Option<String>)> {
 }
 
 /// Builds the format list from the config's `files` object: progressive MP4s plus every HLS and
-/// DASH manifest of every CDN. Manifest fetch failures only drop that manifest's formats.
+/// DASH manifest of every CDN. A failed fetch keeps the manifest as a single format.
 fn config_formats(fetcher: &dyn Fetcher, files: &Value) -> Vec<crate::model::Format> {
     let mut out = Vec::new();
     for f in files.get("progressive").and_then(Value::as_array).into_iter().flatten() {
@@ -126,6 +126,7 @@ fn config_formats(fetcher: &dyn Fetcher, files: &Value) -> Vec<crate::model::For
         fmt.tbr = u64_at(f, &["bitrate"]).map(|b| b as f64);
         out.push(fmt);
     }
+    let mut manifests = Vec::new();
     for kind in ["hls", "dash"] {
         let Some(cdns) = json_get(files, &[kind, "cdns"]).and_then(Value::as_object) else {
             continue;
@@ -134,14 +135,19 @@ fn config_formats(fetcher: &dyn Fetcher, files: &Value) -> Vec<crate::model::For
             let Some(manifest) = str_at(data, &["url"]) else { continue };
             for (suffix, m) in separated_manifests(&manifest) {
                 let id = format!("{kind}-{cdn}{suffix}");
-                if kind == "hls" {
-                    out.extend(crate::scrape::hls_formats(fetcher, &m, &id, false));
-                } else {
-                    let m = resolve_dash(fetcher, &m).replace("/master.json", "/master.mpd");
-                    out.extend(crate::scrape::dash_formats(fetcher, &m, &id));
-                }
+                manifests.push((kind, m, id));
             }
         }
+    }
+    for formats in crate::util::par_map(&manifests, |(kind, m, id)| {
+        if *kind == "hls" {
+            crate::scrape::hls_formats(fetcher, m, id, false)
+        } else {
+            let url = resolve_dash(fetcher, m).replace("/master.json", "/master.mpd");
+            crate::scrape::dash_formats(fetcher, &url, id)
+        }
+    }) {
+        out.extend(formats);
     }
     out
 }

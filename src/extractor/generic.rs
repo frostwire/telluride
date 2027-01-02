@@ -16,7 +16,8 @@
 //!    For binary downloads, check the final URL, filename header and file signature in order.
 //! 3. **Page scraping** ([`scrape_page`]): a KVS player (`crate::kvs`) first, then `og:video`
 //!    and player-card meta tags, `<video>`/`<audio>`/`<source>` elements and JSON-LD
-//!    `contentUrl`. Relative links are resolved against the page. Title, thumbnail,
+//!    `contentUrl`. If none yield a known format, try each JSON-LD object's `video`
+//!    before untyped media tags. Relative links are resolved against the page. Title, thumbnail,
 //!    description and upload date come from Open Graph / JSON-LD metadata.
 //!
 //! # Limits and failure modes
@@ -310,7 +311,8 @@ impl Extractor for Generic {
 /// Sources are tried in this order and de-duplicated by URL: the KVS player, `og:video*` /
 /// player-card and `og:audio` meta tags, `<video>`/`<audio>`/`<source>` elements, JSON-LD
 /// `contentUrl`. Only HTTP(S) links with a known extension or MIME type count at first.
-/// If none qualify, trust media tags and let the core probe their links.
+/// If none qualify, try the first usable `contentUrl` in each JSON-LD `video` property.
+/// Finally, trust media tags and let the core probe their links.
 /// Other extractors reuse this for sites that follow the
 /// conventions (see [`example_site`](super::example_site)).
 ///
@@ -352,48 +354,77 @@ pub fn scrape_page(page_url: &Url, page: &str) -> Option<Info> {
             .into_iter()
             .map(|s| (s.url, Some((s.mime, s.is_audio)))),
     );
-    for ld in html::json_ld(page) {
-        if let Some(u) = ld.get("contentUrl").and_then(|v| v.as_str()) {
-            candidates.push((u.to_string(), None));
-        }
+    fn content_url(ld: &serde_json::Value) -> Option<&str> {
+        ld.get("contentUrl")?.as_str()
     }
-    let mut formats = Vec::new();
-    let mut fallback = Vec::new();
-    for (raw, tag) in candidates {
+    let objects = html::json_ld(page);
+    for u in objects.iter().filter_map(content_url) {
+        candidates.push((u.to_string(), None));
+    }
+    let resolve = |raw: &str, check_scheme: bool| {
         // A colon in the first segment denotes a scheme. Joining would turn
         // opaque URLs such as DATA: into paths on the page's host.
-        let resolved = if tag.is_some()
+        let u = if check_scheme
             && raw
                 .split_once(':')
                 .is_some_and(|(prefix, _)| !prefix.contains(['/', '?', '#']))
         {
-            Url::parse(&raw)
+            Url::parse(raw)
         } else {
-            page_url.join(&raw)
-        };
-        let Ok(u) = resolved else { continue };
-        if !matches!(u.scheme.as_str(), "http" | "https") {
-            continue;
+            page_url.join(raw)
         }
+        .ok()?;
+        if !matches!(u.scheme.as_str(), "http" | "https") {
+            return None;
+        }
+        let ext = path_extension(&u).filter(|e| is_media_ext(e));
+        Some((u, ext))
+    };
+    let mut formats = Vec::new();
+    let mut fallback = Vec::new();
+    for (raw, tag) in candidates {
+        let Some((u, ext)) = resolve(&raw, tag.is_some()) else {
+            continue;
+        };
         let mime = tag.as_ref().and_then(|(mime, _)| mime.as_deref());
-        let ext = path_extension(&u)
-            .filter(|e| is_media_ext(e))
-            .or_else(|| mime.and_then(ext_from_mime).map(str::to_string));
+        let ext = ext.or_else(|| mime.and_then(ext_from_mime).map(str::to_string));
         if let Some(ext) = ext {
             add_format(&mut formats, &u, &ext, false);
         } else if let Some((mime, is_audio)) = tag {
             fallback.push((u, mime, is_audio));
         }
     }
-    if formats.is_empty() {
+    let mut typed_fallback = false;
+    if formats.is_empty() && !fallback.is_empty() {
         let mut page = page_url.clone();
         page.fragment = None;
-        for (mut u, mime, is_audio) in fallback {
+        fallback.retain_mut(|(u, mime, _)| {
             let fragment = u.fragment.take();
-            if u == page {
-                continue;
+            if *u == page {
+                return false;
             }
             u.fragment = fragment;
+            typed_fallback |= mime.as_deref().and_then(media_kind).is_some();
+            true
+        });
+    }
+    if formats.is_empty() && !typed_fallback {
+        for video in objects.iter().filter_map(|ld| ld.get("video")) {
+            // Array entries are separate videos, not qualities of the same clip.
+            let entries = match video {
+                serde_json::Value::Array(items) => items.as_slice(),
+                one => std::slice::from_ref(one),
+            };
+            for raw in entries.iter().filter_map(content_url) {
+                if let Some((u, Some(ext))) = resolve(raw, true) {
+                    add_format(&mut formats, &u, &ext, false);
+                    break;
+                }
+            }
+        }
+    }
+    if formats.is_empty() {
+        for (u, mime, is_audio) in fallback {
             let mime = mime.as_deref().unwrap_or_default();
             if mime
                 .split_once('/')

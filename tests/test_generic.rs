@@ -167,6 +167,73 @@ fn test_json_ld_content_url() {
     assert_eq!(info.formats[0].url, "https://media.example.com/ld.mp4");
 }
 
+fn article(fields: &str, tags: &str) -> Result<Info, Error> {
+    let url = "https://example.com/article";
+    let page = format!(
+        r#"<script type="application/ld+json">{{"@type":"NewsArticle",{fields}}}</script>{tags}"#
+    );
+    video(&MockFetcher::new().page(url, &page), url)
+}
+
+#[test]
+fn test_article_video() {
+    let info = article(
+        r#""video":{"@type":"VideoObject","contentUrl":"https://cdn.example/clip.mp4"}"#,
+        "",
+    )
+    .unwrap();
+    assert_eq!(info.formats.len(), 1);
+    assert_eq!(info.formats[0].ext, "mp4");
+    assert_eq!(info.formats[0].url, "https://cdn.example/clip.mp4");
+}
+
+#[test]
+fn test_article_video_array_uses_first_playable_entry() {
+    let info = article(
+        r#""video":[{},{"contentUrl":"/embed"},{"contentUrl":"first.webm"},{"contentUrl":"next.mp4"}]"#,
+        "",
+    )
+    .unwrap();
+    assert_eq!(info.formats.len(), 1);
+    assert_eq!(info.formats[0].url, "https://example.com/first.webm");
+}
+
+#[test]
+fn test_article_video_priority() {
+    for (extra, tag, expected) in [
+        (r#","contentUrl":"/main.mp4""#, "", "main.mp4"),
+        ("", r#"<video src="/tag.mp4"></video>"#, "tag.mp4"),
+        ("", r#"<source src="/typed" type="video/mp4">"#, "typed"),
+        ("", r#"<source src="/v/1" type="video/x-flv">"#, "v/1"),
+        ("", r##"<source src="#" type="video/x-flv">"##, "nested.mp4"),
+        ("", r#"<video src="/stream"></video>"#, "nested.mp4"),
+    ] {
+        let fields = format!(r#""video":{{"contentUrl":"/nested.mp4"}}{extra}"#);
+        let info = article(&fields, tag).unwrap();
+        assert_eq!(info.formats.len(), 1);
+        assert_eq!(
+            info.formats[0].url,
+            format!("https://example.com/{expected}")
+        );
+    }
+}
+
+#[test]
+fn test_article_skips_non_media_and_related_videos() {
+    for fields in [
+        r#""video":{"contentUrl":"/embed"}"#,
+        r#""video":{"contentUrl":"/poster.jpg"}"#,
+        r#""video":{"contentUrl":"ftp://cdn.example/clip.mp4"}"#,
+        r#""video":{"embedUrl":"/clip.mp4"}"#,
+        r#""relatedLink":[{"video":{"contentUrl":"/other.mp4"}}]"#,
+    ] {
+        assert!(
+            matches!(article(fields, ""), Err(Error::Unsupported(_))),
+            "{fields}"
+        );
+    }
+}
+
 /// A page with no media is Unsupported, not a crash.
 #[test]
 fn test_page_without_media_is_unsupported() {

@@ -189,6 +189,7 @@ pub fn reason(status: u16) -> &'static str {
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
+        408 => "Request Timeout",
         410 => "Gone",
         416 => "Requested Range Not Satisfiable",
         429 => "Too Many Requests",

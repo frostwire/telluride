@@ -504,6 +504,71 @@ fn missing_segment_server(missing: &'static str) -> Server {
     }))
 }
 
+fn third_segment_server(status: u16, recover: bool) -> Server {
+    let playlist = gear1(5);
+    let failed = AtomicBool::new(false);
+    Server::start(Box::new(move |req| match req.path.as_str() {
+        "/pl.m3u8" => Reply::ok(playlist.clone().into_bytes()),
+        "/fileSequence2.ts" if !recover || !failed.swap(true, Ordering::SeqCst) => {
+            Reply::status(status)
+        }
+        p => Reply::ok(seg_body(p)),
+    }))
+}
+
+#[test]
+fn test_a_temporary_fragment_error_is_retried() {
+    for status in [429, 408] {
+        let srv = third_segment_server(status, true);
+        let dir = scratch(&format!("fragment-{status}"));
+        let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
+        r.unwrap();
+        assert_eq!(output(&dir), gear1_expected(5));
+        assert_eq!(log.matches("Retrying fragment").count(), 1, "{log}");
+    }
+}
+
+#[test]
+fn test_fragment_retry_delay() {
+    use telluride::download::fragments::retry_delay;
+
+    let delay = |header| retry_delay(Duration::from_secs(2), Some(header));
+    assert_eq!(delay("3"), Duration::from_secs(3));
+    assert_eq!(delay("1"), Duration::from_secs(2));
+    assert_eq!(delay("3600"), Duration::from_secs(30));
+    assert_eq!(delay("999999999999999999999999"), Duration::from_secs(30));
+    assert_eq!(
+        delay("Wed, 21 Oct 2015 07:28:00 GMT"),
+        Duration::from_secs(2)
+    );
+}
+
+#[test]
+fn test_persistent_429_keeps_resume_state() {
+    let srv = third_segment_server(429, false);
+    let dir = scratch("persistent-429");
+    let mut cfg = config(&dir, true);
+    cfg.transfer.retries = TransferConfig::default().retries;
+    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &cfg);
+    assert_eq!(
+        r.unwrap_err().to_string(),
+        "unable to download video data: HTTP Error 429: Too Many Requests (rate limited, try again later)"
+    );
+    assert_eq!(
+        srv.paths()
+            .iter()
+            .filter(|p| *p == "/fileSequence2.ts")
+            .count(),
+        6
+    );
+    assert!(log.contains("Retrying fragment (5/5)..."), "{log}");
+    assert!(dir.join(format!("{OUT}.part.frag")).exists());
+    assert_eq!(
+        std::fs::read(dir.join(format!("{OUT}.part"))).unwrap(),
+        gear1_expected(2)
+    );
+}
+
 #[test]
 fn test_a_404_fragment_is_skipped_with_a_warning_like_yt_dlp() {
     let srv = missing_segment_server("/fileSequence2.ts");
@@ -965,6 +1030,14 @@ fn test_a_forbidden_fragment_is_fatal_and_a_short_range_is_retried() {
         "unable to download video data: HTTP Error 403: Forbidden"
     );
 
+    assert_eq!(
+        srv.paths()
+            .iter()
+            .filter(|p| *p == "/fileSequence1.ts")
+            .count(),
+        1
+    );
+
     let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n#EXT-X-BYTERANGE:2000@0\nshort.bin\n#EXT-X-ENDLIST\n".to_string();
     let small = pattern(1_000, 2);
     let srv = Server::start(Box::new(move |req| {
@@ -985,6 +1058,12 @@ fn test_a_forbidden_fragment_is_fatal_and_a_short_range_is_retried() {
 
 #[test]
 fn test_a_transient_key_server_error_is_retried() {
+    for status in [429, 408, 503] {
+        check_key_retry(status);
+    }
+}
+
+fn check_key_retry(status: u16) {
     let playlist = fixture("formats/oceans_aes_media.m3u8");
     let first = Arc::new(AtomicUsize::new(0));
     let f = Arc::clone(&first);
@@ -1002,16 +1081,16 @@ fn test_a_transient_key_server_error_is_retried() {
     }
     let srv = Server::start(Box::new(move |req| match req.path.as_str() {
         "/pl.m3u8" => Reply::ok(playlist.clone().into_bytes()),
-        "/oceans.key" if f.fetch_add(1, Ordering::SeqCst) == 0 => Reply::status(503),
+        "/oceans.key" if f.fetch_add(1, Ordering::SeqCst) == 0 => Reply::status(status),
         "/oceans.key" => Reply::ok(KEY.to_vec()),
         p => cipher
             .get(p)
             .map_or_else(Reply::not_found, |c| Reply::ok(c.clone())),
     }));
-    let dir = scratch("key503");
-    run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true))
-        .0
-        .unwrap();
+    let dir = scratch(&format!("key-{status}"));
+    let (r, log) = run(&hls_info(&srv.url("/pl.m3u8")), &config(&dir, true));
+    r.unwrap();
+    assert_eq!(log.matches("Retrying fragment").count(), 1, "{log}");
     assert_eq!(output(&dir), plain);
 }
 

@@ -8,9 +8,9 @@
 //! ```text
 //!   [FragmentJob]  ──for each, in order──▶  GET (Range if byte_range)
 //!                                              │ 404/410: skip (media) / fail (init)
-//!                                              │ 5xx, network: retry with backoff
+//!                                              │ 408/429/5xx, network: retry with backoff
 //!                                              ▼
-//!                                  decrypt AES-128-CBC (key fetched once, cached)
+//!                                  decrypt AES-128-CBC (same retries for keys, then cache)
 //!                                              ▼
 //!                       append to <dest>.part ─▶ write <dest>.part.frag state
 //!                                              ▼ after the last fragment
@@ -54,6 +54,7 @@ use cbc::cipher::{Block, BlockModeDecrypt, KeyIvInit};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Largest single fragment held in memory (a hostile server cannot make us
 /// buffer more). A fragment above it fails the download.
@@ -162,12 +163,41 @@ pub enum OnMissing {
     Fail,
 }
 
-/// Why one fragment attempt failed: worth retrying (network, 5xx), fatal
-/// (4xx other than 404/410, bad key, oversize), or missing (404/410).
+/// Only a missing fragment (404/410) can be skipped, never an exhausted retry.
 enum FragFail {
     Retry(String),
+    RetryHttp(u16, Option<String>),
     Fatal(Error),
     Missing(u16),
+}
+
+/// Fragments and AES keys share the same temporary HTTP failures.
+fn check_temporary(
+    status: u16,
+    headers: &BTreeMap<String, String>,
+) -> std::result::Result<(), FragFail> {
+    if matches!(status, 408 | 429 | 500..=599) {
+        return Err(FragFail::RetryHttp(
+            status,
+            headers.get("retry-after").cloned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Extend the fragment backoff for whole-second Retry-After values, up to 30 seconds.
+/// Ignore dates and malformed values. An overflowing decimal still exceeds the cap.
+pub fn retry_delay(backoff: Duration, retry_after: Option<&str>) -> Duration {
+    let Some(value) = retry_after.map(str::trim) else {
+        return backoff;
+    };
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return backoff;
+    }
+    let seconds = value.parse::<u64>().unwrap_or(u64::MAX);
+    backoff
+        .max(Duration::from_secs(seconds))
+        .min(Duration::from_secs(30))
 }
 
 /// FNV-1a over the job list: identifies the fragment sequence on resume.
@@ -223,8 +253,7 @@ struct Engine<'a> {
 }
 
 impl Engine<'_> {
-    /// The 16-byte key at `url`: cached, else fetched (5xx is retryable, any
-    /// other non-200 or a wrong length is fatal).
+    /// Cache only successfully fetched 16-byte keys. A wrong length is fatal.
     fn key(&mut self, url: &str) -> std::result::Result<[u8; 16], FragFail> {
         if let Some(k) = self.keys.get(url) {
             return Ok(*k);
@@ -235,9 +264,7 @@ impl Engine<'_> {
             .fetcher
             .fetch(&req)
             .map_err(|e| FragFail::Retry(e.to_string()))?;
-        if resp.status >= 500 {
-            return Err(FragFail::Retry(format!("HTTP Error {}", resp.status)));
-        }
+        check_temporary(resp.status, &resp.headers)?;
         if resp.status != 200 {
             return Err(FragFail::Fatal(Error::Download(format!(
                 "unable to download video data: could not fetch the AES key (HTTP Error {}: {})",
@@ -278,15 +305,10 @@ impl Engine<'_> {
             .fetcher
             .open(&req)
             .map_err(|e| FragFail::Retry(e.to_string()))?;
+        check_temporary(stream.status, &stream.headers)?;
         match stream.status {
             200 | 206 => {}
             404 | 410 => return Err(FragFail::Missing(stream.status)),
-            s if s >= 500 => {
-                return Err(FragFail::Retry(format!(
-                    "HTTP Error {s}: {}",
-                    super::transfer::reason(s)
-                )))
-            }
             s => return Err(FragFail::Fatal(http_failure(s))),
         }
         // A server that ignored Range sends the whole resource: cut our piece.
@@ -414,6 +436,7 @@ pub fn download_fragments(
                     "unable to download video data: {msg}"
                 )))
             }
+            Err(FragFail::RetryHttp(status, _)) => return Err(http_failure(status)),
             Err(FragFail::Fatal(e)) => return Err(e),
         }
         if !job.is_init {
@@ -440,19 +463,26 @@ fn fetch_with_retries(
 ) -> std::result::Result<Vec<u8>, FragFail> {
     let mut failures = 0u32;
     loop {
-        match engine.fetch(job, done, estimate, rep) {
-            Err(FragFail::Retry(msg)) => {
-                failures += 1;
-                if failures > cfg.retries {
-                    return Err(FragFail::Retry(msg));
-                }
-                rep.line(&format!(
-                    "[download] Got error: {msg}. Retrying fragment ({failures}/{})...",
-                    cfg.retries
-                ));
-                std::thread::sleep(backoff_for(cfg, failures));
-            }
-            other => return other,
+        let result = engine.fetch(job, done, estimate, rep);
+        if failures == cfg.retries {
+            return result;
         }
+        let (msg, retry_after) = match result {
+            Err(FragFail::Retry(msg)) => (msg, None),
+            Err(FragFail::RetryHttp(status, header)) => (
+                format!("HTTP Error {status}: {}", super::transfer::reason(status)),
+                header,
+            ),
+            other => return other,
+        };
+        failures += 1;
+        rep.line(&format!(
+            "[download] Got error: {msg}. Retrying fragment ({failures}/{})...",
+            cfg.retries
+        ));
+        std::thread::sleep(retry_delay(
+            backoff_for(cfg, failures),
+            retry_after.as_deref(),
+        ));
     }
 }

@@ -59,20 +59,12 @@ use crate::html;
 use crate::http::{get_page_ok, is_binary_type, media_kind, MediaKind, Request};
 use crate::model::{Extracted, Format, Info, NO_CODEC};
 use crate::probe::{classify, Served};
+use crate::scrape::{is_animated_image_ext, is_audio_ext, is_video_ext};
 use crate::url::Url;
 use crate::util::{clean_text, unified_date};
 
 /// Accepts every URL; registered last, so it is the fallback when no site extractor matches.
 pub struct Generic;
-
-/// Extensions treated as audio-only (their `vcodec` is `none`).
-const AUDIO_EXTS: &[&str] = &[
-    "mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav", "weba",
-];
-/// Extensions treated as video containers.
-const VIDEO_EXTS: &[&str] = &[
-    "mp4", "webm", "mkv", "mov", "m4v", "avi", "flv", "ogv", "ts", "3gp",
-];
 
 /// Lower-cased extension of the URL path, without the dot.
 ///
@@ -123,7 +115,7 @@ pub fn disposition_extension(header: &str) -> Option<String> {
         }
         c == ';' && !quoted
     });
-    let media_ext = |name: &str| file_extension(name).filter(|e| is_media_ext(e));
+    let media_ext = |name: &str| file_extension(name).filter(|e| is_generic_ext(e));
     let mut fallback = None;
     for field in fields.skip(1) {
         let Some((key, value)) = field.split_once('=') else {
@@ -196,20 +188,14 @@ pub fn ext_from_mime(mime: &str) -> Option<&'static str> {
     })
 }
 
-fn is_media_ext(ext: &str) -> bool {
-    AUDIO_EXTS.contains(&ext) || VIDEO_EXTS.contains(&ext) || matches!(ext, "m3u8" | "mpd")
+fn is_generic_ext(ext: &str) -> bool {
+    is_audio_ext(ext) || is_video_ext(ext) || matches!(ext, "m3u8" | "mpd")
 }
 
-/// The extension for audio or video of a type that [`ext_from_mime`] does not list: its subtype
-/// when files may be saved with it (`video/x-flv`), otherwise a common one of that kind.
+/// Use the mapped extension or subtype only if it is safe to save.
 fn unlisted_ext(mime: &str, kind: &MediaKind) -> String {
-    let essence = mime.split(';').next().unwrap_or(mime).trim();
-    let subtype = essence
-        .rsplit('/')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let ext = subtype.strip_prefix("x-").unwrap_or(&subtype);
+    let mapped = crate::formats::mpd::mimetype2ext(mime);
+    let ext = mapped.strip_prefix("x-").unwrap_or(&mapped);
     if crate::scrape::is_media_ext(ext) {
         return ext.to_string();
     }
@@ -222,7 +208,7 @@ fn unlisted_ext(mime: &str, kind: &MediaKind) -> String {
 /// One direct-link [`Format`]; codecs are `unknown` because nothing was probed.
 fn format_for(id: String, url: &Url, ext: &str) -> Format {
     let mut f = Format::new(id, url.to_string(), ext);
-    let audio_only = AUDIO_EXTS.contains(&ext);
+    let audio_only = is_audio_ext(ext);
     f.vcodec = if audio_only {
         NO_CODEC.into()
     } else {
@@ -268,7 +254,7 @@ impl Extractor for Generic {
     }
 
     fn extract(&self, ctx: &Context<'_>, url: &Url) -> Result<Extracted> {
-        if let Some(ext) = path_extension(url).filter(|e| is_media_ext(e)) {
+        if let Some(ext) = path_extension(url).filter(|e| is_generic_ext(e)) {
             return Ok(Extracted::Video(Box::new(direct(url, &ext, None))));
         }
         let resp = get_page_ok(ctx.fetcher, &Request::get(url.to_string()))?;
@@ -287,8 +273,13 @@ impl Extractor for Generic {
         if is_binary_type(content_type) {
             let served = classify(None, &resp.body);
             if served != Served::Page {
-                let ext = path_extension(&final_url)
-                    .filter(|e| is_media_ext(e))
+                // AVIF shares the ftyp box that the container sniffer treats as MP4.
+                let ext = path_extension(&final_url);
+                if ext.as_deref().is_some_and(is_animated_image_ext) {
+                    return Err(Error::Unsupported(url.to_string()));
+                }
+                let ext = ext
+                    .filter(|e| is_generic_ext(e))
                     .or_else(|| {
                         resp.header("content-disposition")
                             .and_then(disposition_extension)
@@ -377,7 +368,7 @@ pub fn scrape_page(page_url: &Url, page: &str) -> Option<Info> {
         if !matches!(u.scheme.as_str(), "http" | "https") {
             return None;
         }
-        let ext = path_extension(&u).filter(|e| is_media_ext(e));
+        let ext = path_extension(&u).filter(|e| is_generic_ext(e));
         Some((u, ext))
     };
     let mut formats = Vec::new();

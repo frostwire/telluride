@@ -34,6 +34,54 @@ fn test_direct_media_url_makes_no_request() {
     assert_eq!(info.extractor_key, "Generic");
 }
 
+#[test]
+fn test_binary_media_keeps_its_extension() {
+    for (ext, vcodec) in [
+        ("wmv", "unknown"),
+        ("mpg", "unknown"),
+        ("m2ts", "unknown"),
+        ("wma", "none"),
+        ("m4b", "none"),
+    ] {
+        let url = format!("https://example.com/x.{ext}");
+        let body = if ext == "m4b" {
+            &b"\0\0\0\x18ftypisom"[..]
+        } else {
+            b"data"
+        };
+        let start = "https://example.com/download";
+        let f = MockFetcher::new()
+            .route(&url, 200, "application/octet-stream", body.to_vec())
+            .redirect(start, &url);
+        for link in [url.as_str(), start] {
+            let info = video(&f, link).unwrap();
+            assert_eq!(info.formats.len(), 1);
+            assert_eq!(info.formats[0].ext, ext);
+            assert_eq!(info.formats[0].vcodec, vcodec, "{ext}");
+        }
+    }
+}
+
+#[test]
+fn test_animated_images_are_not_media_links() {
+    for ext in ["gif", "webp", "apng", "avif", "mng"] {
+        let url = format!("https://example.com/x.{ext}");
+        let body: &[u8] = if ext == "avif" {
+            b"\0\0\0\x18ftypavif\0\0\0\0avifmif1"
+        } else {
+            b"data"
+        };
+        let f = MockFetcher::new().route(&url, 200, "application/octet-stream", body.to_vec());
+        let result = video(&f, &url);
+        assert!(
+            matches!(result, Err(Error::Unsupported(_))),
+            "{ext}: {result:?}"
+        );
+        let fields = format!(r#""contentUrl":"{url}""#);
+        assert!(matches!(article(&fields, ""), Err(Error::Unsupported(_))));
+    }
+}
+
 /// og:video wins, is resolved, deduplicated, and metadata is filled in.
 #[test]
 fn test_og_video_page() {
@@ -74,6 +122,7 @@ fn test_video_tag_without_extension() {
 fn test_media_tag_fallback_formats() {
     let page = "https://example.com/watch";
     for (tag, ext, vcodec) in [
+        (r#"<video src="x.mpg">"#, "mpg", "unknown"),
         (r#"<video src="/play.php?id=3"></video>"#, "mp4", "unknown"),
         (
             r#"<source src="/v/1" type="video/x-flv">"#,
@@ -263,6 +312,10 @@ fn test_unmapped_media_types_still_give_one_direct_format() {
         ("audio/AMR; rate=8000", "amr", "none"),
         ("video/raw", "mp4", "unknown"),
         ("video/x-flv", "flv", "unknown"),
+        ("video/x-msvideo", "avi", "unknown"),
+        ("video/3gpp", "3gp", "unknown"),
+        ("video/mp2t", "ts", "unknown"),
+        ("video/x-ms-wmv", "wmv", "unknown"),
         ("video/exe", "mp4", "unknown"),
     ] {
         let f = MockFetcher::new().route(url, 200, mime, vec![]);

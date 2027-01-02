@@ -308,10 +308,7 @@ pub fn audio_ext(fmt: &Format) -> String {
 /// True when the chosen stream holds only sound, so saving it is all there is
 /// to do: no video codec, or an extension that only audio files have.
 fn audio_only_stream(fmt: &Format) -> bool {
-    const AUDIO_EXTS: [&str; 12] = [
-        "mp3", "m4a", "m4b", "opus", "ogg", "oga", "flac", "wav", "aac", "weba", "mka", "mpga",
-    ];
-    !fmt.has_video() || AUDIO_EXTS.contains(&fmt.ext.to_ascii_lowercase().as_str())
+    !fmt.has_video() || crate::scrape::is_audio_ext(&fmt.ext)
 }
 
 fn audio_filename(info: &Info, ext: &str) -> String {

@@ -1,4 +1,5 @@
 unreleased
+ - fix:Telluride now recognizes more video and audio links, including WMV, MPG, M2TS, WMA and M4B, and saves them with the correct file extension
  - fix:Telluride now finds videos listed only in the structured data of articles, recipes and product pages
  - fix:Telluride now finds video and audio on pages where the player links have no file extension
  - fix:direct video and audio links labelled as plain binary data now work when Telluride recognizes the file name or the first few bytes

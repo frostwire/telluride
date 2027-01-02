@@ -299,22 +299,43 @@ pub fn determine_ext(url: &str) -> Option<String> {
         .then(|| ext.to_ascii_lowercase())
 }
 
-/// The extensions of the audio, video and animated image files that a download may be saved as.
-const MEDIA_EXTS: &[&str] = &[
-    "3g2", "3gp", "aac", "ac3", "aiff", "alac", "amr", "ape", "apng", "asf", "avi", "avif", "divx",
-    "dts", "eac3", "f4a", "f4b", "f4v", "flac", "flv", "gif", "isma", "ismv", "m2ts", "m4a", "m4b",
-    "m4p", "m4r", "m4v", "mid", "midi", "mk3d", "mka", "mkv", "mng", "mov", "mp2", "mp3", "mp4",
-    "mpeg", "mpg", "mpga", "mts", "oga", "ogg", "ogv", "ogx", "opus", "ra", "rm", "rmvb", "spx",
-    "ts", "vob", "vorbis", "vp9", "wav", "weba", "webm", "webp", "wma", "wmv",
+const AUDIO_EXTS: &[&str] = &[
+    "aac", "ac3", "aiff", "alac", "amr", "ape", "dts", "eac3", "f4a", "f4b", "flac", "isma", "m4a",
+    "m4b", "m4p", "m4r", "mid", "midi", "mka", "mp2", "mp3", "mpga", "oga", "ogg", "opus", "ra",
+    "spx", "vorbis", "wav", "weba", "wma",
 ];
+const VIDEO_EXTS: &[&str] = &[
+    "3g2", "3gp", "asf", "avi", "divx", "f4v", "flv", "ismv", "m2ts", "m4v", "mk3d", "mkv", "mov",
+    "mp4", "mpeg", "mpg", "mts", "ogv", "ogx", "rm", "rmvb", "ts", "vob", "vp9", "webm", "wmv",
+];
+const ANIMATED_IMAGE_EXTS: &[&str] = &["apng", "avif", "gif", "mng", "webp"];
 /// The extensions of playlists, which name a protocol and not the saved file.
 const MANIFEST_EXTS: &[&str] = &["f4m", "ism", "m3u8", "mpd", "smil"];
 
-/// Whether `ext` is one of [`MEDIA_EXTS`], in capital or small letters.
-pub(crate) fn is_media_ext(ext: &str) -> bool {
-    MEDIA_EXTS
+fn has_ext(extensions: &[&str], ext: &str) -> bool {
+    extensions
         .iter()
         .any(|known| known.eq_ignore_ascii_case(ext))
+}
+
+/// Whether the extension identifies an audio-only file.
+pub(crate) fn is_audio_ext(ext: &str) -> bool {
+    has_ext(AUDIO_EXTS, ext)
+}
+
+/// Whether the extension identifies a video container.
+pub(crate) fn is_video_ext(ext: &str) -> bool {
+    has_ext(VIDEO_EXTS, ext)
+}
+
+/// Whether the extension identifies an animated image format.
+pub(crate) fn is_animated_image_ext(ext: &str) -> bool {
+    has_ext(ANIMATED_IMAGE_EXTS, ext)
+}
+
+/// Whether a download may be saved with this extension, ignoring case.
+pub(crate) fn is_media_ext(ext: &str) -> bool {
+    is_audio_ext(ext) || is_video_ext(ext) || is_animated_image_ext(ext)
 }
 
 /// The extension of the media or manifest at `url`. Anything else, such as the

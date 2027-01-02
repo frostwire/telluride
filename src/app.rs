@@ -150,7 +150,7 @@ pub fn run<W: Write>(argv: &[String], fetcher: &dyn Fetcher, out: &mut W) -> i32
     match run_args(&args, fetcher, out) {
         Ok(()) => 0,
         Err(e) => {
-            let _ = writeln!(out, "ERROR: {e}");
+            let _ = writeln!(out, "ERROR: {}", crate::util::error_line(&e.to_string()));
             1
         }
     }

@@ -79,6 +79,11 @@ pub fn truncate_for_log(s: &str, max: usize) -> String {
     }
 }
 
+/// Keeps website text on one CLI error line and prevents terminal control sequences.
+pub(crate) fn error_line(message: &str) -> String {
+    message.replace(char::is_control, " ")
+}
+
 /// Decodes the HTML entities that appear in titles and attributes: named ones
 /// (the HTML 4 set plus `&quest;`, `&excl;` and the other punctuation names
 /// HTML5 added) and numeric `&#NN;` / `&#xHH;` references.
